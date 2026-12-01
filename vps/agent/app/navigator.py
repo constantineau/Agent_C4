@@ -423,13 +423,13 @@ def restore_progress(route, snap, force=False):
     back exactly as it was). Returns True when it put one back, False when saving it failed (a
     retry may work), None when there was nothing to do or nothing it could do (no store, no
     snapshot, no marks: a retry won't change that, #422)."""
-    if PROGRESS_LATCH and isinstance(snap, dict):
-        try:
-            datasource.active()
-        except Exception:  # noqa: BLE001
-            return False             # the datasource failed to start: not "no store", a retry may work
-    ds = _store()
-    if ds is None or not isinstance(snap, dict):
+    if not PROGRESS_LATCH or not isinstance(snap, dict):
+        return None
+    try:
+        ds = datasource.active()     # looked up once (as `_store` does, but an error is not "no store")
+    except Exception:  # noqa: BLE001
+        return False                 # the datasource failed to start: a retry may work
+    if not (hasattr(ds, "get_nav_progress") and hasattr(ds, "save_nav_progress")):
         return None
     with _PROGRESS_LOCK:
         marks = _marks(route) or []
