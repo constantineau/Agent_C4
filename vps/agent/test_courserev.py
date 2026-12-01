@@ -500,6 +500,89 @@ check("(the edit failed and put the old marks back)", seen_edit and seen_edit[0]
 check("the navigator never read the marks of an edit in flight", seen_total == [5])
 check("…and nothing left to recover", not os.path.exists(JOURNAL))
 
+print("#422: recovery keeping the old course, when the run won't go back twice:")
+client.post("/course/load", json={"definition": DEF, "course_id": "c"})
+NAV.pick_mark(1)
+NAV.get_navigator()
+before, snap0 = rev(), NAV.progress_snapshot("wl")
+_ee, _rp = orinroute.end_edit, NAV.restore_progress
+fails = [2]                                        # the edit's rollback, then the first recovery
+
+
+def _rp_fail_twice(route, snap, force=False):
+    if fails[0]:
+        fails[0] -= 1
+        return False
+    NAV.restore_progress = _rp
+    return _rp(route, snap, force=force)
+
+
+orinroute.end_edit, NAV.restore_progress = _ee_fail_once, _rp_fail_twice
+r = edit(op="skip_to", pos=2, name="Windward")      # the pick landed, then the edit failed
+check("(the edit fails, the journal stays)", not r["ok"] and os.path.exists(JOURNAL))
+NAV.get_navigator()
+check("the run still won't go back: the journal stays for the next read",
+      os.path.exists(JOURNAL))
+NAV.get_navigator()
+check("…the next read: the run exactly as it was, then the journal goes",
+      not os.path.exists(JOURNAL) and NAV.progress_snapshot("wl") == snap0
+      and rev()["revision"] == before["revision"])
+NAV.restore_progress, orinroute.end_edit = _rp, _ee
+
+print("#422: a rollback that stops part way is finished as a rollback:")
+client.post("/course/load", json={"definition": DEF, "course_id": "c"})
+NAV.pick_mark(2)
+NAV.get_navigator()
+before, snap0 = rev(), NAV.progress_snapshot("wl")
+_rm = NAV.replace_marks
+
+
+def _wr_fail_once(rec):
+    orinroute.write_record = _wr
+    raise OSError("disk full")
+
+
+def _rm_fail_second(route, marks):
+    NAV.replace_marks = _rm_fail_put_back
+    return _rm(route, marks)                       # the edit's new marks land
+
+
+def _rm_fail_put_back(route, marks):
+    NAV.replace_marks = _rm
+    raise OSError("disk full")                     # putting the old marks back fails
+
+
+orinroute.write_record, NAV.replace_marks = _wr_fail_once, _rm_fail_second
+r = edit(op="finish_at", pos=2, name="Windward")
+orinroute.write_record, NAV.replace_marks = _wr, _rm
+check("(the edit fails, the new marks still aboard, the journal stays)", not r["ok"]
+      and len(names()) == 4 and os.path.exists(JOURNAL))
+check("the journal says rollback", json.load(open(JOURNAL)).get("decision") == "rollback")
+v = rev()
+check("next read: the old course, its marks back, the run exactly as it was",
+      v.get("available") and not v["shortened"] and v["revision"] == before["revision"]
+      and names() == ["Start", "Windward", "Leeward", "Windward", "Finish"]
+      and NAV.progress_snapshot("wl") == snap0 and not os.path.exists(JOURNAL))
+
+print("#422: no progress store at all: recovery still ends:")
+client.post("/course/load", json={"definition": DEF, "course_id": "c"})
+before = rev()
+_st = NAV._store
+orinroute.write_record = _wr_fail_once
+_ee_keep = orinroute.end_edit
+orinroute.end_edit = lambda: None                  # the edit's own end lost: the journal stays
+NAV._store = lambda: None                          # no snapshot, no run to put back
+r = edit(op="rounding", pos=0, name="Windward", side="starboard")
+orinroute.end_edit, orinroute.write_record = _ee_keep, _wr
+check("(the edit fails, a rollback journal with no run in it)", not r["ok"]
+      and json.load(open(JOURNAL)).get("decision") == "rollback"
+      and json.load(open(JOURNAL)).get("progress") is None)
+v = rev()
+NAV._store = _st
+check("…the next read keeps the old course and the journal goes (no retry forever)",
+      v.get("available") and v["marks"][0]["rounding"] == "port"
+      and v["revision"] == before["revision"] and not os.path.exists(JOURNAL))
+
 print("words:")
 for w in (courserev.NO_COURSE, courserev.NOTHING, courserev.BEHIND):
     check(f"short: {w!r}", len(w.split()) <= 8)

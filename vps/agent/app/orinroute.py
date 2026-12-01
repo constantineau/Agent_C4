@@ -322,16 +322,30 @@ def _journal_path():
     return os.path.join(_dir(), "course-edit-journal.json")
 
 
-def begin_edit(route, old_rec, new_rec, nav_index=None, progress=None):
+def begin_edit(route, old_rec, new_rec, nav_index=None, progress=None, old_marks=None):
     """A course edit aboard (#406) changes three stores one after the other: the navigator's marks,
     the load id, the course record. Before the first, both records go to a journal (on disk), so a
     power cut part way is put right on the next read (`recover`). With them: the navigator's run
     before the edit (`progress`, put back if the cut lost it between the marks and the run) and
-    the next mark the edit sets (`nav_index`: a skip, or its undo). Caller holds COURSE_LOCK."""
+    the next mark the edit sets (`nav_index`: a skip, or its undo), and the navigator's marks
+    before it (`old_marks`, put back if a rollback stops part way, #422). Caller holds
+    COURSE_LOCK."""
     with _LOCK:
         _write(_journal_path(), json.dumps({"route": route, "old": old_rec, "new": new_rec,
-                                            "nav_index": nav_index, "progress": progress},
+                                            "nav_index": nav_index, "progress": progress,
+                                            "old_marks": old_marks},
                                            separators=(",", ":")))
+
+
+def mark_rollback():
+    """A failed course edit is about to be undone (#422): say so in the journal first, so a
+    rollback that stops part way is finished as a rollback (`_recover` keeps the old course),
+    never judged from the marks it left. Caller holds COURSE_LOCK."""
+    with _LOCK:
+        j = _read(_journal_path())
+        if isinstance(j, dict):
+            j["decision"] = "rollback"
+            _write(_journal_path(), json.dumps(j, separators=(",", ":")))
 
 
 def end_edit():
@@ -357,7 +371,8 @@ def recover_if_needed():
 
 
 def recover():
-    """Finish or undo a course edit that a power cut stopped part way. The marks aboard decide:
+    """Finish or undo a course edit that a power cut stopped part way. A journal that says
+    "rollback" (a failed edit, #422) keeps the old course. Otherwise the marks aboard decide:
     the new course's marks (or the new load id, for an edit that kept the marks) → finish it (load
     id + record); the old course's marks → back to the old record and load id. Neither → leave
     the stores as they are (the record then doesn't pair, and is not used). Returns True when it
@@ -387,8 +402,15 @@ def _recover():
     have = _marks_hash([(m.get("name"), m.get("lat"), m.get("lon"))
                         for m in NAV._marks(route) or []])
     load = (_read(_load_id_path()) or {}).get("load_id")
-    if have == new.get("marks_hash") and (load == new.get("load_id")
-                                          or have != old.get("marks_hash")):
+    if j.get("decision") == "rollback":
+        # the edit failed and its rollback started (#422): the old course, whatever marks the
+        # rollback got to; its marks go back first
+        keep = old
+        om = j.get("old_marks")
+        if have != old.get("marks_hash") and isinstance(om, list) and len(om) >= 2:
+            NAV.replace_marks(route, [tuple(m) for m in om])
+    elif have == new.get("marks_hash") and (load == new.get("load_id")
+                                            or have != old.get("marks_hash")):
         keep = new
     elif have == old.get("marks_hash"):
         keep = old
@@ -400,7 +422,11 @@ def _recover():
     # the run, if the cut came between the marks and the run; then the edit's next mark. Keeping
     # the old course undoes the edit, so the run goes back exactly as it was, even when it
     # already pairs with the old marks (a failed edit's pick may have moved it, #415)
-    NAV.restore_progress(route, j.get("progress"), force=keep is old)
+    if NAV.restore_progress(route, j.get("progress"), force=keep is old) is False:
+        # the run couldn't be saved (#422): keep the journal, the next read tries again (None:
+        # nothing to put back, or no store to put it in, which no retry fixes)
+        print("[course/edit] recovery: run not put back, will retry", flush=True)
+        return True
     nav = j.get("nav_index")
     if keep is new and isinstance(nav, int) and not isinstance(nav, bool):
         picked = NAV.pick_mark(nav, route)
