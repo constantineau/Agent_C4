@@ -329,8 +329,11 @@ def begin_edit(route, old_rec, new_rec, nav_index=None, progress=None, old_marks
     before the edit (`progress`, put back if the cut lost it between the marks and the run) and
     the next mark the edit sets (`nav_index`: a skip, or its undo), and the navigator's marks
     before it (`old_marks`, put back if a rollback stops part way, #422). Caller holds
-    COURSE_LOCK."""
+    COURSE_LOCK. Refuses while an earlier edit's journal is still there (its recovery hasn't
+    finished): writing over it would lose the run that recovery still has to put back (#422)."""
     with _LOCK:
+        if os.path.exists(_journal_path()):
+            raise RuntimeError("an earlier course edit isn't put right yet")
         _write(_journal_path(), json.dumps({"route": route, "old": old_rec, "new": new_rec,
                                             "nav_index": nav_index, "progress": progress,
                                             "old_marks": old_marks},

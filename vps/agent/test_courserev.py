@@ -583,6 +583,39 @@ check("…the next read keeps the old course and the journal goes (no retry fore
       v.get("available") and v["marks"][0]["rounding"] == "port"
       and v["revision"] == before["revision"] and not os.path.exists(JOURNAL))
 
+print("#422: while a journal waits for recovery, a new edit is refused:")
+client.post("/course/load", json={"definition": DEF, "course_id": "c"})
+NAV.pick_mark(1)
+NAV.get_navigator()
+before, snap0 = rev(), NAV.progress_snapshot("wl")
+_ee, _rp = orinroute.end_edit, NAV.restore_progress
+orinroute.end_edit, NAV.restore_progress = _ee_fail_once, (lambda *a, **k: False)
+r = edit(op="skip_to", pos=2, name="Windward")      # the pick landed, the run won't go back
+held = open(JOURNAL).read()
+r2 = edit(op="rounding", pos=0, name="Windward", side="starboard")
+check("the second edit fails and the waiting journal is untouched",
+      not r["ok"] and not r2["ok"] and open(JOURNAL).read() == held)
+NAV.restore_progress, orinroute.end_edit = _rp, _ee
+rev()
+check("…the store back: recovery finishes, the run exactly as it was",
+      not os.path.exists(JOURNAL) and NAV.progress_snapshot("wl") == snap0
+      and rev()["revision"] == before["revision"])
+
+print("#422: a datasource that fails to start is not 'no store':")
+client.post("/course/load", json={"definition": DEF, "course_id": "c"})
+snap0 = NAV.progress_snapshot("wl")
+_act = NAV.datasource.active
+
+
+def _ds_down():
+    raise OSError("datasource not up yet")
+
+
+NAV.datasource.active = _ds_down
+got = NAV.restore_progress("wl", snap0, force=True)
+NAV.datasource.active = _act
+check("restoring the run says 'retry' (False), not 'nothing to do' (None)", got is False)
+
 print("words:")
 for w in (courserev.NO_COURSE, courserev.NOTHING, courserev.BEHIND):
     check(f"short: {w!r}", len(w.split()) <= 8)
