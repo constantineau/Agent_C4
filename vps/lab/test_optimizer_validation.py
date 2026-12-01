@@ -244,6 +244,33 @@ def test_short_run_stops_for_the_layline_gybe(boat, tws, brg):
     assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
 
 
+# a node within 0.05 nm of the mark has arrived. It used to end the search at once, timed as if it
+# were on the mark: the close-out was free (a step stopping 0.045 nm short, or one needing a tack
+# to close, came out up to 3.8% faster than the polar allows, the path ending short), and a faster
+# branch still on its way was dropped (a dead run landing on the mark beat the gybe on the layline,
+# 20-30% slow). #420
+NEAR_MARK = [("planing_sportboat", 14, 180.0, 0.8),     # dead run lands on the mark; gybing is faster
+             ("planing_sportboat", 20, 165.0, 1.2),
+             ("multihull", 14, 180.0, 1.2),
+             ("displacement_cruiser", 20, 135.0, 1.2),  # stops 0.045 nm short on a broad reach
+             ("keelboat", 6, 120.0, 0.8),
+             ("keelboat", 20, 0.0, 6.0)]                # stops 0.044 nm under the mark: a tack to close
+
+
+@pytest.mark.parametrize("boat,tws,brg,dist", NEAR_MARK)
+def test_arriving_near_the_mark_is_timed_and_keeps_a_faster_branch(boat, tws, brg, dist):
+    P = F.polar(boat)
+    mlat, mlon = F.advance(F.LAT0, F.LON0, brg, dist)
+    ref_h = F.two_board_time_h(P, tws, 0.0, dist, brg, O.tack_cost_s())[0]
+    leg = _leg(F.steady(tws, 0.0), P, brg, dist=dist, res=AUTO)
+    eta = leg["eta"] / 3600.0
+    end = leg["path"][-1]
+    print(f"{boat} {tws} kn {brg:.0f} deg {dist} nm: {eta * 3600:.0f} s vs {ref_h * 3600:.0f} s"
+          f" ({100 * _err(eta, ref_h):+.1f}%)")
+    assert O._hav_nm(end["lat"], end["lon"], mlat, mlon) < 0.005, "the path stops short of the mark"
+    assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
+
+
 # --- known answers: tidal gate ------------------------------------------------------------------
 def test_tidal_gate_go_when_the_stream_is_beatable():
     # 2 kn foul for an hour, then fair: going now beats waiting, and the router goes
