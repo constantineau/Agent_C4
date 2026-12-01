@@ -1018,6 +1018,26 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         return (node["t"] + (dmark / lay["gs"]) * 3600 + (PEEL_COST_S if is_peel else 0.0)
                 + (TACK_COST_S if is_tack and TACK_CUMULATIVE else 0.0)), is_peel
 
+    def two_boards_clear(node, dmark, bmark, twd, a):
+        """Is one of the two one-tack close-outs (either board first) clear of every obstacle?
+        The boards run at TWD ± a; the tack point splits the line to the mark along them (flat
+        earth: the close-out is under 0.05 nm)."""
+        dx = dmark * math.sin(math.radians(bmark))
+        dy = dmark * math.cos(math.radians(bmark))
+        e = [(math.sin(math.radians(h)), math.cos(math.radians(h))) for h in (twd - a, twd + a)]
+        det = e[0][0] * e[1][1] - e[0][1] * e[1][0]
+        if abs(det) < 1e-9:
+            return not obstacles.crosses(node["lat"], node["lon"], dlat, dlon)
+        u = (dx * e[1][1] - dy * e[1][0]) / det       # along the first board
+        v = (e[0][0] * dy - e[0][1] * dx) / det       # along the second
+        coslat = max(0.01, math.cos(math.radians(node["lat"])))
+        for (px, py) in ((u * e[0][0], u * e[0][1]), (v * e[1][0], v * e[1][1])):
+            tlat, tlon = node["lat"] + py / 60.0, node["lon"] + px / (60.0 * coslat)
+            if not (obstacles.crosses(node["lat"], node["lon"], tlat, tlon)
+                    or obstacles.crosses(tlat, tlon, dlat, dlon)):
+                return True
+        return False
+
     def close_out(node):
         """The arrival from a node within 0.05 nm of the mark (#420): the mark as the path's last
         point, timed with the close-out at the boat's real speed. A mark it fetches is priced like a
@@ -1053,9 +1073,13 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 if inside else sp)
         if cur is not None:            # the current along the line to the mark, over the ground
             cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
+            if abs(cdrift * math.sin(math.radians(cset - bmark))) >= sp:
+                return None            # set across the line faster than the boat sails: no track
             made += cdrift * math.cos(math.radians(cset - bmark))
         if made < 0.3:
             return None
+        if inside and obstacles and not two_boards_clear(node, dmark, bmark, twd, a):
+            return None                # both ways round the tack cross a zone: it sails on
         is_peel = is_peel and PEEL_COST_S > 0
         t_arr = (node["t"] + dmark / made * 3600 + (PEEL_COST_S if is_peel else 0.0)
                  + (TACK_COST_S if inside and TACK_CUMULATIVE else 0.0))
@@ -1183,6 +1207,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             arr = close_out(n)
             if arr is None or not wind_along(n["lat"], n["lon"], n["t"], dlat, dlon, arr["t"]):
                 continue               # can't sail the close-out from here: it sails on instead
+            arr["board_filled"] = board_borrowed(n["lat"], n["lon"], n["t"], dlat, dlon, arr["t"])
             arrived_ids.add(id(n))
             if reached is None or arr["t"] < reached["t"]:
                 reached = arr
