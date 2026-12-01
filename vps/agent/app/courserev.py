@@ -177,7 +177,8 @@ def edit(body, after_change=None):
                 out["load_id"] = orinroute.new_load_id()
             # both records on disk first: a power cut in the steps below is put right on the next
             # read (orinroute.recover)
-            orinroute.begin_edit(route, rec, out, nav_index=nav_to, progress=snap)
+            orinroute.begin_edit(route, rec, out, nav_index=nav_to, progress=snap,
+                                 old_marks=old_flat)
             journal = True
             if new_flat != old_flat:
                 kept_run = NAV.replace_marks(route, new_flat)
@@ -195,8 +196,13 @@ def edit(body, after_change=None):
             # pairs with them (by its marks hash and load id)
             if journal:
                 # every step is tried; any that fails leaves the journal, and the next read
-                # finishes the rollback (the old marks and load id make it keep the old course)
+                # finishes the rollback (the journal's decision makes it keep the old course)
                 done = True
+                try:
+                    # the decision first (#422): a rollback cut off part way is finished as one
+                    orinroute.mark_rollback()
+                except Exception:  # noqa: BLE001
+                    pass
                 try:
                     if new_flat != old_flat:
                         NAV.replace_marks(route, old_flat)
@@ -206,7 +212,7 @@ def edit(body, after_change=None):
                     done = False
                 try:
                     # the run exactly as it was (new marks clamp it; a pick may have moved it)
-                    if snap is not None and not NAV.restore_progress(route, snap, force=True):
+                    if snap is not None and NAV.restore_progress(route, snap, force=True) is False:
                         done = False
                 except Exception:  # noqa: BLE001
                     done = False
