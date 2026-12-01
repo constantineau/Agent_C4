@@ -840,6 +840,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         else:
             sec = round(_bearing(slat, slon, nlat, nlon) / SECTOR)
             score = rng - pen
+        if dmark_new < 0.05:
+            # within 0.05 nm the node has arrived (#420): each such candidate is kept and scored on
+            # its arrival time after the generation, not pruned against the others by distance
+            sec = ("arrive", len(cand))
         if sec not in cand or score > cand[sec]["rng_eff"]:
             cand[sec] = {"lat": nlat, "lon": nlon, "t": t,
                          "parent": parent, "hdg": hdg, "rng": rng, "rng_eff": score,
@@ -1005,6 +1009,58 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         gs = sp * math.cos(math.radians(crab)) + c_par
         return {"gs": gs, "hdg": hdg, "sail": sail, "peel": is_peel} if gs > 0.3 else None
 
+    def lay_arrival(node, twd, dmark, lay):
+        """(arrival time, is_peel) for sailing `lay` (a `direct_lay`) from `node` to the mark: the
+        board at its speed over the ground plus the clock cost of a tack or peel onto it."""
+        is_peel = lay["peel"] and PEEL_COST_S > 0
+        is_tack = (node["hdg"] is not None and
+                   (_wrap180(lay["hdg"] - twd) > 0) != (_wrap180(node["hdg"] - twd) > 0))
+        return (node["t"] + (dmark / lay["gs"]) * 3600 + (PEEL_COST_S if is_peel else 0.0)
+                + (TACK_COST_S if is_tack and TACK_CUMULATIVE else 0.0)), is_peel
+
+    def close_out(node):
+        """The arrival from a node within 0.05 nm of the mark (#420): the mark as the path's last
+        point, timed with the close-out at the boat's real speed. A mark it fetches is priced like a
+        direct lay. One inside the no-go zone (or dead downwind, past the polar) is beaten (run) to
+        on both boards at the VMG angle, with one tack. None when it can't sail there."""
+        w = wind(node["lat"], node["lon"], node["t"])
+        if not w:
+            return None
+        tws, twd = w
+        if cur is not None:
+            _cs, _cd = cur.current_at(node["lat"], node["lon"], node["t"])
+            tws, twd = _wind_over_water(tws, twd, _cs, _cd)
+        dmark = _hav_nm(node["lat"], node["lon"], dlat, dlon)
+        bmark = _bearing(node["lat"], node["lon"], dlat, dlon)
+        base = {"lat": dlat, "lon": dlon, "parent": node, "board_filled": False}
+        if dmark < 0.002:              # on the mark (a layline tack ends there): nothing to sail
+            return dict(base, t=node["t"], hdg=node["hdg"], sail=node.get("sail"),
+                        pl=node.get("pl", 0))
+        lay = direct_lay(node, tws, twd, dmark, bmark)
+        if lay is not None:
+            t_arr, is_peel = lay_arrival(node, twd, dmark, lay)
+            return dict(base, t=t_arr, hdg=lay["hdg"], sail=lay["sail"],
+                        pl=node.get("pl", 0) + (1 if is_peel else 0))
+        twa_m = abs(_wrap180(bmark - twd))
+        pos = "beat" if twa_m < 90.0 else "run"
+        a = _vmg_twa(P, tws, pos)
+        inside = a is not None and (twa_m < a if pos == "beat" else twa_m > a)
+        p = price(node.get("sail"), node, tws, a if inside else twa_m)
+        if p is None:
+            return None
+        sail, sp, is_peel = p
+        made = (sp * abs(math.cos(math.radians(a))) / abs(math.cos(math.radians(twa_m)))
+                if inside else sp)
+        if made < 0.3:
+            return None
+        is_peel = is_peel and PEEL_COST_S > 0
+        t_arr = (node["t"] + dmark / made * 3600 + (PEEL_COST_S if is_peel else 0.0)
+                 + (TACK_COST_S if inside and TACK_CUMULATIVE else 0.0))
+        # the heading it sails in on: its own board, so the tiny close-out isn't counted as a
+        # tack in the path (its clock cost is charged above)
+        return dict(base, t=t_arr, hdg=node["hdg"], sail=sail,
+                    pl=node.get("pl", 0) + (1 if is_peel else 0))
+
     # the fastest this boat sails anywhere on its polars (any wind), with 5% slack; None in a
     # current (no bound on it here). The arrival stop rule below prunes with it.
     v_top = None
@@ -1051,11 +1107,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if lay is None or dmark > lay["gs"] * dt_h or (
                     obstacles and obstacles.crosses(node["lat"], node["lon"], dlat, dlon)):
                 continue
-            is_peel = lay["peel"] and PEEL_COST_S > 0
-            is_tack = (node["hdg"] is not None and
-                       (_wrap180(lay["hdg"] - twd) > 0) != (_wrap180(node["hdg"] - twd) > 0))
-            t_arr = (node["t"] + (dmark / lay["gs"]) * 3600 + (PEEL_COST_S if is_peel else 0.0)
-                     + (TACK_COST_S if is_tack and TACK_CUMULATIVE else 0.0))
+            t_arr, is_peel = lay_arrival(node, twd, dmark, lay)
             if (reached is None or t_arr < reached["t"]) and wind_along(
                     node["lat"], node["lon"], node["t"], dlat, dlon, t_arr):
                 reached = {"lat": dlat, "lon": dlon, "t": t_arr,
@@ -1115,11 +1167,24 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         frontier = list(cand.values())
         if capture:
             snaps.append(frontier)
-        best = min(frontier, key=lambda n: _hav_nm(n["lat"], n["lon"], dlat, dlon))
-        if _hav_nm(best["lat"], best["lon"], dlat, dlon) < 0.05 and wind(dlat, dlon, best["t"]):
-            if reached is None or best["t"] < reached["t"]:
-                reached = best
-            break
+        # A node that lands within 0.05 nm of the mark has arrived: it is scored with its short
+        # close-out, like any other arrival, and sails no further. The search goes on while another
+        # node could still beat the best arrival (the stop rule above, #420): a near-mark node that
+        # has to tack to close must not cut off a branch that fetches the mark sooner.
+        near = [n for n in frontier if _hav_nm(n["lat"], n["lon"], dlat, dlon) < 0.05
+                and wind(dlat, dlon, n["t"])]
+        arrived_ids = set()
+        for n in near:
+            arr = close_out(n)
+            if arr is None:
+                continue               # can't sail the close-out from here: it sails on instead
+            arrived_ids.add(id(n))
+            if reached is None or arr["t"] < reached["t"]:
+                reached = arr
+        if arrived_ids:
+            frontier = [n for n in frontier if id(n) not in arrived_ids]
+            if not frontier:
+                break
     # #31: a leg that never closes on its target (time budget out, or every heading blocked) returns
     # its NEAREST node — flagged `reached: False` so the caller stops the course there instead of
     # chaining the next leg from the mark (a free teleport, possibly across land).
