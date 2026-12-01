@@ -1051,6 +1051,9 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         sail, sp, is_peel = p
         made = (sp * abs(math.cos(math.radians(a))) / abs(math.cos(math.radians(twa_m)))
                 if inside else sp)
+        if cur is not None:            # the current along the line to the mark, over the ground
+            cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
+            made += cdrift * math.cos(math.radians(cset - bmark))
         if made < 0.3:
             return None
         is_peel = is_peel and PEEL_COST_S > 0
@@ -1175,8 +1178,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 and wind(dlat, dlon, n["t"])]
         arrived_ids = set()
         for n in near:
+            if obstacles and obstacles.crosses(n["lat"], n["lon"], dlat, dlon):
+                continue               # an exclusion zone between it and the mark: it sails on
             arr = close_out(n)
-            if arr is None:
+            if arr is None or not wind_along(n["lat"], n["lon"], n["t"], dlat, dlon, arr["t"]):
                 continue               # can't sail the close-out from here: it sails on instead
             arrived_ids.add(id(n))
             if reached is None or arr["t"] < reached["t"]:
