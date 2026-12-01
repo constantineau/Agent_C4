@@ -420,22 +420,29 @@ def restore_progress(route, snap, force=False):
     """After a power cut during a course edit (#406): put the run back when the stored one no
     longer belongs to the marks aboard (the cut came between writing the marks and the run).
     A run that does belong to them is left alone, unless `force` (a failed edit puts the run
-    back exactly as it was). Returns True when it put one back."""
-    ds = _store()
-    if ds is None or not isinstance(snap, dict):
-        return False
+    back exactly as it was). Returns True when it put one back, False when saving it failed (a
+    retry may work), None when there was nothing to do or nothing it could do (no store, no
+    snapshot, no marks: a retry won't change that, #422)."""
+    if not PROGRESS_LATCH or not isinstance(snap, dict):
+        return None
+    try:
+        ds = datasource.active()     # looked up once (as `_store` does, but an error is not "no store")
+    except Exception:  # noqa: BLE001
+        return False                 # the datasource failed to start: a retry may work
+    if not (hasattr(ds, "get_nav_progress") and hasattr(ds, "save_nav_progress")):
+        return None
     with _PROGRESS_LOCK:
         marks = _marks(route) or []
         if not marks or (not force and
                          (ds.get_nav_progress(route) or {}).get("fp") == _course_fp(marks)):
-            return False
+            return None
         try:
             clamp = lambda v: max(0, min(int(v), len(marks) - 1))          # noqa: E731
             rec = {"fp": _course_fp(marks), "i": clamp(snap.get("i") or 0), "run": snap.get("run"),
                    "hist": [clamp(v) for v in snap.get("hist") or []][-HIST_MAX:],
                    "hold": None if snap.get("hold") is None else clamp(snap["hold"])}
         except (TypeError, ValueError):
-            return False
+            return None
         _pending.pop(route, None)
         return _save_progress(ds, route, rec)
 
