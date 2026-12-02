@@ -1254,8 +1254,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if not all(wind_along(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"])
                        for p, q in boards):
                 continue
-            arr["board_filled"] = any(board_borrowed(p["lat"], p["lon"], p["t"], q["lat"], q["lon"],
-                                                     q["t"]) for p, q in boards)
+            # only the board into the mark: the first board's one sample is the tack point, a path
+            # node that `wind_filled` already counts
+            p, q = boards[0]
+            arr["board_filled"] = board_borrowed(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"])
             arrived_ids.add(id(n))
             if reached is None or arr["t"] < reached["t"]:
                 reached = arr
