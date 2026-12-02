@@ -1136,7 +1136,19 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 pen += sp2 * (tack_prune_s / 3600.0)
                 tack_s = TACK_COST_S
                 tk += 1
-            u2 = min(t2, dt_h - t1)
+            # the second board's length from the tack point's own conditions: the time to the
+            # mark's closest point along its ground track there (not the step start's guess)
+            gx = sp2 * math.sin(math.radians(h2)) + mcdrift * math.sin(math.radians(mcset))
+            gy = sp2 * math.cos(math.radians(h2)) + mcdrift * math.cos(math.radians(mcset))
+            rx = (dlon - mlon) * 60.0 * math.cos(math.radians((dlat + mlat) / 2.0))
+            ry = (dlat - mlat) * 60.0
+            gg = gx * gx + gy * gy
+            if gg < 0.09:                                # under 0.3 kn over the ground
+                continue
+            t2g = (rx * gx + ry * gy) / gg
+            if t2g <= 1e-6:
+                continue                                 # the board leads away from the mark
+            u2 = min(t2g, dt_h - t1)
             nlat, nlon = _advance(*_advance(mlat, mlon, h2, sp2 * u2), mcset, mcdrift * u2)
             if obstacles and obstacles.crosses(mlat, mlon, nlat, nlon):
                 continue
