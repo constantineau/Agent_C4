@@ -22,15 +22,16 @@ function debRouteCall(min) {
 
 // real = the best route used hourly analyses (the wind that blew). Otherwise its wind is itself a
 // forecast, so the gap is between two forecasts, not forecast error.
-// "took 15 min longer than forecast" / "took 15 min longer on a later forecast than on its own"
+// "took 15 min longer than forecast" / "took 15 min longer on the forecast the best route used than
+// on its own". Neutral on purpose: the best route's forecast may be the plan's own cycle (#416).
 function debForecastErr(min, real) {
   if (min == null) return null;
   if (real) {
     if (Math.abs(min) < 1) return "took what the forecast said";
     return "took " + debMinWord(min) + (min > 0 ? " longer" : " less") + " than forecast";
   }
-  if (Math.abs(min) < 1) return "took the same on a later forecast as on its own";
-  return "took " + debMinWord(min) + (min > 0 ? " longer" : " less") + " on a later forecast than on its own";
+  if (Math.abs(min) < 1) return "took the same on the forecast the best route used as on its own";
+  return "took " + debMinWord(min) + (min > 0 ? " longer" : " less") + " on the forecast the best route used than on its own";
 }
 
 function debAgeTable(w) {
@@ -46,11 +47,18 @@ function debAgeTable(w) {
     <table class="fleet-tbl" style="margin-top:4px"><thead><tr><th>Race hour</th>${head}</tr></thead><tbody>${body}</tbody></table></details>`;
 }
 
+// How far the best route's wind was from our own logged wind (#416): one short line, or nothing.
+function debVsLogRow(w) {
+  const v = w.vs_log || {};
+  if (!v.available || !v.summary) return "";
+  return `<div class="dep-row">${DEB_ROW}Vs our wind log</b> ${esc(v.summary)}</div>`;
+}
+
 function debWeatherRow(r) {
   const w = r.oracle_weather || {};
   if (!w.summary) return "";
   return `<div class="dep-row">${DEB_ROW}Weather used</b> ${esc(w.summary)}
-    ${w.note ? `<div class="muted" style="font-size:12px">${esc(w.note)}</div>` : ""}${debAgeTable(w)}</div>`;
+    ${w.note ? `<div class="muted" style="font-size:12px">${esc(w.note)}</div>` : ""}${debAgeTable(w)}</div>` + debVsLogRow(w);
 }
 
 // The weather row plus the time-lost rows. `oldRow` is the tab's own single "Time lost" row,

@@ -99,8 +99,8 @@ def synth_asof(*, def_race_id, retro_race_id, course_id, gun, fan_depth="standar
 
 # ------------------------------------------------------------- realized wind (oracle chain)
 def build_oracle_field(bbox, t0, t1, retro_race_id):
-    """The wind that actually blew: hourly HRRR f00 (analysis) frames chained over the race
-    window — the judge-loop's oracle definition (`archive.analysis_field`, shared since #404)."""
+    """The wind that actually blew: analysis frames (HRRR hourly in US waters, GFS elsewhere)
+    chained over the race window — the judge-loop's oracle definition (`archive.analysis_field`, shared since #404)."""
     return archive.analysis_field(bbox, t0, t1, context=f"retro:{retro_race_id}-oracle",
                                   on_progress=lambda m: print(f"[backtest] oracle field: {m}",
                                                               flush=True))

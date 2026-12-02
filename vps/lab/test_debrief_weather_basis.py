@@ -271,7 +271,7 @@ def test_report_carries_the_weather(tactics):
     tac = tactics(_pb(PATH))
     assert tac["weather"]["kind"] == "analyses"
     assert tac["weather"]["label"] == "Hourly analyses"
-    assert "analysis" in tac["caveat"]
+    assert "analyses" in tac["caveat"]
 
 
 def test_deterministic_critique_keeps_them_apart(tactics):
@@ -383,10 +383,12 @@ def test_analyses_off_by_switch(monkeypatch):
 
 
 def test_hrrr_analyses_outside_its_area_fetch_nothing(monkeypatch):
+    # outside HRRR (or partly inside: half a course of analyses would leave the rest borrowed)
+    # HRRR is never asked; GFS serves instead (#416, test_debrief_basis_416.py)
     monkeypatch.setattr(AR.ArchiveHRRR, "fetch", lambda *a, **k: pytest.fail("no fetch"))
+    monkeypatch.setattr(AR.ArchiveGFS, "fetch", lambda *a, **k: None)
     channel = (51.0, 49.5, -3.0, 1.0)
     wf = AR.analysis_field(channel, T0, T0 + 6 * 3600)
-    assert not wf.loaded and wf.meta[0].get("skipped")
-    # partly inside is not enough: half a course of analyses would leave the rest borrowed
+    assert not wf.loaded and wf.meta[0]["model"] == "gfs"
     straddle = (54.0, 50.0, -70.0, -58.0)
-    assert not AR.analysis_field(straddle, T0, T0 + 3600).loaded
+    assert AR.analysis_field(straddle, T0, T0 + 3600).meta[0]["model"] == "gfs"

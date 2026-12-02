@@ -57,9 +57,19 @@ test("on a forecast, the gap is between two forecasts, not forecast error", () =
   const r = { playbook: {}, regret: { kind: "same_wind", minutes: -4, forecast_error_minutes: 20, forecast_check: "two_forecasts" } };
   const out = load().debBasisRows(r, "OLD");
   assert.match(out, /Two forecasts<\/b>/);
-  assert.match(out, /took 20 min longer on a later forecast than on its own/);
+  assert.match(out, /took 20 min longer on the forecast the best route used than on its own/);
+  assert.doesNotMatch(out, /later forecast/);
   assert.doesNotMatch(out, /than forecast/);
   assert.match(out, /4 min faster than the best route/);
+});
+
+test("shows how far the best route's wind was from our log, only when there is one", () => {
+  const ctx = load();
+  const vs = { available: true, summary: "Typically 2.1 kn and 14° off our log, 1.2 kn lighter." };
+  const out = ctx.debBasisRows({ oracle_weather: { ...WEATHER, vs_log: vs }, regret: {}, playbook: {} }, "OLD");
+  assert.match(out, /Vs our wind log<\/b> Typically 2\.1 kn and 14° off our log, 1\.2 kn lighter\./);
+  const none = ctx.debBasisRows({ oracle_weather: { ...WEATHER, vs_log: { available: false, note: "No logged wind on this track." } }, regret: {}, playbook: {} }, "OLD");
+  assert.doesNotMatch(none, /Vs our wind log/);
 });
 
 test("an older report keeps the old row; a failed split says why", () => {
