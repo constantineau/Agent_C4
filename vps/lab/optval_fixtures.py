@@ -130,12 +130,18 @@ def two_board_time_h(P, tws, twd, dist_nm, brg, tack_s):
     if s > 0.3:
         best = (dist_nm / s, 0, brg, brg)       # one board straight at the mark
 
+    seen = {}
+
+    def board(h):                                # (speed, unit vector) per heading, looked up once
+        if h not in seen:
+            seen[h] = (speed(P, tws, wrap180(h - twd)), math.sin(math.radians(h)),
+                       math.cos(math.radians(h)))
+        return seen[h]
+
     def pair(ha, hb):
-        va, vb = speed(P, tws, wrap180(ha - twd)), speed(P, tws, wrap180(hb - twd))
+        (va, ax, ay), (vb, bx, by) = board(ha), board(hb)
         if va < 0.3 or vb < 0.3:
             return None
-        ax, ay = math.sin(math.radians(ha)), math.cos(math.radians(ha))
-        bx, by = math.sin(math.radians(hb)), math.cos(math.radians(hb))
         det = ax * by - ay * bx
         if abs(det) < 1e-9:
             return None
@@ -145,8 +151,12 @@ def two_board_time_h(P, tws, twd, dist_nm, brg, tack_s):
         return la / va + lb / vb + tack_s / 3600.0
 
     two = None
-    for i in range(1, 90):                       # board a right of the mark, board b left of it
-        for j in range(1, 90):
+    # board a right of the mark, board b left of it. Either may point more than 90 deg off the
+    # mark: with the mark near the no-go edge, beating at the VMG angle on both boards can beat
+    # sailing straight at it (multihull, 6 kn, mark 45 deg off the wind: the far board is 98 deg
+    # off the mark; capped at 89 the reference missed it and the router looked faster, #425)
+    for i in range(1, 180):
+        for j in range(1, 180):
             t = pair(brg + i, brg - j)
             if t is not None and (two is None or t < two[0]):
                 two = (t, brg + i, brg - j)
@@ -162,6 +172,62 @@ def two_board_time_h(P, tws, twd, dist_nm, brg, tack_s):
                     two = (t, ha, hb)
         if best is None or two[0] < best[0]:
             best = (two[0], 1, two[1] % 360, two[2] % 360)
+    return best
+
+
+def two_board_current_time_h(P, tws, twd, cset, cdrift, dist_nm, brg, tack_s):
+    """`two_board_time_h` in a steady current (cset, cdrift): the best route with at most one tack,
+    over the ground. The polar is read in the wind over the water; each heading's ground velocity is
+    the boat's through the water plus the current's. Straight at the mark (a 0.1 deg heading grid),
+    or every pair of headings on a 1 deg grid, then 0.05 deg around the best pair. Hours."""
+    w, d = water_wind(tws, twd, cset, cdrift)
+    cx, cy = cdrift * math.sin(math.radians(cset)), cdrift * math.cos(math.radians(cset))
+    mx, my = dist_nm * math.sin(math.radians(brg)), dist_nm * math.cos(math.radians(brg))
+
+    seen = {}
+
+    def ground(h):
+        if h not in seen:
+            v = speed(P, w, wrap180(h - d))
+            seen[h] = (None if v < 0.3 else
+                       (v * math.sin(math.radians(h)) + cx, v * math.cos(math.radians(h)) + cy))
+        return seen[h]
+
+    best = None
+    for k in range(3600):                        # one board straight at the mark (crabbing)
+        g = ground(k * 0.1)
+        if g is None:
+            continue
+        along = (g[0] * mx + g[1] * my) / dist_nm
+        if along > 0.3 and abs(g[0] * my - g[1] * mx) / dist_nm < 0.01 * along:
+            best = min(best or 1e9, dist_nm / along)
+
+    def pair(ha, hb):
+        a, b = ground(ha), ground(hb)
+        if a is None or b is None:
+            return None
+        det = a[0] * b[1] - a[1] * b[0]
+        if abs(det) < 1e-9:
+            return None
+        ta, tb = (mx * b[1] - my * b[0]) / det, (a[0] * my - a[1] * mx) / det
+        if ta < 0 or tb < 0:
+            return None
+        return ta + tb + tack_s / 3600.0
+
+    two = None
+    for i in range(360):
+        for j in range(360):
+            t = pair(float(i), float(j))
+            if t is not None and (two is None or t < two[0]):
+                two = (t, float(i), float(j))
+    if two is not None:
+        _t, ca, cb = two
+        for i in range(-20, 21):
+            for j in range(-20, 21):
+                t = pair(ca + i * 0.05, cb + j * 0.05)
+                if t is not None and t < two[0]:
+                    two = (t, ca + i * 0.05, cb + j * 0.05)
+        best = two[0] if best is None else min(best, two[0])
     return best
 
 
