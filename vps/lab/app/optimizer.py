@@ -256,13 +256,15 @@ def _polar_speed(P, tws, twa):
     return SPOL.lookup(P, tws, twa)
 
 
-def _crab_onto(bmark, c_perp, speed_at, iters=6, tol_deg=0.05):
+def _crab_onto(bmark, c_perp, speed_at, iters=6, tol_deg=0.05, hdg0=None):
     """Heading through the water that holds a ground track of `bmark` against a cross current
     `c_perp` (+ = sets to the right). `speed_at(hdg)` returns (speed, extra) for that heading, or
     None when it can't sail it. Speed depends on the crab angle and vice versa, so iterate; returns
     (hdg, speed, crab, extra) once the heading settles AND its own speed was priced, else None — an
-    unsettled last step can land inside the no-go zone with a speed nobody looked up."""
-    hdg = bmark
+    unsettled last step can land inside the no-go zone with a speed nobody looked up. `hdg0` is the
+    first guess (default: the bearing itself, which in a cross current can sit in the no-go zone
+    though the crabbed heading doesn't)."""
+    hdg = bmark if hdg0 is None else hdg0
     for _ in range(iters):
         got = speed_at(hdg)
         if got is None or got[0] < 0.3 or abs(c_perp) >= got[0]:
@@ -277,6 +279,27 @@ def _crab_onto(bmark, c_perp, speed_at, iters=6, tol_deg=0.05):
             return new, fin[0], crab, fin[1]
         hdg = new
     return None
+
+
+def _two_boards(dx, dy, h1, h2, sp, cx=0.0, cy=0.0, min_gs=0.3):
+    """Two boards over the ground to a point (dx, dy) nm (east, north) away: heading `h1` then
+    `h2` through the water at `sp` kn each, in a current (cx, cy) kn. Each board's ground velocity
+    is the boat's plus the current's; the tack point is where the first board's track meets the
+    second's back from the mark (flat earth: this is for the last ~0.05 nm). Returns (hours on
+    board 1, hours on board 2), or None when a board would have to be sailed backwards (the mark is
+    outside the two tracks) or makes under `min_gs` kn over the ground. Swapping the boards swaps
+    the hours: the order changes the tack point, not the time."""
+    g = [(sp * math.sin(math.radians(h)) + cx, sp * math.cos(math.radians(h)) + cy) for h in (h1, h2)]
+    det = g[0][0] * g[1][1] - g[0][1] * g[1][0]
+    if abs(det) < 1e-9:
+        return None
+    t1 = (dx * g[1][1] - dy * g[1][0]) / det
+    t2 = (g[0][0] * dy - g[0][1] * dx) / det
+    if t1 < -1e-9 or t2 < -1e-9:
+        return None
+    if any(t > 1e-9 and math.hypot(gx, gy) < min_gs for t, (gx, gy) in ((t1, g[0]), (t2, g[1]))):
+        return None
+    return max(0.0, t1), max(0.0, t2)
 
 
 _VMG_CACHE = {}
@@ -979,7 +1002,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
               node.get("tk", 0), node.get("sail"), node.get("pl", 0),
               min(node.get("dmin", direct), dmark_new), dmark_new, tws, twd, 0.0, calm=True)
 
-    def direct_lay(node, tws, twd, dmark, bmark):
+    def direct_lay(node, tws, twd, dmark, bmark, hdg0=None):
         """The closing board straight to the mark, priced like any other step in `expand`: the held or
         peeled sail, the realized factor (helm × sea state), and the current — the boat crabs so its
         track over the ground runs straight at the mark. Returns {gs (kn over the ground toward the
@@ -1002,7 +1025,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 sp *= _realized_factor(_hs(node["lat"], node["lon"], node["t"]), twa, helm_factor, wave_coeffs)
             return sp, (sail, is_peel)
 
-        lay = _crab_onto(bmark, c_perp, speed_at)
+        lay = _crab_onto(bmark, c_perp, speed_at, hdg0=hdg0)
         if lay is None:
             return None
         hdg, sp, crab, (sail, is_peel) = lay
@@ -1018,75 +1041,96 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         return (node["t"] + (dmark / lay["gs"]) * 3600 + (PEEL_COST_S if is_peel else 0.0)
                 + (TACK_COST_S if is_tack and TACK_CUMULATIVE else 0.0)), is_peel
 
-    def two_boards_clear(node, dmark, bmark, twd, a):
-        """Is one of the two one-tack close-outs (either board first) clear of every obstacle?
-        The boards run at TWD ± a; the tack point splits the line to the mark along them (flat
-        earth: the close-out is under 0.05 nm)."""
-        dx = dmark * math.sin(math.radians(bmark))
-        dy = dmark * math.cos(math.radians(bmark))
-        e = [(math.sin(math.radians(h)), math.cos(math.radians(h))) for h in (twd - a, twd + a)]
-        det = e[0][0] * e[1][1] - e[0][1] * e[1][0]
-        if abs(det) < 1e-9:
-            return not obstacles.crosses(node["lat"], node["lon"], dlat, dlon)
-        u = (dx * e[1][1] - dy * e[1][0]) / det       # along the first board
-        v = (e[0][0] * dy - e[0][1] * dx) / det       # along the second
-        coslat = max(0.01, math.cos(math.radians(node["lat"])))
-        for (px, py) in ((u * e[0][0], u * e[0][1]), (v * e[1][0], v * e[1][1])):
-            tlat, tlon = node["lat"] + py / 60.0, node["lon"] + px / (60.0 * coslat)
-            if not (obstacles.crosses(node["lat"], node["lon"], tlat, tlon)
-                    or obstacles.crosses(tlat, tlon, dlat, dlon)):
-                return True
-        return False
-
     def close_out(node):
         """The arrival from a node within 0.05 nm of the mark (#420): the mark as the path's last
         point, timed with the close-out at the boat's real speed. A mark it fetches is priced like a
-        direct lay. One inside the no-go zone (or dead downwind, past the polar) is beaten (run) to
-        on both boards at the VMG angle, with one tack. None when it can't sail there."""
+        direct lay, and the straight line to it must be clear. One inside the no-go zone (or dead
+        downwind, past the polar) is beaten (run) to on both boards at the VMG angle, solved over the
+        ground with the full current (#425): the tack point comes back as a path node of its own, so
+        the path and its tack count show the tack the time is charged for. Each board is checked
+        against obstacles, the node's own board first, else the other order (one more tack). None
+        when it can't sail there: then it sails on."""
         w = wind(node["lat"], node["lon"], node["t"])
         if not w:
             return None
         tws, twd = w
+        cset = cdrift = 0.0
         if cur is not None:
-            _cs, _cd = cur.current_at(node["lat"], node["lon"], node["t"])
-            tws, twd = _wind_over_water(tws, twd, _cs, _cd)
+            cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
+            tws, twd = _wind_over_water(tws, twd, cset, cdrift)
+            if cdrift <= 0.01:
+                cdrift = 0.0
         dmark = _hav_nm(node["lat"], node["lon"], dlat, dlon)
         bmark = _bearing(node["lat"], node["lon"], dlat, dlon)
         base = {"lat": dlat, "lon": dlon, "parent": node, "board_filled": False}
+
+        def straight_blocked():
+            return bool(obstacles) and obstacles.crosses(node["lat"], node["lon"], dlat, dlon)
+
         if dmark < 0.002:              # on the mark (a layline tack ends there): nothing to sail
+            if straight_blocked():
+                return None
             return dict(base, t=node["t"], hdg=node["hdg"], sail=node.get("sail"),
                         pl=node.get("pl", 0))
         lay = direct_lay(node, tws, twd, dmark, bmark)
+        twa_m = abs(_wrap180(bmark - twd))
+        a = _vmg_twa(P, tws, "beat" if twa_m < 90.0 else "run")
+        if lay is None and cdrift and a is not None:
+            # in a cross current the bearing can sit in the no-go zone though a crabbed heading
+            # lays the mark: look for it from each VMG board too
+            for h0 in ((twd + a) % 360, (twd - a) % 360):
+                lay = direct_lay(node, tws, twd, dmark, bmark, hdg0=h0)
+                if lay is not None:
+                    break
         if lay is not None:
+            if straight_blocked():
+                return None            # an exclusion zone between it and the mark: it sails on
             t_arr, is_peel = lay_arrival(node, twd, dmark, lay)
             return dict(base, t=t_arr, hdg=lay["hdg"], sail=lay["sail"],
                         pl=node.get("pl", 0) + (1 if is_peel else 0))
-        twa_m = abs(_wrap180(bmark - twd))
-        pos = "beat" if twa_m < 90.0 else "run"
-        a = _vmg_twa(P, tws, pos)
-        inside = a is not None and (twa_m < a if pos == "beat" else twa_m > a)
-        p = price(node.get("sail"), node, tws, a if inside else twa_m)
+        # Not fetchable: two boards at the VMG angle, over the ground. Without a current that is a
+        # mark inside the no-go zone (or dead downwind, past the polar). In one, the tracks over the
+        # ground are what count: a mark the boat can't lay in a foul stream is beaten to the same way.
+        if a is None:
+            return None
+        p = price(node.get("sail"), node, tws, a)
         if p is None:
             return None
         sail, sp, is_peel = p
-        made = (sp * abs(math.cos(math.radians(a))) / abs(math.cos(math.radians(twa_m)))
-                if inside else sp)
-        if cur is not None:            # the current along the line to the mark, over the ground
-            cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
-            if abs(cdrift * math.sin(math.radians(cset - bmark))) >= sp:
-                return None            # set across the line faster than the boat sails: no track
-            made += cdrift * math.cos(math.radians(cset - bmark))
-        if made < 0.3:
-            return None
-        if inside and obstacles and not two_boards_clear(node, dmark, bmark, twd, a):
-            return None                # both ways round the tack cross a zone: it sails on
         is_peel = is_peel and PEEL_COST_S > 0
-        t_arr = (node["t"] + dmark / made * 3600 + (PEEL_COST_S if is_peel else 0.0)
-                 + (TACK_COST_S if inside and TACK_CUMULATIVE else 0.0))
-        # the heading it sails in on: its own board, so the tiny close-out isn't counted as a
-        # tack in the path (its clock cost is charged above)
-        return dict(base, t=t_arr, hdg=node["hdg"], sail=sail,
-                    pl=node.get("pl", 0) + (1 if is_peel else 0))
+        peel_s = PEEL_COST_S if is_peel else 0.0
+        pl = node.get("pl", 0) + (1 if is_peel else 0)
+        # the order changes the tack point, not the time
+        cx = cdrift * math.sin(math.radians(cset))
+        cy = cdrift * math.cos(math.radians(cset))
+        dx = dmark * math.sin(math.radians(bmark))
+        dy = dmark * math.cos(math.radians(bmark))
+        hp, hs = (twd + a) % 360, (twd - a) % 360
+        hours = _two_boards(dx, dy, hp, hs, sp, cx, cy)
+        if hours is None:
+            return None                # a board can't make it to the mark over the ground
+        legs = {hp: hours[0], hs: hours[1]}
+        on_hp = node["hdg"] is not None and _wrap180(node["hdg"] - twd) > 0
+        on_hs = node["hdg"] is not None and not on_hp
+        coslat_n = max(0.01, math.cos(math.radians(node["lat"])))
+        tack_s = TACK_COST_S if TACK_CUMULATIVE else 0.0
+        for h1, h2 in ((hs, hp), (hp, hs)) if on_hs else ((hp, hs), (hs, hp)):
+            u = legs[h1]
+            gx = sp * math.sin(math.radians(h1)) + cx
+            gy = sp * math.cos(math.radians(h1)) + cy
+            tlat = node["lat"] + u * gy / 60.0
+            tlon = node["lon"] + u * gx / (60.0 * coslat_n)
+            if obstacles and (obstacles.crosses(node["lat"], node["lon"], tlat, tlon)
+                              or obstacles.crosses(tlat, tlon, dlat, dlon)):
+                continue
+            # a tack onto the first board when the node is on the other one (the second order)
+            first_tack = node["hdg"] is not None and (on_hp != (h1 == hp))
+            t_tack = node["t"] + u * 3600 + peel_s + (tack_s if first_tack else 0.0)
+            tack = {"lat": tlat, "lon": tlon, "t": t_tack, "parent": node, "hdg": h1,
+                    "sail": sail, "pl": pl}
+            return dict(base, parent=tack, t=t_tack + legs[h2] * 3600 + tack_s, hdg=h2,
+                        sail=sail, pl=pl)
+        return None                    # both ways round the tack cross a zone: it sails on
 
     # the fastest this boat sails anywhere on its polars (any wind), with 5% slack; None in a
     # current (no bound on it here). The arrival stop rule below prunes with it.
@@ -1202,12 +1246,18 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 and wind(dlat, dlon, n["t"])]
         arrived_ids = set()
         for n in near:
-            if obstacles and obstacles.crosses(n["lat"], n["lon"], dlat, dlon):
-                continue               # an exclusion zone between it and the mark: it sails on
-            arr = close_out(n)
-            if arr is None or not wind_along(n["lat"], n["lon"], n["t"], dlat, dlon, arr["t"]):
+            arr = close_out(n)         # checks its own board(s) against obstacles (#425)
+            if arr is None:
                 continue               # can't sail the close-out from here: it sails on instead
-            arr["board_filled"] = board_borrowed(n["lat"], n["lon"], n["t"], dlat, dlon, arr["t"])
+            # its boards: straight in, or node -> tack point -> mark
+            boards = [(arr["parent"], arr)] + ([(n, arr["parent"])] if arr["parent"] is not n else [])
+            if not all(wind_along(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"])
+                       for p, q in boards):
+                continue
+            # only the board into the mark: the first board's one sample is the tack point, a path
+            # node that `wind_filled` already counts
+            p, q = boards[0]
+            arr["board_filled"] = board_borrowed(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"])
             arrived_ids.add(id(n))
             if reached is None or arr["t"] < reached["t"]:
                 reached = arr
