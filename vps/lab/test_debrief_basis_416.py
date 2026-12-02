@@ -276,3 +276,12 @@ def test_a_forecast_reroute_that_runs_past_the_forecast_means_no_tactics(rig):
     st = rig([9.0, 14.0, 20.0, 40.0])
     tac = st["tac"]
     assert not tac["available"] and "stops before the best route" in tac["note"]
+
+
+def test_vs_log_covers_the_routed_race_not_an_extra_hour(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(WC, "vs_log", lambda t, wf, t0, t1, **k: seen.update(span=(t1 - t0) / 3600))
+    JD._with_vs_log({"hours": 3}, {"fixes": []}, WF(), T0)            # 3 samples = 2 h
+    assert seen["span"] == 2
+    JD._with_vs_log({"hours": 3}, {"fixes": []}, WF(), T0, 1.5)       # the best route's own time
+    assert seen["span"] == 1.5

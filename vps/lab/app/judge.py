@@ -278,7 +278,8 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
         "playbook": tac.get("playbook") or {},
         "regret": tac.get("regret") or {},
         "windfield": tac.get("windfield") or {},
-        "oracle_weather": _with_vs_log(tac.get("weather") or {}, t, tac.get("wf"), start),
+        "oracle_weather": _with_vs_log(tac.get("weather") or {}, t, tac.get("wf"), start,
+                                       (tac.get("oracle_summary") or {}).get("total_hours")),
         "actual_track": scored,
         "caveat": tac.get("caveat") or "",
         "data": _sea_data(cur, wv, d, tac.get("course_id") or (pb or {}).get("course_id"), t),
@@ -304,13 +305,16 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
     return report
 
 
-def _with_vs_log(weather, t, wf, start):
-    """The weather block plus how far its wind was from our logged wind (#416). Never fails the
-    debrief: a block with no hours, or any error, leaves it as it was."""
+def _with_vs_log(weather, t, wf, start, route_hours=None):
+    """The weather block plus how far its wind was from our logged wind (#416), over the routed
+    race. Never fails the debrief: a block with no hours, or any error, leaves it as it was."""
     if not weather or not t or wf is None:
         return weather
     try:
-        end = start + max(1, weather.get("hours") or 0) * 3600
+        # `hours` counts hourly samples, both ends included: one more than the hours elapsed
+        # (Codex on #430). Use the best route's own time when there is one.
+        span_h = route_hours or max(1, (weather.get("hours") or 1) - 1)
+        end = start + span_h * 3600
         return {**weather, "vs_log": windcheck.vs_log(t, wf, start, end)}
     except Exception:
         return weather
