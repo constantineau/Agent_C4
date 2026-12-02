@@ -271,6 +271,103 @@ def test_arriving_near_the_mark_is_timed_and_keeps_a_faster_branch(boat, tws, br
     assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
 
 
+# The two-board close-out (#425). One fan step on the VMG board from the start lands within 0.05 nm
+# of the mark, which it can't lay from there: it closes out on two boards with one tack. The mark is
+# put there on purpose: `dmk` nm from the step's end, `m` deg off the wind (inside the no-go zone over
+# the ground). A current that never turns runs `cset` at `cdrift` kn.
+def _closeout_leg(boat, tws, cset, cdrift, side, m, dmk, zone=False):
+    P = F.polar(boat)
+    w, d = F.water_wind(tws, 0.0, cset, cdrift)
+    a = F.vmg(P, w, "beat")[0]
+    sp = F.speed(P, w, a)
+    dt = O.ENDGAME_DT_MIN                    # the first step on a short leg
+    h1 = (d + side * a) % 360                # the board the step sails
+    p1 = F.advance(*F.advance(F.LAT0, F.LON0, h1, sp * dt), cset, cdrift * dt)
+    mk = F.advance(*p1, m, dmk)
+    fld = None
+    if zone:                                 # one tiny cell halfway along the straight line in
+        mid = ((p1[0] + mk[0]) / 2, (p1[1] + mk[1]) / 2)
+        fld = OB.ObstacleField((F.LAT0 + 0.05, F.LAT0 - 0.05, F.LON0 - 0.05, F.LON0 + 0.05),
+                               res_deg=0.0001)
+        fld.mask[fld._iy(mid[0]) * fld.nx + fld._ix(mid[1])] = 1
+        fld.active = True
+        assert fld.crosses(p1[0], p1[1], mk[0], mk[1])
+    cur = F.TidalStream(cset, cdrift, 1e12) if cdrift else None
+    leg = O.route_leg(F.steady(tws, 0.0), P, F.LAT0, F.LON0, 0, mk[0], mk[1], cur=cur,
+                      obstacles=fld, **AUTO)
+    assert leg["reached"], leg.get("stop")
+    mx, my = F.to_xy(*mk)
+    ref_h = F.two_board_current_time_h(P, tws, 0.0, cset, cdrift, math.hypot(mx, my),
+                                       math.degrees(math.atan2(mx, my)) % 360, O.tack_cost_s())
+    # the two boards' tracks over the ground (heading through the water + the current)
+    cx, cy = cdrift * math.sin(math.radians(cset)), cdrift * math.cos(math.radians(cset))
+    tracks = [math.degrees(math.atan2(sp * math.sin(math.radians(h)) + cx,
+                                      sp * math.cos(math.radians(h)) + cy)) % 360
+              for h in (h1, (d - side * a) % 360)]
+    return leg, ref_h, F.to_xy(*p1), tracks
+
+
+# (boat, tws, current set, drift, first board, mark off the wind from the step's end, nm away)
+CLOSEOUT_CURRENT = [("keelboat", 10, 180.0, 2.0, +1, -50.0, 0.04),     # foul stream, mark off-axis
+                    ("displacement_cruiser", 14, 200.0, 1.5, -1, 45.0, 0.045),
+                    ("planing_sportboat", 14, 160.0, 1.0, -1, 40.0, 0.04)]
+
+
+@pytest.mark.parametrize("case", CLOSEOUT_CURRENT, ids=lambda c: f"{c[0]}-{c[1]}kn-{c[3]}kn")
+def test_two_board_close_out_is_timed_over_the_ground_in_a_current(case):
+    # the close-out used to add only the current along the line to the mark to its made-good speed:
+    # in a foul stream with the mark off the wind axis that came out 6-9% faster than the boards can
+    # sail. Both boards are now solved over the ground: the textbook one-tack time.
+    leg, ref_h, _p1, _tr = _closeout_leg(*case)
+    eta = leg["eta"] / 3600.0
+    print(f"{case}: {eta * 3600:.1f} s vs {ref_h * 3600:.1f} s ({100 * _err(eta, ref_h):+.2f}%)")
+    assert -0.002 <= _err(eta, ref_h) <= 0.01, (eta, ref_h)
+
+
+def test_two_board_close_out_path_shows_the_tack():
+    # the close-out recorded only the mark, on the incoming heading: the path ran straight into the
+    # wind for the last bit and showed no tack, though the ETA charged one. Now the tack point is a
+    # path node: step's end -> tack point along board 1 -> mark along board 2.
+    leg, _ref, p1, (tr1, tr2) = _closeout_leg(*CLOSEOUT_CURRENT[0])
+    xy = _xy_path(leg)
+    print(f"path {[(round(x, 3), round(y, 3)) for x, y in xy]}, tracks {tr1:.1f} {tr2:.1f}")
+    assert leg["tacks"] == 1, leg["tacks"]
+    assert len(xy) == 4 and math.hypot(xy[1][0] - p1[0], xy[1][1] - p1[1]) < 0.001, xy
+
+    def brg(p, q):
+        return math.degrees(math.atan2(q[0] - p[0], q[1] - p[1])) % 360
+    assert abs(F.wrap180(brg(xy[1], xy[2]) - tr1)) < 1.0, (brg(xy[1], xy[2]), tr1)
+    assert abs(F.wrap180(brg(xy[2], xy[3]) - tr2)) < 1.0, (brg(xy[2], xy[3]), tr2)
+
+
+def test_two_board_close_out_past_a_zone_on_the_straight_line():
+    # a tiny zone on the straight line from the step's end to the mark, clear of both boards. It
+    # used to block the close-out before the boards were looked at, and the node sailed on (slower).
+    # A light foul stream keeps the layline tack out of the race.
+    leg, ref_h, p1, _tr = _closeout_leg("displacement_cruiser", 14, 180.0, 0.3, +1, -30.0, 0.045,
+                                        zone=True)
+    eta = leg["eta"] / 3600.0
+    xy = _xy_path(leg)
+    print(f"zone: {eta * 3600:.1f} s vs {ref_h * 3600:.1f} s, path {len(xy)} points")
+    assert len(xy) == 4 and math.hypot(xy[1][0] - p1[0], xy[1][1] - p1[1]) < 0.001, xy
+    assert -0.002 <= _err(eta, ref_h) <= 0.01, (eta, ref_h)
+
+
+@pytest.mark.parametrize("dist", [1.2, 3.0, 6.0])
+def test_mark_on_the_no_go_edge_two_boards_beat_sailing_straight(dist):
+    # multihull, 6 kn, mark 45 deg off the wind: its slowest angle (5.0 kn, the no-go edge). Two
+    # boards at the 53.5 deg VMG angle get there sooner. The router found that; the reference only
+    # tried boards up to 89 deg off the mark, missed it, and the router looked 1.7-4.6% faster than
+    # the polar allows (#425).
+    P = F.polar("multihull")
+    ref_h, ref_tacks, _ha, _hb = F.two_board_time_h(P, 6, 0.0, dist, 45.0, O.tack_cost_s())
+    leg = _leg(F.steady(6, 0.0), P, 45.0, dist=dist, res=AUTO)
+    eta = leg["eta"] / 3600.0
+    print(f"multihull 6 kn 45 deg {dist} nm: {eta * 3600:.0f} s vs {ref_h * 3600:.0f} s")
+    assert ref_tacks == 1 and ref_h < dist / F.speed(P, 6, 45.0)
+    assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
+
+
 # --- known answers: tidal gate ------------------------------------------------------------------
 def test_tidal_gate_go_when_the_stream_is_beatable():
     # 2 kn foul for an hour, then fair: going now beats waiting, and the router goes
