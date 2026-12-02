@@ -163,7 +163,10 @@ def _pb(path):
 
 @pytest.fixture
 def tactics(monkeypatch):
-    monkeypatch.setattr(JD, "_oracle_windfield", lambda *a, **k: (WF(), "analyses"))
+    # analyses that cover the race (a frameless "analyses" field is turned down, Codex on #430)
+    monkeypatch.setattr(JD, "_oracle_windfield",
+                        lambda b, s, e, *a, analyses=True, **k:
+                        (Window((e - s) / 3600 + 1), "analyses") if analyses else (WF(), "archive"))
     monkeypatch.setattr(JD.optimizer, "optimize_course", lambda *a, **k: dict(ORACLE))
     monkeypatch.setattr(CURMOD, "build_currentfield", lambda *a, **k: CURMOD.ConstantCurrent(0, 0))
     monkeypatch.setattr(WAVEMOD, "build_wavefield", lambda *a, **k: WAVEMOD.ConstantWave(0.0))

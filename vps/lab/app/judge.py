@@ -514,6 +514,7 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     # rechecks after every routing (#416). Current and waves are rebuilt for the wider window too,
     # or they would hold their last values past the old end.
     routed_end = _routed_end(oracle, pb, start)
+    sea_short = set()
     for _try in range(WIDEN_TRIES + 1):
         if wind_basis != "analyses" or _enough_analyses(wf, start, routed_end):
             break
@@ -526,21 +527,45 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
         new_end = max(t_end, routed_end + 3600)
         wf2, basis2 = _oracle_windfield(bbox, start, new_end, models or pv_models, race_id, log,
                                         analyses=not last)
+        if not wf2.loaded and not last:
+            # the wider analyses didn't load: go straight to the forecasts (Codex on #430)
+            log("no wider analyses — using the forecasts")
+            wf2, basis2 = _oracle_windfield(bbox, start, new_end, models or pv_models, race_id,
+                                            log, analyses=False)
+            last = True
         if not wf2.loaded:
             break
         if new_end > t_end:
             cur2, wv2 = _sea_fields(bbox, start, new_end, log)
-            cur = cur2 if cur2 is not None else cur
-            wv = wv2 if wv2 is not None else wv
+            # a failed rebuild keeps the old field, but says it stops short (Codex on #430)
+            for name, old_f, new_f in (("current", cur, cur2), ("waves", wv, wv2)):
+                if getattr(old_f, "loaded", False) and not getattr(new_f, "loaded", False):
+                    sea_short.add(name)
+                elif getattr(new_f, "loaded", False):
+                    sea_short.discard(name)
+            cur = cur2 if getattr(cur2, "loaded", False) or cur is None else cur
+            wv = wv2 if getattr(wv2, "loaded", False) or wv is None else wv
             t_end = new_end
         wf, wind_basis = wf2, basis2
         oracle = _route(wf, cur, wv)
         routed_end = _routed_end(oracle, pb, start)
+        if last:
+            break
+    if wind_basis == "analyses" and not _enough_analyses(wf, start, routed_end):
+        # the analyses never reached the routed finish and no forecast loaded: the route sailed
+        # stale wind past the last frame, so don't score it (Codex on #430)
+        return {"available": False, "start_epoch": start, "wf": wf, "cur": cur, "wave": wv,
+                "windfield": {**wf.status(), "basis": wind_basis},
+                "note": "Wind data stops before the best route finishes. Tactics not checked."}
     oracle_wv = _oracle_waves(wv)
     plan_polar = ((pb.get("routing") or {}).get("polar") or {}).get("version")
     now_polar = (boat_kw.get("boat_polar") or {}).get("version")
     basis = _regret_basis(cur, wv, boat_from, plan_waves,
                           polar_changed=bool(plan_polar and now_polar and plan_polar != now_polar))
+    if sea_short:
+        names = " and ".join(sorted(sea_short)).capitalize()
+        short = f"{names} {'stop' if len(sea_short) > 1 else 'stops'} before the best route ends."
+        basis["note"] = f"{basis['note']} {short}" if basis.get("note") else short
     if not oracle.get("available", True) and oracle.get("note"):
         return {"available": False, "start_epoch": start, "wf": wf, "cur": cur, "wave": wv,
                 "windfield": {**wf.status(), "basis": wind_basis},

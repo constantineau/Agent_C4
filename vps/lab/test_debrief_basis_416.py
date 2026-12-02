@@ -142,6 +142,41 @@ def test_a_failed_rebuild_keeps_the_old_fields(rig, monkeypatch):
     monkeypatch.setattr(CURMOD, "build_currentfield", flaky)
     tac = rig([9.0, 9.0])["tac"]
     assert tac["cur"] is not None and tac["available"]
+    # ...but says so: the old field stops before the best route ends (Codex on #430)
+    assert "Current stops before the best route ends." in tac["regret"]["basis"]["note"]
+
+
+class Unloaded(WF):
+    loaded = False
+
+
+def test_wider_analyses_that_dont_load_fall_back_to_the_forecasts(rig, monkeypatch):
+    asked = []
+
+    def wind(bbox, start, t_end, *a, analyses=True, **k):
+        asked.append(analyses)
+        if analyses and len(asked) > 1:
+            return Unloaded(), "analyses"
+        if analyses:
+            return WF(hours=(t_end - start) / 3600), "analyses"
+        return WF(hours=(t_end - start) / 3600, model="gfs", analysis=False), "archive"
+    monkeypatch.setattr(JD, "_oracle_windfield", wind)
+    tac = rig([9.0, 9.0])["tac"]
+    assert asked == [True, True, False]
+    assert tac["available"] and tac["windfield"]["basis"] == "archive"
+
+
+def test_no_wind_past_the_analyses_means_no_tactics(rig, monkeypatch):
+    calls = []
+
+    def wind(bbox, start, t_end, *a, analyses=True, **k):
+        calls.append(analyses)
+        if len(calls) == 1:
+            return WF(hours=(t_end - start) / 3600), "analyses"
+        return Unloaded(), ("analyses" if analyses else "archive")
+    monkeypatch.setattr(JD, "_oracle_windfield", wind)
+    tac = rig([9.0])["tac"]
+    assert not tac["available"] and "stops before the best route" in tac["note"]
 
 
 # ---- 2) neutral wording on a forecast -----------------------------------------------------------
