@@ -127,6 +127,13 @@ def _enough_analyses(wf, start, t_end):
     return all(b - a <= ANALYSIS_MAX_GAP_S for a, b in zip(ts, ts[1:]))
 
 
+def _frames_end(wf):
+    """The last frame time in the field, or None when it doesn't list its frames."""
+    ts = [f.valid_time for frames in (getattr(wf, "series", None) or {}).values()
+          for f in frames or [] if getattr(f, "valid_time", None) is not None]
+    return max(ts) if ts else None
+
+
 def wind_basis_for(start_epoch, now=None):
     """'live' while the live sources can still serve the gun, 'archive' for an older race."""
     now = time.time() if now is None else now
@@ -551,6 +558,13 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
         routed_end = _routed_end(oracle, pb, start)
         if last:
             break
+    if t_end < routed_end:
+        # the last routing (on the forecasts) ran past the sea fields' window (Codex on #430)
+        sea_short |= {n for n, f in (("current", cur), ("waves", wv)) if getattr(f, "loaded", False)}
+    if _frames_end(wf) is not None and _frames_end(wf) < routed_end - 3600:
+        return {"available": False, "start_epoch": start, "wf": wf, "cur": cur, "wave": wv,
+                "windfield": {**wf.status(), "basis": wind_basis},
+                "note": "Wind data stops before the best route finishes. Tactics not checked."}
     if wind_basis == "analyses" and not _enough_analyses(wf, start, routed_end):
         # the analyses never reached the routed finish and no forecast loaded: the route sailed
         # stale wind past the last frame, so don't score it (Codex on #430)

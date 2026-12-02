@@ -108,7 +108,7 @@ def test_a_slower_route_on_the_wider_field_widens_again(rig):
 
 
 def test_a_route_that_keeps_outrunning_the_analyses_uses_the_forecasts(rig):
-    st = rig([9.0, 14.0, 20.0, 26.0])
+    st = rig([9.0, 14.0, 20.0, 20.0])        # the forecast reroute fits the forecast window
     assert st["asked"][-1][1] is False                     # the last ask skipped the analyses
     tac = st["tac"]
     assert tac["windfield"]["basis"] == "archive"           # the label matches the wind used
@@ -269,3 +269,10 @@ def test_the_report_carries_vs_log():
     w = JD._with_vs_log({"summary": "x", "hours": 2}, {"fixes": _fixes()}, WF(12.0, 300.0), T0)
     assert w["vs_log"]["available"] and w["summary"] == "x"
     assert JD._with_vs_log({}, {"fixes": _fixes()}, WF(), T0) == {}
+
+
+def test_a_forecast_reroute_that_runs_past_the_forecast_means_no_tactics(rig):
+    # analyses keep being outrun; the forecast reroute then takes longer than the forecast window
+    st = rig([9.0, 14.0, 20.0, 40.0])
+    tac = st["tac"]
+    assert not tac["available"] and "stops before the best route" in tac["note"]
