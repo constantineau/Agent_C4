@@ -8,7 +8,8 @@ simulator. Synthetic wind, made-up boats, open water, no network.
   known answers   steady wind: beat, run, reaches (time and tack count against the polar);
                   a persistent shift (the side it shifts to wins, by the textbook amount);
                   an oscillating shift (tack on the headers); a tidal gate (go, or wait);
-                  an island, passed on the short side, both ways round
+                  an island, passed on the short side, both ways round; a steady current
+                  (time against the one-tack answer over the ground, tack count in it)
   convergence     finer heading/time steps move the ETA by less than CONVERGE_TOL
   other boats     a keelboat, a heavy displacement cruiser, a multihull and a planing sportboat,
                   through the same cases (testdata/polars/)
@@ -366,6 +367,64 @@ def test_mark_on_the_no_go_edge_two_boards_beat_sailing_straight(dist):
     print(f"multihull 6 kn 45 deg {dist} nm: {eta * 3600:.0f} s vs {ref_h * 3600:.0f} s")
     assert ref_tacks == 1 and ref_h < dist / F.speed(P, 6, 45.0)
     assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
+
+
+# --- known answers: a steady current, the whole leg (#427) ---------------------------------------
+# A current that never turns, the same everywhere: the best route has at most one tack, over the
+# ground (`two_board_current_time_h`). The router used to rank its nodes by distance over the
+# ground, which keeps a node the stream has set below the mark (it then beats back up, or can't get
+# there at all) ahead of one holding the line; it didn't look for a crabbed lay from the VMG boards
+# in the main search; and it had no tack part way through a step in a current, so a short beat sailed
+# a whole step past the mark and back. (boat, tws, current set, drift, mark bearing, nm, what broke)
+CURRENT_LEGS = [
+    ("keelboat", 6, 90.0, 1.5, 60.0, 0.8, "bearing in the no-go zone, a crabbed heading lays it"),
+    ("keelboat", 6, 90.0, 1.5, 75.0, 1.2, "set below the line, beat back up"),
+    ("displacement_cruiser", 6, 180.0, 1.5, 90.0, 0.8, "light air, foul stream, reaching"),
+    ("multihull", 20, 90.0, 1.5, 30.0, 0.3, "short beat: a whole step past the mark"),
+    ("multihull", 20, 180.0, 1.5, 45.0, 0.5, "the only board that sails overstands: stranded"),
+]
+
+
+@pytest.mark.parametrize("res", ["auto", "fine"])
+@pytest.mark.parametrize("case", CURRENT_LEGS, ids=lambda c: f"{c[0]}-{c[1]}kn-{c[2]:.0f}-{c[4]:.0f}deg-{c[5]}nm")
+def test_steady_current_leg_matches_the_one_tack_reference(case, res):
+    boat, tws, cset, cdrift, brg, dist, why = case
+    P = F.polar(boat)
+    leg = _leg(F.steady(tws, 0.0), P, brg, dist=dist, res=AUTO if res == "auto" else FINE,
+               cur=F.TidalStream(cset, cdrift, 1e12))
+    mx, my = F.to_xy(*F.advance(F.LAT0, F.LON0, brg, dist))
+    ref_h = F.two_board_current_time_h(P, tws, 0.0, cset, cdrift, math.hypot(mx, my),
+                                       math.degrees(math.atan2(mx, my)) % 360, O.tack_cost_s())
+    eta = leg["eta"] / 3600.0
+    print(f"{why}: {eta * 3600:.0f} s vs {ref_h * 3600:.0f} s ({100 * _err(eta, ref_h):+.1f}%)")
+    assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
+
+
+def test_tack_count_in_a_current_uses_the_wind_over_the_water():
+    # 6 kn from 000 and 3 kn setting 090: over the water the wind is 6.7 kn from 027. The keelboat
+    # runs at 155 deg either side of it, headings 182 and 231: a gybe between them, though both are
+    # on the same side of the wind over the ground (dev counted 0). The count is redone here from
+    # the path: each board's heading through the water is its track less the stream's drift.
+    P = F.polar("keelboat")
+    cset, cdrift = 90.0, 3.0
+    leg = _leg(F.steady(6.0, 0.0), P, 165.0, dist=2.0, res=AUTO, cur=F.TidalStream(cset, cdrift, 1e12))
+    mx, my = F.to_xy(*F.advance(F.LAT0, F.LON0, 165.0, 2.0))
+    ref_h = F.two_board_current_time_h(P, 6.0, 0.0, cset, cdrift, math.hypot(mx, my),
+                                       math.degrees(math.atan2(mx, my)) % 360, O.tack_cost_s())
+    _w, twd_w = F.water_wind(6.0, 0.0, cset, cdrift)
+    cx, cy = cdrift * math.sin(math.radians(cset)), cdrift * math.cos(math.radians(cset))
+    sides = []
+    for p, q in zip(leg["path"], leg["path"][1:]):
+        (x0, y0), (x1, y1) = F.to_xy(p["lat"], p["lon"]), F.to_xy(q["lat"], q["lon"])
+        dt = (q["t"] - p["t"]) / 3600.0
+        if math.hypot(x1 - x0, y1 - y0) < 0.01 or dt <= 0:
+            continue                          # the last few metres to the mark
+        h = math.degrees(math.atan2(x1 - x0 - cx * dt, y1 - y0 - cy * dt))
+        sides.append(F.wrap180(h - twd_w) > 0)
+    gybes = sum(1 for a, b in zip(sides, sides[1:]) if a != b)
+    print(f"eta {leg['eta']:.0f} s vs {ref_h * 3600:.0f} s, tacks {leg['tacks']}, recount {gybes}")
+    assert -ETA_FAST <= _err(leg["eta"] / 3600.0, ref_h) <= ETA_TOL
+    assert gybes == 1 and leg["tacks"] == gybes, (leg["tacks"], gybes)
 
 
 # --- known answers: tidal gate ------------------------------------------------------------------
