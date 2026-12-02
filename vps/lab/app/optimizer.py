@@ -1065,8 +1065,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         """`layline_tack` in a current (#427). The laylines over the ground move with the stream, so
         the tack point is solved over the ground: each board's track is its heading through the
         water (the VMG angle off the wind over the water) at its speed, plus the current at the node,
-        held for the whole step as a fan step holds it. The second board is priced on the node's
-        wind too. In a steady stream the VMG boards through the water are still the fastest pair
+        held for the whole step as a fan step holds it. The second board is priced and steered on
+        the tack point's own wind and current. In a steady stream the VMG boards through the water are still the fastest pair
         (the stream moves the mark, not the boat's polar). Without this a short beat in a stream
         sailed a whole step past the mark and back: up to 5x the time."""
         twa1 = half if pos == "beat" else 180.0 - half
@@ -1106,11 +1106,20 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if obstacles and obstacles.crosses(node["lat"], node["lon"], mlat, mlon):
                 continue
             t_mid = node["t"] + t1 * 3600 + (PEEL_COST_S if peel1 and PEEL_COST_S > 0 else 0.0)
-            if not wind(mlat, mlon, t_mid):              # the tack point is a node: wind of its own
+            w2 = wind(mlat, mlon, t_mid)                 # the tack point is a node: wind of its own,
+            if not w2:                                   # and the second board is priced and
+                continue                                 # steered on it (as the no-current branch)
+            mcset, mcdrift = cur.current_at(mlat, mlon, t_mid)
+            tws2, twd2 = _wind_over_water(w2[0], w2[1], mcset, mcdrift)
+            ax2 = _vmg_axis(P, tws2, twd2, pos)
+            if ax2 is None:
                 continue
+            axis2, half2 = ax2
+            h2 = (axis2 - side * half2) % 360
+            twa2 = half2 if pos == "beat" else 180.0 - half2
             mid = {"lat": mlat, "lon": mlon, "t": t_mid, "parent": node, "hdg": h1, "sail": sail1,
                    "pen": node.get("pen", 0.0), "tk": node.get("tk", 0), "pl": node.get("pl", 0)}
-            b = price(sail1, mid, tws, twa1)
+            b = price(sail1, mid, tws2, twa2)
             if b is None:
                 continue
             sail2, sp2, peel2 = b
@@ -1128,7 +1137,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 tack_s = TACK_COST_S
                 tk += 1
             u2 = min(t2, dt_h - t1)
-            nlat, nlon = _advance(*_advance(mlat, mlon, h2, sp2 * u2), cset, cdrift * u2)
+            nlat, nlon = _advance(*_advance(mlat, mlon, h2, sp2 * u2), mcset, mcdrift * u2)
             if obstacles and obstacles.crosses(mlat, mlon, nlat, nlon):
                 continue
             dmark_mid = _hav_nm(mlat, mlon, dlat, dlon)
@@ -1136,7 +1145,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             dmin = min(node.get("dmin", direct), dmark_mid, dmark_new)
             mid["dmin"] = min(node.get("dmin", direct), dmark_mid)
             t_end = node["t"] + (t1 + u2) * 3600 + tack_s + extra_s
-            place(cand, mid, nlat, nlon, t_end, h2, pen, tk, sail2, pl, dmin, dmark_new, tws, twd, sp2)
+            place(cand, mid, nlat, nlon, t_end, h2, pen, tk, sail2, pl, dmin, dmark_new, tws2, twd2,
+                  sp2)
 
     def becalmed(node, tws, twd):
         """True when no heading makes way here (every one is under 0.3 kn, priced like a step in
