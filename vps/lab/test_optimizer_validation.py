@@ -400,6 +400,34 @@ def test_steady_current_leg_matches_the_one_tack_reference(case, res):
     assert -ETA_FAST <= _err(eta, ref_h) <= ETA_TOL, (eta, ref_h)
 
 
+# A strong stream across the leg (#429). The layline commit and the overstand gate judged the
+# ground bearing to the mark against headings through the water. With the stream setting the boat
+# off the line, the heading that lays the mark is well above (or below) that bearing, and the
+# commit's "don't foot below the mark" filter threw it away: the route sailed a whole step on the
+# kept board and reached back. Both are now judged in the water's frame. (as CURRENT_LEGS)
+CROSS_STREAM_LEGS = [
+    ("keelboat", 12, 270.0, 3.0, 30.0, 0.8, "beat over the ground, the crab lays it: was +49%"),
+    ("planing_sportboat", 6, 270.0, 2.0, 30.0, 0.8, "light air, the crab lays it: was +26%"),
+    ("planing_sportboat", 6, 300.0, 0.8, 45.0, 0.8, "a weak stream does it too: was +12%"),
+    ("displacement_cruiser", 12, 90.0, 3.0, 180.0, 0.8, "run over the ground: was +41%"),
+    # the rest of #429's slow legs. The crab sits a hair inside the no-go zone, so no crab lays the
+    # mark, but the board on the no-go edge passes within the close-out's on-the-mark distance;
+    # the full step sailed past the mark and back, or tacked for it
+    ("displacement_cruiser", 10, 300.0, 0.8, 30.0, 1.2, "mark on the VMG board's track: was +18%"),
+    ("displacement_cruiser", 10, 90.0, 1.5, 60.0, 0.3, "the no-go edge board passes the mark: was +19%"),
+    # the water-frame to-go started its estimate where the mark sat in the no-go zone, gave up,
+    # and ranked a node crawling up-tide ahead of the layline tack. The old commit hid it here by
+    # dropping the board that leads there; judged in the water both boards are open (+6% without)
+    ("planing_sportboat", 6, 135.0, 2.0, 60.0, 0.8, "a slow crab ranked ahead of the layline"),
+]
+
+
+@pytest.mark.parametrize("res", ["auto", "fine"])
+@pytest.mark.parametrize("case", CROSS_STREAM_LEGS, ids=lambda c: f"{c[0]}-{c[1]}kn-{c[2]:.0f}-{c[3]}kn-{c[4]:.0f}deg")
+def test_cross_stream_layline_filters_keep_the_board_that_lays_the_mark(case, res):
+    test_steady_current_leg_matches_the_one_tack_reference(case, res)
+
+
 def test_tack_count_in_a_current_uses_the_wind_over_the_water():
     # 6 kn from 000 and 3 kn setting 090: over the water the wind is 6.7 kn from 027. The keelboat
     # runs at 155 deg either side of it, headings 182 and 231: a gybe between them, though both are
@@ -425,6 +453,56 @@ def test_tack_count_in_a_current_uses_the_wind_over_the_water():
     print(f"eta {leg['eta']:.0f} s vs {ref_h * 3600:.0f} s, tacks {leg['tacks']}, recount {gybes}")
     assert -ETA_FAST <= _err(leg["eta"] / 3600.0, ref_h) <= ETA_TOL
     assert gybes == 1 and leg["tacks"] == gybes, (leg["tacks"], gybes)
+
+
+class _Logged:
+    """Wraps a wind field or a current and records every (lat, lon, t) asked of it."""
+
+    def __init__(self, inner, method):
+        self.inner, self.method, self.asked = inner, method, []
+        self.loaded = getattr(inner, "loaded", True)
+
+    def __getattr__(self, name):
+        if name == self.method:
+            def call(lat, lon, t):
+                self.asked.append((lat, lon, t))
+                return getattr(self.inner, name)(lat, lon, t)
+            return call
+        return getattr(self.inner, name)
+
+
+def _tack_points(path):
+    """The path nodes where the board changes (the segment heading turns by more than 20 deg)."""
+    xy = [F.to_xy(p["lat"], p["lon"]) for p in path]
+    hd = [math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) if math.hypot(b[0] - a[0], b[1] - a[1]) > 0.005
+          else None for a, b in zip(xy, xy[1:])]
+    return [path[k] for k in range(1, len(hd)) if hd[k] is not None and hd[k - 1] is not None
+            and abs(F.wrap180(hd[k] - hd[k - 1])) > 20.0]
+
+
+def _asked_after_tack(asked, p):
+    return any(abs(lat - p["lat"]) < 2e-5 and abs(lon - p["lon"]) < 2e-5
+               and abs(t - (p["t"] + O.tack_cost_s())) < 1e-6 for lat, lon, t in asked)
+
+
+@pytest.mark.parametrize("current", [False, True], ids=["no-current", "current"])
+def test_layline_tack_samples_the_second_board_after_the_tack(current):
+    # The tack part way through a step (#66, #427) priced and steered the second board on the wind
+    # (and current) at the moment the boat reached the tack point, before the tack's own time. The
+    # boat sails that board only once the tack is done: sample there (#429). Both cases end in a
+    # layline tack; the path's tack point must have been asked about at its time + the tack cost.
+    if current:
+        P, tws, brg, dist = F.polar("multihull"), 20.0, 30.0, 0.3
+        cur = _Logged(F.TidalStream(90.0, 1.5, 1e12), "current_at")
+    else:
+        P, tws, brg, dist, cur = F.polar("planing_sportboat"), 20.0, 180.0, 0.8, None
+    wf = _Logged(F.steady(tws, 0.0), "wind_at")
+    leg = _leg(wf, P, brg, dist=dist, res=AUTO, cur=cur)
+    tacks = _tack_points(leg["path"])
+    assert tacks, leg["path"]
+    assert any(_asked_after_tack(wf.asked, p) for p in tacks), "second board's wind sampled before the tack"
+    if current:
+        assert any(_asked_after_tack(cur.asked, p) for p in tacks), "…and its current"
 
 
 # --- known answers: tidal gate ------------------------------------------------------------------
