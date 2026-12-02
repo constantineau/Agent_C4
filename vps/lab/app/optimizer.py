@@ -808,9 +808,9 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
                 if cdrift > 0.01:
                     nlat, nlon = _advance(nlat, nlon, cset, cdrift * dt_h)
-            if obstacles and obstacles.crosses(node["lat"], node["lon"], nlat, nlon):
-                blocked += 1
-                continue
+            # the land check on the full step waits until a stop at the mark has had its chance:
+            # a step that passes the mark and then crosses land still ends AT the mark (Codex on #431)
+            full_blocked = bool(obstacles and obstacles.crosses(node["lat"], node["lon"], nlat, nlon))
             dmark_new = _hav_nm(nlat, nlon, dlat, dlon)
             if gate is not None and dmark_new >= 0.05:
                 # in a current, a step whose track passes within 0.05 nm of the mark also stops
@@ -823,10 +823,15 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                      if gg > 1e-12 and d_node + dmark_new <= math.sqrt(gg) + 0.1 else 0.0)
                 if 0.0 < f < 1.0 and math.hypot(rx - f * gx, ry - f * gy) < 0.05:
                     plat, plon = node["lat"] + f * (nlat - node["lat"]), node["lon"] + f * (nlon - node["lon"])
-                    dm = _hav_nm(plat, plon, dlat, dlon)
-                    place(cand, node, plat, plon, node["t"] + f * dt_h * 3600 + tack_s + peel_s, hdg,
-                          pen, tk, sail, pl, min(node.get("dmin", direct), dm), dm, tws, twd, sp)
-                    placed += 1
+                    if not (full_blocked and obstacles.crosses(node["lat"], node["lon"], plat, plon)):
+                        dm = _hav_nm(plat, plon, dlat, dlon)
+                        place(cand, node, plat, plon, node["t"] + f * dt_h * 3600 + tack_s + peel_s,
+                              hdg, pen, tk, sail, pl, min(node.get("dmin", direct), dm), dm, tws, twd,
+                              sp)
+                        placed += 1
+            if full_blocked:
+                blocked += 1
+                continue
             # layline gate: drop a candidate near the mark that has sailed PAST it along the wind
             # axis. Only near it (#256): farther off that can be the only way round an island.
             if gate is not None:

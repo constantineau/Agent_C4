@@ -428,6 +428,28 @@ def test_cross_stream_layline_filters_keep_the_board_that_lays_the_mark(case, re
     test_steady_current_leg_matches_the_one_tack_reference(case, res)
 
 
+def test_a_step_past_the_mark_onto_land_still_stops_at_the_mark():
+    # Codex on #431: the land check threw out the whole step before its stop at the mark was
+    # placed. A strip of land just past the mark, across the leg, on the "mark on the VMG board's
+    # track" leg: the step that passes the mark and runs onto it must still end at the mark.
+    boat, tws, cset, cdrift, brg, dist, _why = CROSS_STREAM_LEGS[4]
+    P = F.polar(boat)
+    mk = F.advance(F.LAT0, F.LON0, brg, dist)
+    fld = OB.ObstacleField((F.LAT0 + 0.05, F.LAT0 - 0.05, F.LON0 - 0.05, F.LON0 + 0.05),
+                           res_deg=0.0001)
+    for i in range(-100, 101):                 # 1 nm wide, 0.03-0.5 nm past the mark
+        side = F.advance(*mk, (brg + 90.0) % 360, i * 0.005)
+        for j in range(6, 101):
+            la, lo = F.advance(*side, brg, j * 0.005)
+            fld.mask[fld._iy(la) * fld.nx + fld._ix(lo)] = 1
+    fld.active = True
+    ref = _leg(F.steady(tws, 0.0), P, brg, dist=dist, res=AUTO, cur=F.TidalStream(cset, cdrift, 1e12))
+    leg = _leg(F.steady(tws, 0.0), P, brg, dist=dist, res=AUTO, cur=F.TidalStream(cset, cdrift, 1e12),
+               obstacles=fld)
+    print(f"with land past the mark {leg['eta']:.0f} s, open water {ref['eta']:.0f} s")
+    assert leg["eta"] <= ref["eta"] * 1.01, (leg["eta"], ref["eta"])
+
+
 def test_tack_count_in_a_current_uses_the_wind_over_the_water():
     # 6 kn from 000 and 3 kn setting 090: over the water the wind is 6.7 kn from 027. The keelboat
     # runs at 155 deg either side of it, headings 182 and 231: a gybe between them, though both are
