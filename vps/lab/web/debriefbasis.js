@@ -68,12 +68,13 @@ function debBasisRows(r, oldRow) {
   const basisNote = reg.basis && reg.basis.note ? ` <span class="muted">· ${esc(reg.basis.note)}</span>` : "";
   let lost;
   if (reg.kind === "same_wind") {
-    const real = (reg.forecast_check || "real") === "real";
+    const check = reg.forecast_check || "real";
+    const real = check === "real" || check === "rough";     // rough: GFS, short forecasts between
     const fe = debForecastErr(reg.forecast_error_minutes, real);
     const said = pb.predicted_hours != null ? pb.predicted_hours.toFixed(1) + " h" : null;
     const took = reg.plan_on_actual_hours != null ? reg.plan_on_actual_hours.toFixed(1) + " h" : null;
     lost = `<div class="dep-row">${DEB_ROW}Route choice</b> ${esc(debRouteCall(reg.minutes))}, same wind${basisNote}</div>`
-      + (fe ? `<div class="dep-row">${DEB_ROW}${real ? "Forecast" : "Two forecasts"}</b> The plan's route ${esc(fe)}`
+      + (fe ? `<div class="dep-row">${DEB_ROW}${check === "rough" ? "Forecast (rough)" : real ? "Forecast" : "Two forecasts"}</b> The plan's route ${esc(fe)}`
         + (said && took ? ` <span class="muted">(said ${esc(said)}, took ${esc(took)})</span>` : "") + "</div>" : "");
   } else {
     lost = (oldRow || "") + (reg.split_note ? `<div class="dep-row muted" style="font-size:12px">${esc(reg.split_note)}</div>` : "");

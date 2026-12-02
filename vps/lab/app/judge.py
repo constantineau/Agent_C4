@@ -134,6 +134,20 @@ def _frames_end(wf):
     return max(ts) if ts else None
 
 
+def _covers(wf, basis, start, t_end):
+    """Does the wind field reach `t_end`? The analyses by the full gap rule; a forecast by its last
+    frame (one that doesn't list its frames is taken as covering)."""
+    if basis == "analyses":
+        return _enough_analyses(wf, start, t_end)
+    fe = _frames_end(wf)
+    return fe is None or fe >= t_end - 3600
+
+
+def _rough_analyses(wf):
+    """Analyses with forecast frames between them (GFS: 3-h forecasts between 6-hourly runs)."""
+    return any(m.get("fill_fhrs") for m in (getattr(wf, "meta", None) or []))
+
+
 def wind_basis_for(start_epoch, now=None):
     """'live' while the live sources can still serve the gun, 'archive' for an older race."""
     now = time.time() if now is None else now
@@ -527,18 +541,22 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     routed_end = _routed_end(oracle, pb, start)
     sea_short = set()
     for _try in range(WIDEN_TRIES + 1):
-        if wind_basis != "analyses" or _enough_analyses(wf, start, routed_end):
+        on_an = wind_basis == "analyses"
+        if _covers(wf, wind_basis, start, routed_end):
             break
-        last = _try == WIDEN_TRIES
+        if not on_an and _try == WIDEN_TRIES:
+            break                     # a forecast still outrun: the guard below refuses tactics
+        # analyses still outrun on the last try: route on the forecasts so the label matches the
+        # wind actually used. A forecast is widened like the analyses (Codex on #430).
+        last = on_an and _try == WIDEN_TRIES
         if last:
-            # still outrun: route on the forecasts so the label matches the wind actually used
             log("the best route still runs past the analyses — using the forecasts")
         else:
-            log("the best route runs past the analyses — widening the window and routing again…")
+            log("the best route runs past the wind window — widening it and routing again…")
         new_end = max(t_end, routed_end + 3600)
         wf2, basis2 = _oracle_windfield(bbox, start, new_end, models or pv_models, race_id, log,
-                                        analyses=not last)
-        if not wf2.loaded and not last:
+                                        analyses=on_an and not last)
+        if not wf2.loaded and on_an and not last:
             # the wider analyses didn't load: go straight to the forecasts (Codex on #430)
             log("no wider analyses — using the forecasts")
             wf2, basis2 = _oracle_windfield(bbox, start, new_end, models or pv_models, race_id,
@@ -652,12 +670,15 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
                                            else None),
                    # only the analyses are the wind that blew; on a forecast this "error"
                    # is the difference between two forecasts (Codex on #412)
-                   "forecast_check": "real" if wind_basis == "analyses" else "two_forecasts",
+                   # "rough": analyses with forecast frames between them (GFS, Codex on #430)
+                   "forecast_check": ("two_forecasts" if wind_basis != "analyses" else
+                                      "rough" if _rough_analyses(wf) else "real"),
                    "split_note": None if plan_on_h is not None else (
                        f"Time lost includes {_fc_words(wind_basis)}: {split_why}.")},
         "windfield": {**wf.status(), "basis": wind_basis},
         "weather": weather,
-        "caveat": _caveat(wind_basis, basis, plan_on_h is None and split_why),
+        "caveat": _caveat(wind_basis, basis, plan_on_h is None and split_why,
+                          rough=_rough_analyses(wf)),
     }
 
 
@@ -667,9 +688,12 @@ def _fc_words(wind_basis):
             else "the difference between two forecasts")
 
 
-def _caveat(wind_basis, basis, split_why=None):
+def _caveat(wind_basis, basis, split_why=None, rough=False):
     """The tactics caveat: what weather the best route used, then what time lost leaves out."""
-    if wind_basis == "analyses":
+    if wind_basis == "analyses" and rough:
+        text = ("The best route uses the models' own analyses, with short forecasts between them: "
+                "close to the wind that really blew.")
+    elif wind_basis == "analyses":
         text = ("The best route uses the models' own analyses, the closest to the wind that "
                 "really blew.")
     elif wind_basis == "archive":
@@ -769,7 +793,7 @@ def _deterministic_critique(r):
     mins = reg["minutes"]
     same_wind = reg.get("kind") == "same_wind"
     fc = reg.get("forecast_error_minutes") if same_wind else None
-    fc_real = reg.get("forecast_check", "real") == "real"
+    fc_real = reg.get("forecast_check", "real") in ("real", "rough")
     if matched:
         assess = (f"The plan's recommended side ({rec}) is the side the wind ended up favoring. "
                   "The pre-race read held up.")
@@ -891,7 +915,8 @@ def _critique(r):
         "on the oracle wind minus the oracle route: the route call alone, forecast error removed; "
         "regret.forecast_error_minutes is how much longer (+) or shorter (-) the plan's route took on "
         "that wind than its forecast said: forecast error, not the crew's call. Keep the two apart. "
-        "That is real forecast error ONLY when regret.forecast_check is 'real' (analyses); "
+        "That is real forecast error ONLY when regret.forecast_check is 'real' (analyses), or "
+        "rough forecast error when it is 'rough' (analyses with short forecasts between them); "
         "when it is 'two_forecasts' the oracle wind is itself a forecast, so call it the difference "
         "between two forecasts and never call that wind the real wind. "
         "When regret.kind is 'vs_forecast' the split was not possible and regret.minutes compares the "

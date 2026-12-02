@@ -285,3 +285,28 @@ def test_vs_log_covers_the_routed_race_not_an_extra_hour(monkeypatch):
     assert seen["span"] == 2
     JD._with_vs_log({"hours": 3}, {"fixes": []}, WF(), T0, 1.5)       # the best route's own time
     assert seen["span"] == 1.5
+
+
+def test_a_forecast_route_that_outruns_its_window_widens_it(rig, monkeypatch):
+    # Codex on #430: a forecast-based route never widened; the guard then refused tactics
+    asked = []
+
+    def wind(bbox, start, t_end, *a, analyses=True, **k):
+        asked.append(((t_end - start) / 3600, analyses))
+        return WF(hours=(t_end - start) / 3600, model="gfs", analysis=False), "archive"
+    monkeypatch.setattr(JD, "_oracle_windfield", wind)
+    tac = rig([9.0, 9.0])["tac"]
+    assert [a for a, _ in asked] == pytest.approx([4.0, 10.0])
+    assert not any(an for _, an in asked[1:])                # widened as a forecast
+    assert tac["available"] and tac["windfield"]["basis"] == "archive"
+
+
+def test_gfs_analyses_with_forecasts_between_are_rough_not_real(rig, monkeypatch):
+    def wind(bbox, start, t_end, *a, analyses=True, **k):
+        wf = WF(hours=(t_end - start) / 3600, model="gfs")
+        wf.meta[0]["fill_fhrs"] = [3]
+        return wf, "analyses"
+    monkeypatch.setattr(JD, "_oracle_windfield", wind)
+    tac = rig([1.0])["tac"]
+    assert tac["regret"]["forecast_check"] == "rough"
+    assert "short forecasts between" in tac["caveat"]

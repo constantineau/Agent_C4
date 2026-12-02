@@ -63,6 +63,13 @@ test("on a forecast, the gap is between two forecasts, not forecast error", () =
   assert.match(out, /4 min faster than the best route/);
 });
 
+test("GFS analyses with short forecasts between: forecast error, marked rough", () => {
+  const r = { playbook: {}, regret: { kind: "same_wind", minutes: 3, forecast_error_minutes: 20, forecast_check: "rough" } };
+  const out = load().debBasisRows(r, "OLD");
+  assert.match(out, /Forecast \(rough\)<\/b>/);
+  assert.match(out, /took 20 min longer than forecast/);
+});
+
 test("shows how far the best route's wind was from our log, only when there is one", () => {
   const ctx = load();
   const vs = { available: true, summary: "Typically 2.1 kn and 14° off our log, 1.2 kn lighter." };
