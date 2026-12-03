@@ -941,14 +941,17 @@ async def crossovers():
 async def save_jib_crossovers(body: dict):
     """Update the active boat's upwind jib change-downs (J1/J2/J3 by TWS) — the editable, not-from-
     the-cert crossover the user reviews. Body: {jib_crossovers:[{sail,tws_min?,tws_max?}]}."""
-    b = boats.active_boat()
-    if not b:
+    bid = boats.active_id()
+    if not bid:
         return JSONResponse({"detail": "no active boat"}, status_code=404)
     bands = (body or {}).get("jib_crossovers")
     if not isinstance(bands, list):
         return JSONResponse({"detail": "jib_crossovers must be a list"}, status_code=400)
-    b["jib_crossovers"] = bands
-    boats.save_boat(b)
+    # only this key is merged, under the save lock, so a sail-config or Draft edit landing at the
+    # same time isn't overwritten by a stale copy of the profile (#438)
+    b, errs = boats.update_fields(bid, {"jib_crossovers": bands})
+    if errs:
+        return JSONResponse({"detail": errs[0]}, status_code=404)
     return {"saved": True, "boat_id": b.get("boat_id"), "jib_crossovers": bands}
 
 
@@ -958,8 +961,8 @@ async def save_sail_config(body: dict):
     points. Body: {code0?: {enabled, tws_max, twa_min, twa_max}, main_reefs?: {r1_tws_kn,
     r1_a3_slot_tws_kn}}. These are label overlays (the ORC cert rates neither) — they set the sail
     CALLS across routing legs, the crossover chart, the frozen bundle and the copilot digest."""
-    b = boats.active_boat()
-    if not b:
+    bid = boats.active_id()
+    if not bid:
         return JSONResponse({"detail": "no active boat"}, status_code=404)
     c0 = (body or {}).get("code0")
     mr = (body or {}).get("main_reefs")
@@ -974,12 +977,6 @@ async def save_sail_config(body: dict):
                                     status_code=400)
             if not (0 < tmax <= 30 and 0 <= alo < ahi <= 180):
                 return JSONResponse({"detail": "code0 band out of range"}, status_code=400)
-        b["code0"] = c0
-        inv = b.get("sail_inventory") or []
-        from shared import sail_vocab
-        # a Code 0 band needs a Code 0 aboard: the boat's own (any name), else one called C0
-        if c0.get("enabled", True) and not sail_vocab.of_family("code0", b):
-            b["sail_inventory"] = inv + ["C0"]
     if mr is not None:
         if not isinstance(mr, dict):
             return JSONResponse({"detail": "main_reefs must be an object"}, status_code=400)
@@ -987,8 +984,23 @@ async def save_sail_config(body: dict):
             v = mr.get(k)
             if v is not None and not (isinstance(v, (int, float)) and 4 <= v <= 45):
                 return JSONResponse({"detail": f"{k} must be 4–45 kn (or null)"}, status_code=400)
-        b["main_reefs"] = mr
-    boats.save_boat(b)
+
+    def edit(cur):
+        # merged into the stored profile under the save lock: only these keys change (#438)
+        out = {}
+        if c0 is not None:
+            out["code0"] = c0
+            from shared import sail_vocab
+            # a Code 0 band needs a Code 0 aboard: the boat's own (any name), else one called C0
+            if c0.get("enabled", True) and not sail_vocab.of_family("code0", cur):
+                out["sail_inventory"] = list(cur.get("sail_inventory") or []) + ["C0"]
+        if mr is not None:
+            out["main_reefs"] = mr
+        return out
+
+    b, errs = boats.update_fields(bid, edit)
+    if errs:
+        return JSONResponse({"detail": errs[0]}, status_code=404)
     return {"saved": True, "boat_id": b.get("boat_id"),
             "code0": b.get("code0") or {}, "main_reefs": b.get("main_reefs") or {}}
 
