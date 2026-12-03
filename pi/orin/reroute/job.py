@@ -258,6 +258,14 @@ def chart_fits(chart, full_definition, full_course_id, depth, base_definition=No
     return False, OLD_CHART
 
 
+def _chart_covers(chart_bbox, need):
+    """Does the chart's box hold `need`? Across 180° (#438) the chart runs past 180 (178.5..181.5)
+    while what's left of the course may sit wholly east of the line (-180..-178.5): the same water,
+    360° along, so `need` is also tried moved by ±360."""
+    n, s, w, e = need
+    return any(W._contains(chart_bbox, (n, s, w + dx, e + dx)) for dx in (0.0, 360.0, -360.0))
+
+
 def load_obstacles(definition, course_id, full_definition, full_course_id, boat, leg=None,
                    chart=_ON_DISK, overrides=frozenset(), base_definition=None):
     """The obstacle mask for the remaining course `definition` → (ObstacleField, chart note or
@@ -294,14 +302,15 @@ def load_obstacles(definition, course_id, full_definition, full_course_id, boat,
                 if land is not None and not chart.get("open_water") and not any(land.mask):
                     # an empty mask = the shoreline never loaded when it was built: not "checked"
                     note = NO_LAND
-                elif land is not None and need and W._contains(land.bbox, need):
+                elif land is not None and need and _chart_covers(land.bbox, need):
                     # open the pockets in the land mask only, BEFORE the race layer goes on, so
                     # zones, island disks and barriers are never cleared: the boat's own (the
                     # first nav point), and a mark's only with the Lab's signed override (#242)
                     for i, (_s, nm, mla, mlo) in enumerate(
                             race_def.course_to_marks(definition, course_id)[0]):
                         if mla is not None and mlo is not None and (i == 0 or nm in overrides):
-                            land._carve_disk(mla, mlo, geo.MARK_CARVE_NM)
+                            land._carve_disk(mla, geo._lon_on_frame(land, mlo),
+                                             geo.MARK_CARVE_NM)
                     race = _race_obstacles(definition, course_id, land.bbox, land.res, depth,
                                            leg)
                     n = len(land.mask)

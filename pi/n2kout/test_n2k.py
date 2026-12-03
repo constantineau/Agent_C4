@@ -93,6 +93,15 @@ lat, lon = struct.unpack("<ii", d[24:32])
 check("dest lat/lon 1e-7 deg", lat == 455000000 and lon == -822500000)
 check("closing velocity n/a (signed max)", struct.unpack("<h", d[32:34])[0] == n2k.NA_I16)
 
+# a route across 180° runs past 180 on one axis (#436); the bus takes -180..180 (#438)
+_p, _pr, d = n2k.encode_129284(10.0, 180.25)
+check("dest lon past 180 goes out wrapped (180.25 → -179.75)",
+      struct.unpack("<ii", d[24:32])[1] == -1797500000)
+_p, _pr, d = n2k.encode_129285("C4", [(0, "A", 10.0, 179.9), (1, "B", 10.0, 180.1)])
+check("route waypoints past 180 go out wrapped",
+      struct.pack("<i", 1799000000) in d and struct.pack("<i", -1799000000) in d
+      and struct.pack("<i", 1801000000) not in d)
+
 pgn, prio, d = n2k.encode_129284(45.5, -82.25, dest_wp=3, origin_wp=2, dtw_m=1234.56,
                                  brg_deg=90.0, brg_origin_deg=180.0, arrived=True,
                                  perp_crossed=True, closing_mps=-2.5)

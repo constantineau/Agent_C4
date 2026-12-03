@@ -297,6 +297,113 @@ class ObstacleField:
         }
 
 
+class WrappedObstacleField(ObstacleField):
+    """A field over a box across 180° (#438): west in -180..180, east = west + width past 180,
+    the frame a route across the line runs in (#436). The mask is that frame; a point or step
+    given in -180..180 (179.9 / -179.9) is moved onto it (+360 west of the box) before the
+    lookup. Its own class, so an ordinary field's hot-loop lookups carry no extra test."""
+
+    def frame_lon(self, lon):
+        return lon + 360.0 if lon < self.w else lon
+
+    def inside(self, lat, lon) -> bool:
+        return ObstacleField.inside(self, lat, self.frame_lon(lon))
+
+    def blocked(self, lat, lon) -> bool:
+        return ObstacleField.blocked(self, lat, self.frame_lon(lon))
+
+    def crosses(self, lat1, lon1, lat2, lon2) -> bool:
+        return ObstacleField.crosses(self, lat1, self.frame_lon(lon1), lat2, self.frame_lon(lon2))
+
+    def no_depth(self, lat1, lon1, lat2, lon2) -> bool:
+        return ObstacleField.no_depth(self, lat1, self.frame_lon(lon1), lat2, self.frame_lon(lon2))
+
+    def nonnav_labels(self, lat1, lon1, lat2, lon2) -> list:
+        return ObstacleField.nonnav_labels(self, lat1, self.frame_lon(lon1), lat2,
+                                           self.frame_lon(lon2))
+
+
+def normal_box(bbox):
+    """(n, s, w, e) with w in -180..180 and e >= w: a box given wrapped (w > e, 178/-178) gets
+    e + 360, the frame #436 routes across 180° in. Any ordinary box comes back unchanged."""
+    n, s, w, e = bbox
+    if w > e:
+        e += 360.0
+    while w < -180.0:
+        w, e = w + 360.0, e + 360.0
+    while w >= 180.0:
+        w, e = w - 360.0, e - 360.0
+    return (n, s, w, e)
+
+
+def new_field(bbox, res_deg=RES_DEG):
+    """An empty field over `bbox`: a `WrappedObstacleField` when the box crosses 180°."""
+    bbox = normal_box(bbox) if _crosses_180(bbox) else bbox
+    return (WrappedObstacleField if _crosses_180(bbox) else ObstacleField)(bbox, res_deg=res_deg)
+
+
+def _halves(bbox):
+    """A box across 180° as the two boxes the -180..180 datasets read, each with the shift that
+    puts what they return back on the box's frame: [((n, s, w, 180), 0), ((n, s, -180, e-360),
+    360)]. An ordinary box: [(bbox, 0)]."""
+    if not _crosses_180(bbox):
+        return [(bbox, 0.0)]
+    n, s, w, e = normal_box(bbox)
+    return [((n, s, w, 180.0), 0.0), ((n, s, -180.0, e - 360.0), 360.0)]
+
+
+def _is_poly(p):
+    return (isinstance(p, (list, tuple)) and p and isinstance(p[0], (list, tuple)) and p[0]
+            and isinstance(p[0][0], (list, tuple)))
+
+
+def _shift_poly(poly, dx):
+    return [[(x + dx, y) for x, y in ring] for ring in poly] if dx else poly
+
+
+def _layers_wrapped(fetch, bbox):
+    """`fetch(box)` → {role: [polygon] or other list} for a box in -180..180. Across 180° (#438)
+    both halves are read and the east half's polygons moved +360, onto the box's frame; other
+    list items (e.g. ENC's `missing` cell names) are joined. An ordinary box: `fetch(bbox)`."""
+    parts = _halves(bbox)
+    if len(parts) == 1:
+        return fetch(bbox)
+    out = {}
+    for part, dx in parts:
+        for k, v in (fetch(part) or {}).items():
+            if isinstance(v, list):
+                out.setdefault(k, []).extend(_shift_poly(p, dx) if _is_poly(p) else p for p in v)
+            else:
+                out.setdefault(k, v)
+    return out
+
+
+def _ring_on_frame(field, ring):
+    """A zone ring (lon, lat) on a wrapped field's frame: each vertex within 180° of the one
+    before (a zone drawn across the line), then the whole ring moved by 360° to sit nearest
+    the box's middle. An ordinary field: the ring unchanged."""
+    if not isinstance(field, WrappedObstacleField) or not ring:
+        return ring
+    out = [ring[0]]
+    for x, y in ring[1:]:
+        px = out[-1][0]
+        x += 360.0 * round((px - x) / 360.0)
+        out.append((x, y))
+    mid = (field.bbox[2] + field.bbox[3]) / 2.0
+    cx = (min(p[0] for p in out) + max(p[0] for p in out)) / 2.0
+    dx = 360.0 * round((mid - cx) / 360.0)
+    return [(x + dx, y) for x, y in out] if dx else out
+
+
+def _lon_on_frame(field, lon):
+    """A point's longitude on the field's frame (see `WrappedObstacleField`); unchanged on an
+    ordinary field."""
+    if not isinstance(field, WrappedObstacleField):
+        return lon
+    mid = (field.bbox[2] + field.bbox[3]) / 2.0
+    return lon + 360.0 * round((mid - lon) / 360.0)
+
+
 # --- zone geometry parsing ----------------------------------------------------
 def _zone_rings(geometry):
     """Normalize a RaceDefinition zone geometry into [ring] of (lon, lat), or [] if unusable.
@@ -446,7 +553,7 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
     src = (source or COASTLINE_SOURCE).strip().lower()
     depth = safety_depth if safety_depth is not None else safety_depth_m()
     if _crosses_180(bbox):
-        return _no_chart_across_180(bbox, res_deg, src)
+        bbox = normal_box(bbox)      # #438: one frame, east past 180, for the mask and the cache
     ck = None
     # only the Lab's default (pockets carved) build is cached; a no-pocket build is never served from it
     if use_cache and coastline_on and zones_on and islands_on and carve_waypoints:
@@ -458,7 +565,7 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
         hit = _cache_get(ck)
         if hit is not None:
             return hit
-    field = ObstacleField(bbox, res_deg=res_deg)
+    field = new_field(bbox, res_deg=res_deg)
     field.source = src
 
     # 1) coastline / depth obstacles. ENC (NOAA S-57) gives real land + draft-aware shoals, but it is
@@ -476,7 +583,7 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
             chart, *grids = depthsrc.sources_for(bbox)
             grid_used = False
             try:
-                layers = chart.layers(bbox, cache_dir, depth)
+                layers = _layers_wrapped(lambda b: chart.layers(b, cache_dir, depth), bbox)
                 if layers.get("missing"):
                     raise OSError("ENC cells not downloaded: " + ", ".join(layers["missing"][:5]))
             except Exception as exc:  # noqa: BLE001 — reported: depths were not checked (#242)
@@ -528,14 +635,14 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
     #    re-route builds its race layer that way and opens its pockets in its own land mask (#124).
     if field.active and carve_waypoints:
         for _name, mlat, mlon in override_marks(definition, course_id):
-            field._carve_disk(mlat, mlon, MARK_CARVE_NM)
+            field._carve_disk(mlat, _lon_on_frame(field, mlon), MARK_CARVE_NM)
 
     # 2) the race's exclusion / hazard / tss zones (per race)
     if zones_on:
         for z in definition.get("zones", []) or []:
             if z.get("type") not in ("exclusion", "hazard", "tss"):
                 continue
-            rings = _zone_rings(z.get("geometry"))
+            rings = [_ring_on_frame(field, r) for r in _zone_rings(z.get("geometry"))]
             if not rings:
                 continue
             field._fill_polygon(rings, 1, "zones")
@@ -549,7 +656,8 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
     #    backstop the disks stay as belt-and-braces for any island whose real polygon the dataset lacks.
     if islands_on and field.source != "enc":
         for isl in _course_islands(definition, course_id):
-            field._fill_disk(isl["lat"], isl["lon"], isl["radius_nm"], "islands")
+            field._fill_disk(isl["lat"], _lon_on_frame(field, isl["lon"]), isl["radius_nm"],
+                             "islands")
             field.geometry["islands"].append(isl)
 
     # 4) island ROUNDING-SIDE enforcement (after the carve, so it can't be re-opened): for an island
@@ -587,8 +695,9 @@ def override_marks(definition, course_id):
 def _add_barriers(field, rounds):
     """Draw each island's wrong-side barrier into `field` (in place)."""
     for r in rounds:
-        n = field._fill_wrong_side_barrier(r["lat"], r["lon"], r["radius_nm"], r["transit_brg"],
-                                           r["side"], ROUNDSIDE_BAND_NM)
+        n = field._fill_wrong_side_barrier(r["lat"], _lon_on_frame(field, r["lon"]),
+                                           r["radius_nm"], r["transit_brg"], r["side"],
+                                           ROUNDSIDE_BAND_NM)
         if n:
             field.geometry["rounding_barriers"].append(
                 {"lat": round(r["lat"], 5), "lon": round(r["lon"], 5), "side": r["side"],
@@ -656,20 +765,6 @@ def _crosses_180(bbox):
     return w > e or e > 180.0 or w < -180.0
 
 
-def _no_chart_across_180(bbox, res_deg, src):
-    """A box across 180° (#436): the coastline, zone and depth layers all index -180..180, so
-    none is drawn. The field says land FAILED (never "checked open water"): the optimizer warns,
-    and the route gate, the Orin chart and Deploy refuse it, as for a shoreline that didn't load."""
-    n, s, w, e = bbox
-    if w > e:
-        e += 360.0
-    field = ObstacleField((n, s, w, e), res_deg=res_deg)
-    field.source = src
-    field.land = "failed"
-    field.land_error = "no chart across 180° yet"
-    return field
-
-
 def build_leg_fields(definition, course_id, bbox, *, source=None, safety_depth=None,
                      res_deg=RES_DEG, cache_dir=None):
     """One ObstacleField per leg of the course → (base, [field per leg]).
@@ -686,8 +781,6 @@ def build_leg_fields(definition, course_id, bbox, *, source=None, safety_depth=N
                             res_deg=res_deg, cache_dir=cache_dir, barriers=False)
     from shared import race_def
     n_legs = max(0, len(race_def.course_to_marks(definition, course_id)[0]) - 1)
-    if _crosses_180(bbox):                        # #436: no chart there, nothing to add per leg
-        return base, [base] * n_legs
     rounds = _island_rounding_marks(definition, course_id) if ROUNDSIDE_ISLANDS else []
     leg_of = island_legs(definition, course_id)
     bkey = cache_key(definition, course_id, bbox, res_deg, source=src, safety_depth=depth) + "|nb"
@@ -714,7 +807,7 @@ def _copy_field(field):
     overlay geometry is shared, not copied. Built through __init__, not copy.copy: copy.copy reads
     `field.__dict__`, and on CPython 3.12 that alone makes every attribute read on `field` slower
     for good (~30% on the routing hot loop, measured on Bayview)."""
-    f = ObstacleField(field.bbox, res_deg=field.res)
+    f = type(field)(field.bbox, res_deg=field.res)
     f.mask = bytearray(field.mask)
     f.layers = dict(field.layers)
     f.geometry = dict(field.geometry, rounding_barriers=list(field.geometry["rounding_barriers"]))
@@ -798,6 +891,36 @@ def _fully_charted(field, chart_polys):
     return out
 
 
+def _grid_cells(g, field, cache_dir):
+    """`g.cells` over the field's grid. Across 180° (#438) the grids index -180..180, so the
+    columns west of 180 are read from the west half and the rest from the east half moved -360,
+    then joined row by row. A column the line cuts through is read from both: its shallowest
+    depth counts, and it is never "covered whole" (each half has only part of it)."""
+    nx, ny, res, w = field.nx, field.ny, field.res, field.w
+    n, s = field.bbox[0], field.bbox[1]
+    if not isinstance(field, WrappedObstacleField):
+        return g.cells(field.bbox, res, nx, ny, cache_dir)
+    k = (180.0 - w) / res                         # columns west of the line (fractional)
+    kw = min(nx, int(math.ceil(k - 1e-9)))        # west read: columns 0..kw-1
+    ke = max(0, min(nx, int(math.floor(k + 1e-9))))   # east read: columns ke..nx-1
+    dw, fw = g.cells((n, s, w, w + kw * res), res, kw, ny, cache_dir) if kw else ([], [])
+    de, fe = (g.cells((n, s, w + ke * res - 360.0, w + nx * res - 360.0), res, nx - ke, ny,
+                      cache_dir) if ke < nx else ([], []))
+    depths, full = [], []
+    for r in range(ny):
+        for c in range(nx):
+            a = (dw[r * kw + c], fw[r * kw + c]) if c < kw else None
+            b = (de[r * (nx - ke) + c - ke], fe[r * (nx - ke) + c - ke]) if c >= ke else None
+            if a and b:                           # the column across the line: both halves
+                vals = [v for v in (a[0], b[0]) if v is not None]
+                depths.append(min(vals) if vals else None)
+                full.append(False)
+            else:
+                depths.append((a or b)[0])
+                full.append((a or b)[1])
+    return depths, full
+
+
 def _apply_grids(field, grids, safety_depth, cache_dir, chart_polys=()) -> bool:
     """Fill the water no chart covers from the depth grids (#292). Per cell, everywhere but the
     cells the chart covers whole (`_fully_charted`: at the chart's edge both apply, so a shoal in
@@ -811,7 +934,7 @@ def _apply_grids(field, grids, safety_depth, cache_dir, chart_polys=()) -> bool:
     got = []
     for g in grids:
         try:
-            got.append((g, *g.cells(field.bbox, field.res, field.nx, field.ny, cache_dir)))
+            got.append((g, *_grid_cells(g, field, cache_dir)))
         except Exception as exc:  # noqa: BLE001 — reported; that water stays "no depth data"
             why = f"{g.name}: {type(exc).__name__}: {exc}"[:200]
             field.depth_gaps.append(why)
@@ -877,7 +1000,7 @@ def _fill_global_backstop(field, cache_dir):
     empty mask as open water (#51)."""
     try:
         coastline.ensure_global(cache_dir)
-        layers = coastline.layers_in_bbox(field.bbox, cache_dir)
+        layers = _layers_wrapped(lambda b: coastline.layers_in_bbox(b, cache_dir), field.bbox)
     except Exception as exc:  # noqa: BLE001 — any failure is "not loaded", reported, never water
         field.land = "failed"
         field.land_error = f"{type(exc).__name__}: {exc}"[:200]
@@ -970,7 +1093,7 @@ def field_from_dict(d: dict):
             raise ValueError("grid does not match its box")
     except (KeyError, TypeError, OverflowError) as exc:      # nx = 1e309 → OverflowError
         raise ValueError(f"bad grid: {type(exc).__name__}") from None
-    field = ObstacleField(bbox, res_deg=res)
+    field = new_field(bbox, res_deg=res)       # across 180°: the wrapped lookups (#438)
     try:
         dec = zlib.decompressobj()
         mask = dec.decompress(base64.b64decode(d["mask_zb64"], validate=True), nx * ny + 1)

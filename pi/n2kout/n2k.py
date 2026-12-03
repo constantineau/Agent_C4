@@ -56,6 +56,12 @@ def _i32_1e7(deg) -> int:
     return NA_I32 if deg is None else max(-(2**31) + 1, min(2**31 - 2, round(float(deg) * 1e7)))
 
 
+def _lon_i32(deg) -> int:
+    """A longitude as N2K sends it, wrapped into -180..180 first: a route across 180° runs past
+    180 on one axis (Lab #436), the bus takes -180..180 only (#438)."""
+    return _i32_1e7(None if deg is None else (float(deg) + 180.0) % 360.0 - 180.0)
+
+
 def can_id(pgn: int, sa: int, prio: int, dest: int = 0xFF) -> int:
     """29-bit extended id: priority (3) | EDP (1) | DP (1) | PF (8) | PS (8) | SA (8).
     PDU2 (PF >= 240): PS is the PGN's group extension, broadcast. PDU1 (PF < 240): PS carries
@@ -202,7 +208,7 @@ def encode_129284(dest_lat, dest_lon, dest_wp: int | None = 1, origin_wp: int | 
             + struct.pack("<HH", brg_o, brg_p)
             + struct.pack("<II", NA_U32 if origin_wp is None else origin_wp,
                           NA_U32 if dest_wp is None else dest_wp)
-            + struct.pack("<ii", _i32_1e7(dest_lat), _i32_1e7(dest_lon))
+            + struct.pack("<ii", _i32_1e7(dest_lat), _lon_i32(dest_lon))
             + struct.pack("<h", wcv))
     return 129284, 3, data
 
@@ -227,7 +233,7 @@ def encode_129285(route_name: str, waypoints, start_rps: int = 0, n_items: int |
     data += b"\xff"                                       # reserved9
     for (wid, name, lat, lon) in waypoints:
         data += struct.pack("<H", wid) + _lau(name)
-        data += struct.pack("<ii", _i32_1e7(lat), _i32_1e7(lon))
+        data += struct.pack("<ii", _i32_1e7(lat), _lon_i32(lon))
     if len(data) > 223:
         raise ValueError(f"129285 chunk too large ({len(data)} > 223B) — send fewer waypoints")
     return 129285, 6, data

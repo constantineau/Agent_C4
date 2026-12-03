@@ -142,15 +142,19 @@ def save_boat(d: dict) -> dict:
     return d
 
 
-def update_fields(bid, fields: dict, check=None):
+def update_fields(bid, fields, check=None):
     """Merge `fields` into boat `bid`'s stored profile and save it, read and write under one lock,
     so two quick single-field edits (Draft, then Helm %) both survive (#436). A None value removes
-    that key. `check(merged)` → error list; any error and nothing is saved. Returns
+    that key. `fields` may also be a function of the stored profile returning that dict, for an
+    edit that depends on what is stored (a Code 0 band adds a C0 to the inventory, #438).
+    `check(merged)` → error list; any error and nothing is saved. Returns
     (profile or None, errors); (None, ["unknown boat_id"]) when there is no such boat."""
     with _SAVE_LOCK:
         cur = get_boat(bid)
         if not cur:
             return None, ["unknown boat_id"]
+        if callable(fields):
+            fields = fields(dict(cur))
         merged = dict(cur)
         for k, v in fields.items():
             if v is None:
