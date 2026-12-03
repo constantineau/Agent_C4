@@ -27,6 +27,7 @@ import math
 import os
 
 from .. import atomicio, deepfc
+from . import grib
 from . import models as live
 
 GFS_BASE = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
@@ -109,6 +110,8 @@ def _inside(bbox, coverage):
         return True
     n, s, w, e = bbox
     cs, cn, cw, ce = coverage
+    if grib.crosses_180(bbox):        # #434: across 180° only a whole-globe area holds it
+        return cs <= s and n <= cn and cw <= -180.0 and ce >= 180.0
     return cs <= s and n <= cn and cw <= w and e <= ce
 
 

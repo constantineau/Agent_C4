@@ -58,6 +58,30 @@ def _norm_lon(lon):
     return np.where(lon > 180.0, lon - 360.0, lon)
 
 
+def crosses_180(bbox) -> bool:
+    """Does a race box (n, s, w, e) cross the 180° line? Written either wrapped (w > e, e.g. 170 to
+    -170) or unwrapped (e past 180, e.g. 170 to 190), #434."""
+    _n, _s, w, e = bbox
+    return w > e or e > 180.0 or w < -180.0
+
+
+def unwrap_box_lon(w, e):
+    """(w, e) of a box crossing 180° as one ascending span: w in -180..180, e = w + width."""
+    w = ((w + 180.0) % 360.0) - 180.0
+    width = (e - w) % 360.0
+    return w, w + width
+
+
+def _wrap_lon_to(axis_lo, axis_hi, lon):
+    """`lon` moved by ±360 into [axis_lo, axis_hi] when that lands inside, else unchanged (#434:
+    a frame cropped across 180° runs e.g. 169.5..190.5; the boat at -175 samples it at 185)."""
+    if lon < axis_lo - 1e-9 and axis_lo - 1e-9 <= lon + 360.0 <= axis_hi + 1e-9:
+        return lon + 360.0
+    if lon > axis_hi + 1e-9 and axis_lo - 1e-9 <= lon - 360.0 <= axis_hi + 1e-9:
+        return lon - 360.0
+    return lon
+
+
 def _ascending_lon(lat, lon, u, v):
     """A regular grid's 1-D longitudes in ascending order, u/v columns moved to match (#432).
     A whole-globe 0..360 GFS frame, once normalised, runs 0..180 then -180..0: unsorted, so the crop
@@ -212,6 +236,9 @@ class GribFrame:
         """(u, v) m/s at a position, or None if the position is outside the grid or has no value
         there (NaN: an API-grid point off a regional model's grid, #360)."""
         if self.regular:
+            if self.lon.size:
+                lo, hi = float(min(self.lon[0], self.lon[-1])), float(max(self.lon[0], self.lon[-1]))
+                lon = _wrap_lon_to(lo, hi, lon)
             uv = _bilinear(self.lat, self.lon, self.u, self.v, lat, lon)
         else:
             uv = _nearest(self.lat, self.lon, self.u, self.v, lat, lon)
@@ -228,6 +255,8 @@ class GribFrame:
         try:
             n, s, w, e = bbox
             n, s, w, e = n + pad_deg, s - pad_deg, w - pad_deg, e + pad_deg
+            if crosses_180(bbox):
+                return self._crop_across_180(n, s, w, e)
             if self.regular:
                 yi = np.where((self.lat >= s) & (self.lat <= n))[0]
                 xi = np.where((self.lon >= w) & (self.lon <= e))[0]
@@ -255,6 +284,30 @@ class GribFrame:
                              self.u[y0:y1, x0:x1].copy(), self.v[y0:y1, x0:x1].copy(), False)
         except Exception:
             return self
+
+    def _crop_across_180(self, n, s, w, e):
+        """The crop for a box crossing 180° (#434). A regular grid comes back on one ascending,
+        unwrapped longitude axis (e.g. 169.5..190.5), whatever the source's 0..360 or -180..180
+        layout; `sample_uv` moves the boat's longitude onto it. A curvilinear grid is kept whole
+        (its `_nearest` compares longitudes wrapped)."""
+        if not self.regular or self.lon.ndim != 1:
+            return self
+        w, e = unwrap_box_lon(w, e)
+        lu = ((self.lon - w) % 360.0) + w             # every column as w..w+360
+        yi = np.where((self.lat >= s) & (self.lat <= n))[0]
+        xi = np.where(lu <= e)[0]
+        if yi.size < 2 or xi.size < 2:
+            return self
+        xi = xi[np.argsort(lu[xi], kind="stable")]
+        y0, y1 = yi[0], yi[-1] + 1
+        if self.u.shape == (self.lat.size, self.lon.size):
+            u, v = self.u[y0:y1][:, xi], self.v[y0:y1][:, xi]
+        elif self.u.shape == (self.lon.size, self.lat.size):
+            u, v = self.u[xi][:, y0:y1], self.v[xi][:, y0:y1]
+        else:
+            return self
+        return GribFrame(self.model, self.member, self.valid_time, self.lat[y0:y1].copy(),
+                         lu[xi].copy(), np.ascontiguousarray(u), np.ascontiguousarray(v), True)
 
 
 def _bilinear(lats, lons, u, v, lat, lon):
@@ -296,7 +349,8 @@ def _axis_frac(axis, val):
 def _nearest(lat2d, lon2d, u, v, lat, lon):
     """Nearest-neighbour sample on a curvilinear (2-D) grid via squared-distance argmin."""
     coslat = math.cos(math.radians(lat))
-    d2 = (lat2d - lat) ** 2 + ((lon2d - lon) * coslat) ** 2
+    dlon = (lon2d - lon + 180.0) % 360.0 - 180.0   # wrapped: across 180° too (#434)
+    d2 = (lat2d - lat) ** 2 + (dlon * coslat) ** 2
     j, i = np.unravel_index(int(np.argmin(d2)), d2.shape)
     # reject if the nearest cell is absurdly far (position outside this model's domain)
     if d2[j, i] > 1.0:                # ~1° → outside; skip

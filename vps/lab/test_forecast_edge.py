@@ -55,7 +55,9 @@ print("1) an ended model drops out while another still covers the hour")
 d10 = wf.detail_at(44.0, -82.0, T0 + 10 * H)
 check("+10 h: both models blend", d10["models"] == ["gfs", "hrrr"] and not d10.get("held"))
 d19 = wf.detail_at(44.0, -82.0, T0 + 18.5 * H)
-check("+18.5 h (within one HRRR step of its end): HRRR still counts", d19["models"] == ["gfs", "hrrr"])
+# #434: within one HRRR step past its end HRRR's last frame used to keep counting here; GFS covers
+# +18.5 h inside its own frames, so HRRR's held frame drops out (it still counts when nothing does)
+check("+18.5 h (just past HRRR's end, GFS covers it): GFS only", d19["models"] == ["gfs"])
 for h in (24, 48, 72):
     d = wf.detail_at(44.0, -82.0, T0 + h * H)
     check(f"+{h} h: GFS only (HRRR ended at +18 h), not held",
