@@ -215,7 +215,8 @@ class WindField:
     @staticmethod
     def _in_span(frames, epoch):
         """Is `epoch` within one frame step of this series' frames? Past that, the series has
-        ended (or not begun): its edge frame is NOT a forecast for that time (#51)."""
+        ended (or not begun): its edge frame is NOT a forecast for that time (#51). Inside that
+        step but outside its frames, it only counts when no other series covers the time (#434)."""
         if len(frames) > 1:
             before = frames[1].valid_time - frames[0].valid_time
             after = frames[-1].valid_time - frames[-2].valid_time
@@ -289,11 +290,13 @@ class WindField:
                 best = min(gap(fr, e) for _k, fr, e in items)
                 items = [(k, fr, e) for k, fr, e in items if gap(fr, e) <= best + 1.0]
                 side = "end" if items[0][2] > items[0][1][-1].valid_time else "start"
-        samples = []                  # (u, v, weight, model)
+        samples, edge = [], []        # (u, v, weight, model); edge = one step outside own frames
         for (model, _member), frames, e in items:
             uv = self._series_uv(frames, lat, lon, e, hold=hold)
             if uv is None:
                 continue
+            own = frames[0].valid_time <= e <= frames[-1].valid_time
+            out = edge if (not hold and not own) else samples
             u, v = uv
             bias = self.model_bias.get(model)
             if bias:                                  # de-bias this model before it enters the mean
@@ -303,8 +306,11 @@ class WindField:
                 u, v = corr_mod.apply_uv(corr, u, v, epoch, self.t_start)
             src = MODELS.get(model)            # a source not in the registry blends at x1, never raises
             weight = (src.priority if src else 1.0) * self.model_weights.get(model, 1.0)
-            samples.append((u, v, weight, model))
-        return samples, side
+            out.append((u, v, weight, model))
+        # #434: a series one step past its own frames holds its edge frame. It only counts when no
+        # series covers this time and place inside its own frames; beside one that does, it drops
+        # (the debrief's coverage check asks for the same: every moment inside some own span).
+        return (samples or edge), side
 
     @staticmethod
     def _blend(samples):
@@ -342,6 +348,9 @@ class WindField:
         For the map's wind overlay (barbs rotated by TWD, coloured by TWS, faded by confidence).
         Points with no model coverage are dropped. `bbox`=(n,s,w,e); defaults to the field bbox."""
         n, s, w, e = bbox or self.bbox
+        wrap = grib.crosses_180((n, s, w, e))
+        if wrap:                              # #434: walk 170..190, report -180..180
+            w, e = grib.unwrap_box_lon(w, e)
         step = max(0.02, float(step_deg))
         pts = []
         lat = s
@@ -350,7 +359,8 @@ class WindField:
             while lon <= e + 1e-9:
                 d = self.detail_at(lat, lon, epoch)
                 if d:
-                    pts.append({"lat": round(lat, 4), "lon": round(lon, 4),
+                    out_lon = (lon + 180.0) % 360.0 - 180.0 if wrap else lon
+                    pts.append({"lat": round(lat, 4), "lon": round(out_lon, 4),
                                 "tws": d["tws"], "twd": d["twd"], "confidence": d["confidence"]})
                 lon += step
             lat += step
