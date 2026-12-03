@@ -82,7 +82,8 @@ def xte_m(a, b, p):
 def _enu(origin, p):
     """Local flat metres (east, north) of p around origin — fine over a leg's few miles."""
     k = math.cos(math.radians(origin[0]))
-    return (math.radians(p[1] - origin[1]) * R_M * k, math.radians(p[0] - origin[0]) * R_M)
+    dlon = (p[1] - origin[1] + 180.0) % 360.0 - 180.0      # across 180° too (#438)
+    return (math.radians(dlon) * R_M * k, math.radians(p[0] - origin[0]) * R_M)
 
 
 def _unit(v):

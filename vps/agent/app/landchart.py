@@ -48,10 +48,16 @@ class LandMask:
             raise ValueError("bad chart mask")
         self.mask = bytearray(mask)
 
+    def _x(self, lon):
+        """A chart across 180° runs past 180 (178.5..181.5, Lab #436/#438); a fix or a waypoint
+        given in -180..180 (-179.9) moves +360 onto it. Any other chart: unchanged."""
+        return lon + 360.0 if self.e > 180.0 and lon < self.w else lon
+
     def covers(self, lat, lon):
-        return self.s <= lat <= self.n and self.w <= lon <= self.e
+        return self.s <= lat <= self.n and self.w <= self._x(lon) <= self.e
 
     def _cell(self, lat, lon):
+        lon = self._x(lon)
         ix, iy = int((lon - self.w) / self.res), int((lat - self.s) / self.res)
         if ix < 0 or iy < 0 or ix >= self.nx or iy >= self.ny:
             return None
@@ -64,6 +70,7 @@ class LandMask:
     def carve(self, lat, lon, radius_nm=MARK_CARVE_NM):
         """Open a disk of water (a mark, the boat) like the Lab's ObstacleField._carve_disk."""
         rlat = radius_nm / 60.0
+        lon = self._x(lon)
         for iy in range(max(0, int((lat - rlat - self.s) / self.res)),
                         min(self.ny - 1, int((lat + rlat - self.s) / self.res)) + 1):
             clat = self.s + (iy + 0.5) * self.res
@@ -81,6 +88,7 @@ class LandMask:
         """The boat is afloat: open its own cell, and when that cell reads as land (the raster is
         coarser than the shore) the ONE neighbour nearest the boat as well. Never a disk: a
         headland a few hundred metres from the boat is exactly what the steer-to check is for."""
+        lon = self._x(lon)
         c = self._cell(lat, lon)
         if c is None or self.mask[c] == 0:
             return
@@ -100,6 +108,7 @@ class LandMask:
         implementation, shared/gridwalk.py). A clipped corner or a run along a cell edge touches
         the cells on both sides. Cells outside the grid are left out (unknown water, as `blocked`
         says)."""
+        lon1, lon2 = self._x(lon1), self._x(lon2)
         for c, r in gridwalk.cells_touched((lon1 - self.w) / self.res, (lat1 - self.s) / self.res,
                                            (lon2 - self.w) / self.res, (lat2 - self.s) / self.res):
             if 0 <= c < self.nx and 0 <= r < self.ny:
@@ -108,6 +117,7 @@ class LandMask:
     def crosses(self, lat1, lon1, lat2, lon2):
         """Does the straight segment touch any land cell? Exact grid traversal (gridwalk),
         corners and edges included — never sampled, so a clipped corner can't slip through."""
+        lon1, lon2 = self._x(lon1), self._x(lon2)
         return gridwalk.any_set(self.mask, self.nx, self.ny,
                                 (lon1 - self.w) / self.res, (lat1 - self.s) / self.res,
                                 (lon2 - self.w) / self.res, (lat2 - self.s) / self.res)

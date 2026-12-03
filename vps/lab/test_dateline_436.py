@@ -5,8 +5,7 @@
   * the router runs a course across 180° on one continuous longitude axis: the same course moved
     to 0° takes the same time, and the path never jumps 360°;
   * it does so through a real WindField from a whole-globe frame, cropped the way a fetch crops it;
-  * the charts don't work across 180° yet: the obstacle field says land failed (never "checked
-    open water"), and the route says so in plain words;
+  * (charts across 180°, refused here at first, are built since #438: test_dateline_charts_438.py);
   * wave and model-area lookups compare wrapped longitudes; the NOMADS subset asks for one rising
     span (leftlon 178, rightlon 182: the wrapped 178/-178 form comes back empty);
   * `grib._bilinear` samples (lon, lat)-ordered arrays as its docstring says.
@@ -97,8 +96,7 @@ def test_route_across_180_takes_the_same_time_as_at_0():
     assert near0["total_tacks"] == across["total_tacks"]
     _check_continuous(across, 179.9, 180.2)
     assert across.get("crosses_180") is True and "crosses_180" not in near0
-    assert O.CROSSES_180 in across["warnings"]
-    assert O.CROSSES_180 not in near0["warnings"]
+    assert across["warnings"] == near0["warnings"]     # no 180° warning since #438
 
 
 def _globe_field(bbox, tws_kn=12.0, twd=0.0):
@@ -135,19 +133,6 @@ def test_route_across_180_through_a_real_windfield():
     for lon in (179.99, 180.01, -179.99):
         tws, twd = wf.wind_at(LAT, lon, T0)
         assert abs(tws - 12.0) < 0.01 and min(twd, 360 - twd) < 0.01
-
-
-def test_charts_across_180_say_land_not_checked():
-    d = course((LAT, 179.97), [(LAT + 0.05, -179.95)])
-    bbox = O.course_bbox(d, "c")
-    base, legs = OB.build_leg_fields(d, "c", bbox)
-    assert base.land == "failed" and not base.active and base.land_error
-    assert legs == [base]
-    r = O.optimize_course(d, "c", T0, F.steady(12.0, 0.0), polar=F.polar("keelboat"),
-                          emit_exploration=False, resolution="fine", time_budget_s=120)
-    assert r["obstacles"]["land"] == "failed"
-    assert r["degraded"] and r["warnings"][:2] == [O.CROSSES_180, O.LAND_FAILED]
-    assert all(leg["reached"] for leg in r["legs"])
 
 
 # --- sea and model lookups ----------------------------------------------------------------------

@@ -91,6 +91,9 @@ def etopo_tiles() -> list:
 
 def _touches(bbox, other) -> bool:
     n, s, w, e = bbox
+    if w > e or e > 180.0:           # a box across 180° (#438): either half, as the grids index
+        e = e + 360.0 if w > e else e
+        return _touches((n, s, w, 180.0), other) or _touches((n, s, -180.0, e - 360.0), other)
     on, os_, ow, oe = other
     return not (oe < w or ow > e or on < s or os_ > n)
 
