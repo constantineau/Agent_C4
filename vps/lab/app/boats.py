@@ -8,6 +8,7 @@ bundled seed of the same `boat_id`, so draft edits persist. The **active boat** 
 import glob
 import json
 import os
+import threading
 
 from shared import boat_profile
 from . import atomicio, labstate
@@ -15,6 +16,7 @@ from . import atomicio, labstate
 BUNDLED_DIR = os.environ.get("BOATS_DIR", "/srv/boats")
 EDITED_DIR = os.path.join(os.environ.get("INGESTED_DIR", "/srv/ingested"), "boats")
 ACTIVE_KEY = "active_boat"
+_SAVE_LOCK = threading.RLock()        # one writer at a time; update_fields reads + writes under it
 # profile fields added after edited copies existed (#305): a copy without one takes its seed's
 SEED_CONSTANTS = ("loa_m", "tack_cost_s", "sail_families", "hardware")  # hardware: #313
 
@@ -135,8 +137,30 @@ def save_boat(d: dict) -> dict:
     d.setdefault("schema_version", boat_profile.SCHEMA_VERSION)
     os.makedirs(EDITED_DIR, exist_ok=True)
     path = os.path.join(EDITED_DIR, f"{bid}.json")
-    atomicio.write_json(path, d, indent=2)
+    with _SAVE_LOCK:
+        atomicio.write_json(path, d, indent=2)
     return d
+
+
+def update_fields(bid, fields: dict, check=None):
+    """Merge `fields` into boat `bid`'s stored profile and save it, read and write under one lock,
+    so two quick single-field edits (Draft, then Helm %) both survive (#436). A None value removes
+    that key. `check(merged)` → error list; any error and nothing is saved. Returns
+    (profile or None, errors); (None, ["unknown boat_id"]) when there is no such boat."""
+    with _SAVE_LOCK:
+        cur = get_boat(bid)
+        if not cur:
+            return None, ["unknown boat_id"]
+        merged = dict(cur)
+        for k, v in fields.items():
+            if v is None:
+                merged.pop(k, None)
+            else:
+                merged[k] = v
+        errs = list(check(merged)) if check else []
+        if errs:
+            return None, errs
+        return save_boat(merged), []
 
 
 def active_id():

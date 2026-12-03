@@ -21,7 +21,7 @@ function lab(boat = { boat_id: "b1", draft_m: 2 }) {
     reloadBoats: async () => {}, renderGameplan: () => {},
   };
   vm.createContext(ctx);
-  vm.runInContext(src + "\nthis.__f = { mhParse, mhControlHtml, mhApply, optSaveMast };", ctx);
+  vm.runInContext(src + "\nthis.__f = { mhParse, mhControlHtml, optSaveMast };", ctx);
   return { ...ctx.__f, ctx, posted };
 }
 
@@ -43,19 +43,18 @@ test("the field shows the stored height, or blank", () => {
   assert.match(mhControlHtml(null), /id="optMast"/);
 });
 
-test("saving keeps the rest of the profile and sets or clears the height", async () => {
+test("saving sends only the height to the field endpoint, or null to clear it (#436)", async () => {
   let t = lab({ boat_id: "b1", draft_m: 2.1, helm_factor: 0.9 });
   t.ctx.value = "17";
   await t.optSaveMast();
   assert.equal(t.posted.length, 1);
-  assert.equal(t.posted[0][0], "/api/boats");
-  assert.deepEqual(JSON.parse(JSON.stringify(t.posted[0][1])),
-    { boat_id: "b1", draft_m: 2.1, helm_factor: 0.9, air_draft_m: 17 });
+  assert.equal(t.posted[0][0], "/api/boats/b1/fields");
+  assert.deepEqual(JSON.parse(JSON.stringify(t.posted[0][1])), { air_draft_m: 17 });
 
   t = lab({ boat_id: "b1", air_draft_m: 17 });
   t.ctx.value = "";
   await t.optSaveMast();
-  assert.equal("air_draft_m" in t.posted[0][1], false);
+  assert.deepEqual(JSON.parse(JSON.stringify(t.posted[0][1])), { air_draft_m: null });
 
   t = lab();
   t.ctx.value = "500";

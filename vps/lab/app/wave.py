@@ -202,7 +202,8 @@ class GLWUWave(WaveField):
         kk = (round(lat, 2), round(lon, 2))
         if kk in self._ji:
             return self._ji[kk]
-        d2 = (self.lat2d - lat) ** 2 + ((self.lon2d - lon) * self._coslat) ** 2
+        dlon = (self.lon2d - lon + 180.0) % 360.0 - 180.0   # wrapped: across 180° too (#436)
+        d2 = (self.lat2d - lat) ** 2 + (dlon * self._coslat) ** 2
         if self._land is not None:
             d2 = np.where(self._land, np.inf, d2)
         j, i = np.unravel_index(int(np.argmin(d2)), d2.shape)
@@ -385,6 +386,9 @@ def _gfswave_cycle(epoch, back=0, now=None):
 
 def _gfswave_url(cyc, fhr, sub, grid):
     s, n, w, e = sub
+    if w > e or e > 180.0 or w < -180.0:   # #436: across 180°, one rising span (178..182)
+        w = ((w + 180.0) % 360.0) - 180.0
+        e = w + (e - w) % 360.0
     qs = urllib.parse.urlencode({
         "dir": f"/gfs.{cyc:%Y%m%d}/{cyc.hour:02d}/wave/gridded",
         "file": f"gfswave.t{cyc.hour:02d}z.{grid}.f{fhr:03d}.grib2",
