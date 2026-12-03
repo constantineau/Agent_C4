@@ -311,7 +311,10 @@ class GribFrame:
 
 
 def _bilinear(lats, lons, u, v, lat, lon):
-    """Bilinear sample on a regular (1-D lats, 1-D lons) grid. Handles either axis order."""
+    """Bilinear sample on a regular (1-D lats, 1-D lons) grid. Either axis may run up or down, and
+    u/v may be (lat, lon)- or (lon, lat)-ordered (#436); a square grid is read as (lat, lon)."""
+    if u.shape == (len(lons), len(lats)) and len(lons) != len(lats):
+        u, v = u.T, v.T                           # (lon, lat) → (lat, lon): views, no copy
     iy = _axis_frac(lats, lat)
     ix = _axis_frac(lons, lon)
     if iy is None or ix is None:

@@ -97,6 +97,7 @@ class ModelSource:
         if self.coverage is None:
             return True
         s, n, w, e = self.coverage
+        lon = ((lon + 180.0) % 360.0) - 180.0      # a route across 180° samples at e.g. 181 (#436)
         return s <= lat <= n and w <= lon <= e
 
     def covers_bbox(self, bbox) -> bool:
@@ -164,6 +165,8 @@ class ModelSource:
 
 def _nomads_qs(base_cgi, file, dir_, bbox, var_lev="lev_10_m_above_ground=on"):
     n, s, w, e = bbox
+    if grib.crosses_180(bbox):           # #436: one rising span, e.g. leftlon 178 rightlon 182
+        w, e = grib.unwrap_box_lon(w, e)
     qs = urllib.parse.urlencode({
         "file": file, "var_UGRD": "on", "var_VGRD": "on",
         "subregion": "", "leftlon": w, "rightlon": e, "toplat": n, "bottomlat": s,

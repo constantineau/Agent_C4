@@ -445,6 +445,8 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
     course-wide mask); the optimizer no longer routes on that (#141)."""
     src = (source or COASTLINE_SOURCE).strip().lower()
     depth = safety_depth if safety_depth is not None else safety_depth_m()
+    if _crosses_180(bbox):
+        return _no_chart_across_180(bbox, res_deg, src)
     ck = None
     # only the Lab's default (pockets carved) build is cached; a no-pocket build is never served from it
     if use_cache and coastline_on and zones_on and islands_on and carve_waypoints:
@@ -649,6 +651,25 @@ def only_leg_barriers(definition, course_id, leg):
     return d
 
 
+def _crosses_180(bbox):
+    n, s, w, e = bbox
+    return w > e or e > 180.0 or w < -180.0
+
+
+def _no_chart_across_180(bbox, res_deg, src):
+    """A box across 180° (#436): the coastline, zone and depth layers all index -180..180, so
+    none is drawn. The field says land FAILED (never "checked open water"): the optimizer warns,
+    and the route gate, the Orin chart and Deploy refuse it, as for a shoreline that didn't load."""
+    n, s, w, e = bbox
+    if w > e:
+        e += 360.0
+    field = ObstacleField((n, s, w, e), res_deg=res_deg)
+    field.source = src
+    field.land = "failed"
+    field.land_error = "no chart across 180° yet"
+    return field
+
+
 def build_leg_fields(definition, course_id, bbox, *, source=None, safety_depth=None,
                      res_deg=RES_DEG, cache_dir=None):
     """One ObstacleField per leg of the course → (base, [field per leg]).
@@ -665,6 +686,8 @@ def build_leg_fields(definition, course_id, bbox, *, source=None, safety_depth=N
                             res_deg=res_deg, cache_dir=cache_dir, barriers=False)
     from shared import race_def
     n_legs = max(0, len(race_def.course_to_marks(definition, course_id)[0]) - 1)
+    if _crosses_180(bbox):                        # #436: no chart there, nothing to add per leg
+        return base, [base] * n_legs
     rounds = _island_rounding_marks(definition, course_id) if ROUNDSIDE_ISLANDS else []
     leg_of = island_legs(definition, course_id)
     bkey = cache_key(definition, course_id, bbox, res_deg, source=src, safety_depth=depth) + "|nb"
