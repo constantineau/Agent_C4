@@ -175,10 +175,13 @@ def two_board_time_h(P, tws, twd, dist_nm, brg, tack_s):
     return best
 
 
+ON_MARK_NM = 0.002     # the router's close-out takes a node this near the mark as on it
+
+
 def two_board_current_time_h(P, tws, twd, cset, cdrift, dist_nm, brg, tack_s):
     """`two_board_time_h` in a steady current (cset, cdrift): the best route with at most one tack,
     over the ground. The polar is read in the wind over the water; each heading's ground velocity is
-    the boat's through the water plus the current's. Straight at the mark (a 0.1 deg heading grid),
+    the boat's through the water plus the current's. Straight at the mark (the exact crab, solved),
     or every pair of headings on a 1 deg grid, then 0.05 deg around the best pair. Hours."""
     w, d = water_wind(tws, twd, cset, cdrift)
     cx, cy = cdrift * math.sin(math.radians(cset)), cdrift * math.cos(math.radians(cset))
@@ -193,14 +196,54 @@ def two_board_current_time_h(P, tws, twd, cset, cdrift, dist_nm, brg, tack_s):
                        (v * math.sin(math.radians(h)) + cx, v * math.cos(math.radians(h)) + cy))
         return seen[h]
 
+    def cross(h):                                # (drift across the line, speed along it), kn
+        g = ground(h)
+        return None if g is None else ((g[0] * my - g[1] * mx) / dist_nm, (g[0] * mx + g[1] * my) / dist_nm)
+
+    # One board straight at the mark (crabbing): every heading whose track runs exactly along the
+    # line, bisected from a sign change on a 0.1 deg grid, or that passes within ON_MARK_NM of the
+    # mark (the router counts that as on it). A board up to 1% off the line used to count as
+    # straight, and beat the real answer by up to 19% where the exact crab sits in the no-go (#429).
     best = None
-    for k in range(3600):                        # one board straight at the mark (crabbing)
-        g = ground(k * 0.1)
-        if g is None:
-            continue
-        along = (g[0] * mx + g[1] * my) / dist_nm
-        if along > 0.3 and abs(g[0] * my - g[1] * mx) / dist_nm < 0.01 * along:
-            best = min(best or 1e9, dist_nm / along)
+
+    def on_mark(c):
+        nonlocal best
+        if c is not None and c[1] > 0.3 and abs(c[0]) / c[1] * dist_nm <= ON_MARK_NM:
+            best = min(best or 1e9, dist_nm / c[1])
+
+    prev, h_prev = None, None
+    for k in range(3601):
+        h = k * 0.1
+        c = cross(h)
+        on_mark(c)
+        if h_prev is not None and (c is None) != (prev is None):
+            # the edge of what the boat sails (the no-go, the polar's last row): a board right on it
+            # can pass the mark though neither grid heading does
+            lo, hi = (h, h_prev) if c is None else (h_prev, h)    # lo: unsailable side
+            for _ in range(40):
+                mid = (lo + hi) / 2.0
+                if cross(mid) is None:
+                    lo = mid
+                else:
+                    hi = mid
+            on_mark(cross(hi))
+        h_prev = h
+        if c is not None and prev is not None:
+            lo, hi, c_lo = prev[0], h, prev[1]
+            if c[0] == 0.0 or (c[0] > 0) != (c_lo[0] > 0):
+                for _ in range(40):
+                    mid = (lo + hi) / 2.0
+                    cm = cross(mid)
+                    if cm is None:
+                        break
+                    if (cm[0] > 0) == (c_lo[0] > 0):
+                        lo = mid
+                    else:
+                        hi = mid
+                cm = cross((lo + hi) / 2.0)
+                if cm is not None and cm[1] > 0.3 and abs(cm[0]) < 1e-6 * max(1.0, cm[1]):
+                    best = min(best or 1e9, dist_nm / cm[1])
+        prev = None if c is None else (h, c)
 
     def pair(ha, hb):
         a, b = ground(ha), ground(hb)

@@ -74,6 +74,7 @@ OVERSTAND_NM = float(os.environ.get("ROUTE_OVERSTAND_NM", "0.5"))   # reject can
 # wind 016, the Mackinac finish is reached up the channel from the east, and the gate shut it (no
 # route at any wind speed). At 3 nm it still did; at 1 nm every Shore/016 case finishes.
 OVERSTAND_RADIUS_NM = float(os.environ.get("ROUTE_OVERSTAND_RADIUS_NM", "1.0"))
+ON_MARK_NM = 0.002     # a node this near the mark is on it: the close-out sails nothing more (#429)
 ROUND_OFFSET_NM = float(os.environ.get("ROUTE_ROUND_OFFSET_NM", "0.10"))  # standoff to the correct side at a port/stbd rounding mark (nm)
 # --- finish/mark over-tack ("scramble") fixes (routing fidelity 2e) — each env-flagged for A/B ---
 def _flag(name, default="1"):
@@ -745,15 +746,21 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         leg_axis = (math.cos(math.radians(wb)), math.sin(math.radians(wb)))
     coslat = math.cos(math.radians(dlat))
 
-    def expand(node, hdgs, tws, twd, dt_h, cand, monotone=True):
+    def expand(node, hdgs, tws, twd, dt_h, cand, monotone=True, gate=None):
         """Fan `hdgs` from `node`, advancing each by its polar speed; keep the farthest-along candidate
         per bearing sector (the classic isochrone prune — it routes through shifts best and converges
         fast). Candidates that have sailed PAST the mark on the up/down-wind axis are rejected (the
         layline gate, #2) so the route lays the mark instead of overstanding and doubling back; and a
         candidate that gives back more than BACKTRACK_NM of its path's best progress toward the mark
         is rejected (the MONOTONE loop gate) unless `monotone` is off (the per-node fail-open).
+        `gate`: None judges the layline gate over the ground on the leg's axis; in a current the
+        caller passes the node's own gate in the water's frame, (east, north) unit vector pointing
+        the overstand way plus the current there, or () for none (#429).
         Returns (n_placed, n_blocked, n_backtracked) — 0-placed means this node is boxed in."""
         placed = blocked = back = 0
+        if gate is not None:           # the mark from this node, flat nm (the stop-at-the-mark check)
+            rx, ry = (dlon - node["lon"]) * 60.0 * coslat, (dlat - node["lat"]) * 60.0
+            d_node = math.hypot(rx, ry)
         for hdg in hdgs:
             twa = abs(_wrap180(hdg - twd))
             sp_env = _polar_speed(P, tws, twa)
@@ -801,13 +808,41 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
                 if cdrift > 0.01:
                     nlat, nlon = _advance(nlat, nlon, cset, cdrift * dt_h)
-            if obstacles and obstacles.crosses(node["lat"], node["lon"], nlat, nlon):
+            # the land check on the full step waits until a stop at the mark has had its chance:
+            # a step that passes the mark and then crosses land still ends AT the mark (Codex on #431)
+            full_blocked = bool(obstacles and obstacles.crosses(node["lat"], node["lon"], nlat, nlon))
+            dmark_new = _hav_nm(nlat, nlon, dlat, dlon)
+            if gate is not None and dmark_new >= 0.05:
+                # in a current, a step whose track passes within 0.05 nm of the mark also stops
+                # there (#429): with the mark a hair inside the no-go zone no crab lays it, and the
+                # full step sailed on past it and back (cruiser, mark on the VMG board's track: 47%)
+                gx, gy = (nlon - node["lon"]) * 60.0 * coslat, (nlat - node["lat"]) * 60.0
+                gg = gx * gx + gy * gy
+                # passing within 0.05 nm needs |to the mark| + |from it| <= |track| + 0.1
+                f = ((rx * gx + ry * gy) / gg
+                     if gg > 1e-12 and d_node + dmark_new <= math.sqrt(gg) + 0.1 else 0.0)
+                if 0.0 < f < 1.0 and math.hypot(rx - f * gx, ry - f * gy) < 0.05:
+                    plat, plon = node["lat"] + f * (nlat - node["lat"]), node["lon"] + f * (nlon - node["lon"])
+                    if not (full_blocked and obstacles.crosses(node["lat"], node["lon"], plat, plon)):
+                        dm = _hav_nm(plat, plon, dlat, dlon)
+                        place(cand, node, plat, plon, node["t"] + f * dt_h * 3600 + tack_s + peel_s,
+                              hdg, pen, tk, sail, pl, min(node.get("dmin", direct), dm), dm, tws, twd,
+                              sp)
+                        placed += 1
+            if full_blocked:
                 blocked += 1
                 continue
-            dmark_new = _hav_nm(nlat, nlon, dlat, dlon)
             # layline gate: drop a candidate near the mark that has sailed PAST it along the wind
             # axis. Only near it (#256): farther off that can be the only way round an island.
-            if leg_axis is not None and dmark_new <= OVERSTAND_RADIUS_NM:
+            if gate is not None:
+                # in a current, past the mark in the water's frame (#429): the mark drifts against
+                # the stream, so a boat up-tide of it over the ground can still be short of it
+                if gate and dmark_new <= OVERSTAND_RADIUS_NM:
+                    _th, wx, wy, _cone, _v = water_goal(nlat, nlon, dmark_new, tws, twd, gate[2])
+                    if -(wx * gate[0] + wy * gate[1]) > OVERSTAND_NM:
+                        blocked += 1
+                        continue
+            elif leg_axis is not None and dmark_new <= OVERSTAND_RADIUS_NM:
                 wp = (nlat - dlat) * 60.0 * leg_axis[0] + (nlon - dlon) * 60.0 * coslat * leg_axis[1]
                 if wp > OVERSTAND_NM:
                     blocked += 1
@@ -841,15 +876,14 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             hit = drifts[id(node)] = (node, v)
         return hit[1]
 
-    def current_togo(nlat, nlon, dmark, tws, twd, hdg, cw):
-        """(to go, owes a tack) for a candidate in a current (#427): the TIME the boat still needs,
-        in nm at its beat VMG-board speed (the scale the beat to-go uses). Distance over the ground
-        ranks a node the stream has set below the mark (it must beat back up, or can't get there
-        at all) ahead of one holding the line. In the water's frame the mark drifts against the
-        stream, so the boat needs W = D - C*T through the water in time T (D over the ground, C the
-        current). With W inside the beat cone the VMG boards close on it along the wind axis:
-        T = D.axis / (VMG + C.axis), exact for a steady stream; the run cone likewise; otherwise
-        T = |W| / polar speed toward W, iterated."""
+    def water_goal(nlat, nlon, dmark, tws, twd, cw):
+        """(T hours, W east nm, W north nm, in a VMG cone, v_scale) for a point in a current (#427,
+        #429). In the water's frame the mark drifts against the stream, so the boat needs W = D - C*T
+        through the water in time T (D over the ground, C the current). With W inside the beat cone
+        the VMG boards close on it along the wind axis: T = D.axis / (VMG + C.axis), exact for a
+        steady stream; the run cone likewise; otherwise T = |W| / polar speed toward W, iterated.
+        W is the mark as the boat must sail to it: its bearing is the one the layline filters judge.
+        `v_scale`: the beat VMG-board speed (the to-go's scale)."""
         k = ("cur", tws, twd)
         got = axes.get(k)
         if got is None:                 # per wind: (axis unit x, y, half, VMG) per cone, scale
@@ -870,7 +904,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             got = axes[k] = (tuple(cones), v_scale)
         cones, v_scale = got
         dx, dy = (dlon - nlon) * 60.0 * coslat, (dlat - nlat) * 60.0   # flat: a ranking, not a clock
-        th = None
+        th = t_cone = None
         for ux, uy, axis, half, vmg in cones:
             d_ax = dx * ux + dy * uy
             if d_ax <= 0:
@@ -880,10 +914,15 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if abs(_wrap180(math.degrees(math.atan2(wx, wy)) - axis)) < half:
                 th = t
                 break
+            if t_cone is None:
+                t_cone = t
         cone = th is not None
         if th is None:                  # a reach through the water: T = |W| / speed toward W
-            th = dmark / v_scale
-            for _ in range(2):
+            # start from the cone's time when W left the cone there: it is the closer guess. From
+            # D / speed a stream across the line can put W in the no-go zone, and the to-go came
+            # out as the bare distance, ranking a node crawling up-tide ahead of the layline (#429)
+            th = t_cone if t_cone is not None else dmark / v_scale
+            for _ in range(3):
                 wx, wy = dx - cw[0] * th, dy - cw[1] * th
                 a = int(abs(_wrap180(math.degrees(math.atan2(wx, wy)) - twd)) * 2.0)
                 v = reach_v.get((tws, a))
@@ -892,9 +931,17 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                         reach_v.clear()
                     v = reach_v[(tws, a)] = _polar_speed(P, tws, a / 2.0)
                 if v < 0.3:
-                    break
+                    th *= 1.5           # W in the no-go zone: the mark needs longer to drift clear
+                    continue
                 th = math.hypot(wx, wy) / v
-        wx, wy = dx - cw[0] * th, dy - cw[1] * th
+        return th, dx - cw[0] * th, dy - cw[1] * th, cone, v_scale
+
+    def current_togo(nlat, nlon, dmark, tws, twd, hdg, cw):
+        """(to go, owes a tack) for a candidate in a current (#427): the TIME the boat still needs
+        (`water_goal`), in nm at its beat VMG-board speed (the scale the beat to-go uses). Distance
+        over the ground ranks a node the stream has set below the mark (it must beat back up, or
+        can't get there at all) ahead of one holding the line."""
+        th, wx, wy, cone, v_scale = water_goal(nlat, nlon, dmark, tws, twd, cw)
         bw = math.degrees(math.atan2(wx, wy)) % 360
         # a tack (gybe) is owed when W is inside a VMG cone (no board fetches it), or on the other
         # side of the wind from the heading the node sails
@@ -1017,11 +1064,13 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if obstacles and obstacles.crosses(node["lat"], node["lon"], mlat, mlon):
                 continue
             t_mid = node["t"] + t1 * 3600 + (PEEL_COST_S if peel1 and PEEL_COST_S > 0 else 0.0)
-            if cur is not None and cur.current_at(mlat, mlon, t_mid)[1] > 0.01:
+            # the second board starts once the tack is done (#429): its wind is sampled then
+            t_go = t_mid + (TACK_COST_S if TACK_COST_S > 0 else 0.0)
+            if cur is not None and cur.current_at(mlat, mlon, t_go)[1] > 0.01:
                 continue                                 # current at the tack point: not offered
             # the tack point is a node the boat sails on from: it needs wind of its own (#203),
             # and the second board is priced on that wind
-            w2 = wind(mlat, mlon, t_mid)
+            w2 = wind(mlat, mlon, t_go)
             if not w2:
                 continue
             tws2, twd2 = w2
@@ -1106,10 +1155,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if obstacles and obstacles.crosses(node["lat"], node["lon"], mlat, mlon):
                 continue
             t_mid = node["t"] + t1 * 3600 + (PEEL_COST_S if peel1 and PEEL_COST_S > 0 else 0.0)
-            w2 = wind(mlat, mlon, t_mid)                 # the tack point is a node: wind of its own,
+            t_go = t_mid + (TACK_COST_S if TACK_COST_S > 0 else 0.0)   # the tack done (#429)
+            w2 = wind(mlat, mlon, t_go)                  # the tack point is a node: wind of its own,
             if not w2:                                   # and the second board is priced and
                 continue                                 # steered on it (as the no-current branch)
-            mcset, mcdrift = cur.current_at(mlat, mlon, t_mid)
+            mcset, mcdrift = cur.current_at(mlat, mlon, t_go)
             tws2, twd2 = _wind_over_water(w2[0], w2[1], mcset, mcdrift)
             ax2 = _vmg_axis(P, tws2, twd2, pos)
             if ax2 is None:
@@ -1224,6 +1274,23 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                         break
                 if lay is not None:
                     break
+            if lay is None and dmark >= 0.05:
+                # the crab sits a hair inside the no-go zone: the board on its edge can still pass
+                # the mark within ON_MARK_NM, which the close-out takes as on it (#429). Without
+                # this the reference's same board beat the router by a tack. Not from a node
+                # already at the mark, and only a fraction of a degree off the line: else it is a
+                # way to skip the tack the close-out charges.
+                lo = SPOL.min_twa(SPOL.rows_for(P), tws)
+                for h in (() if lo is None else ((twd + lo + 0.01) % 360, (twd - lo - 0.01) % 360)):
+                    got = speed_at(h)
+                    if got is None or got[0] < 0.3:
+                        continue
+                    off = math.radians(h - bmark)
+                    along = got[0] * math.cos(off) + c_par
+                    across = got[0] * math.sin(off) + c_perp
+                    if (along > 0.3 and abs(across) / along * dmark <= ON_MARK_NM
+                            and abs(across) <= 0.0087 * along):          # 0.5 deg
+                        return {"gs": along, "hdg": h, "sail": got[1][0], "peel": got[1][1]}
         if lay is None:
             return None
         hdg, sp, crab, (sail, is_peel) = lay
@@ -1265,7 +1332,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         def straight_blocked():
             return bool(obstacles) and obstacles.crosses(node["lat"], node["lon"], dlat, dlon)
 
-        if dmark < 0.002:              # on the mark (a layline tack ends there): nothing to sail
+        if dmark < ON_MARK_NM:         # on the mark (a layline tack ends there): nothing to sail
             if straight_blocked():
                 return None
             return dict(base, t=node["t"], hdg=node["hdg"], sail=node.get("sail"),
@@ -1413,11 +1480,27 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             # instead of free-tacking up to the mark. Between the laylines both boards stay open (the
             # strategic side choice is preserved). Re-evaluated every generation against the node-local
             # wind, so a genuine shift re-opens the layline rather than locking a stale one.
-            if LAYLINE_COMMIT and _pos0 in ("beat", "run") and dmark <= LAYLINE_COMMIT_NM:
+            gate = None
+            cw = drift_of(node) if cur is not None else None
+            if cw is not None:
+                # in a current the layline commit and the overstand gate are judged in the water's
+                # frame (#429): the mark as the boat must sail to it through the water (W = D - C*T)
+                # against the wind over the water, the wind it steers on. Over the ground they
+                # dropped the crabbed heading, or the board that lays the mark.
+                _th, wx, wy, _cone, _v = water_goal(node["lat"], node["lon"], dmark, tws, twd, cw)
+                bw = math.degrees(math.atan2(wx, wy)) % 360
+                pos_w = _point_of_sail(abs(_wrap180(bw - twd)))
+                if LAYLINE_COMMIT and pos_w in ("beat", "run") and dmark <= LAYLINE_COMMIT_NM:
+                    fan = _layline_fan(P, tws, twd, pos_w, bw, fan)
+                gate = ()
+                if LAYLINE_GATE and pos_w in ("beat", "run"):
+                    wb = math.radians(twd if pos_w == "beat" else twd + 180.0)
+                    gate = (math.sin(wb), math.cos(wb), cw)
+            elif LAYLINE_COMMIT and _pos0 in ("beat", "run") and dmark <= LAYLINE_COMMIT_NM:
                 fan = _layline_fan(P, tws, twd, _pos0, bmark, fan)
-            placed, blocked, back = expand(node, fan, tws, twd, gen_dt, cand)
+            placed, blocked, back = expand(node, fan, tws, twd, gen_dt, cand, gate=gate)
             if LAYLINE_TACK and TACK_CUMULATIVE:
-                if cur is not None and drift_of(node) is not None:
+                if cw is not None:
                     # in a current a leg that reaches over the ground can be a beat or a run
                     # through the water: offer both, the solve keeps what lays the mark (#427)
                     layline_tack(node, tws, twd, gen_dt, cand, "beat")
@@ -1425,11 +1508,12 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 elif _pos0 in ("beat", "run"):
                     layline_tack(node, tws, twd, gen_dt, cand, _pos0)
             if placed == 0 and blocked > 0 and obstacles is not None:
-                placed, blocked, back = expand(node, headings + vmg, tws, twd, gen_dt, cand)
+                placed, blocked, back = expand(node, headings + vmg, tws, twd, gen_dt, cand, gate=gate)
             if placed == 0 and back > 0:
                 # every heading gave back too much ground (an obstacle detour / a foul stream really
                 # does need to retreat) — fail open for THIS node so the boat is never stranded
-                _p, blocked, _b = expand(node, headings + vmg, tws, twd, gen_dt, cand, monotone=False)
+                _p, blocked, _b = expand(node, headings + vmg, tws, twd, gen_dt, cand, monotone=False,
+                                         gate=gate)
             blocked_hits += blocked
             if placed == 0 and blocked == 0 and back == 0 and becalmed(node, tws, twd):
                 hold(node, tws, twd, gen_dt, cand)
