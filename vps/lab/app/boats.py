@@ -182,6 +182,16 @@ def helm_factor(b, default=1.0):
     return default
 
 
+def masthead_height_m(b):
+    """Boat `b`'s masthead height above the water (its `air_draft_m`), where the wind instruments
+    sit, or None when the profile doesn't say. The debrief brings logged wind down to 10 m with it."""
+    try:
+        v = float((b or {}).get("air_draft_m"))
+        return v if 2.0 <= v <= 80.0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def tack_cost_s(b):
     """Boat `b`'s tack/gybe cost in seconds (#305), or None → the optimizer's ROUTE_TACK_COST_S."""
     try:

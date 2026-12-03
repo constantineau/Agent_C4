@@ -108,39 +108,98 @@ LIVE_WINDOW_DAYS = float(os.environ.get("JUDGE_LIVE_WINDOW_DAYS", "9"))
 # them (HRRR in US waters, GFS elsewhere: `wind.archive.ANALYSIS_SOURCES`, #416), not a forecast.
 # Off with JUDGE_ORACLE_ANALYSES=0.
 ORACLE_ANALYSES = os.environ.get("JUDGE_ORACLE_ANALYSES", "1") != "0"
-ANALYSIS_LAG_S = 2 * 3600      # the last hour's analysis is posted about this long after it
+# The "already posted" wait is per analysis source now (#432): `wind.archive.analysis_ready_at`.
 
 
 ANALYSIS_MAX_GAP_S = 3 * 3600  # longest stretch between analyses the field may interpolate across
+# Same for a forecast (#432). Every model we load steps 3 h or finer over a race window (GFS, GEFS,
+# ECMWF to f144, ICON, GEM every 3 h; HRRR, RRFS hourly), so a longer gap is frames that failed to
+# download, and the best route would sail a straight-line blend across the hole.
+FORECAST_MAX_GAP_S = 3 * 3600
+
+
+def _frame_times(wf):
+    """Every frame time in the field, sorted (all models and members together)."""
+    return sorted(f.valid_time for frames in (getattr(wf, "series", None) or {}).values()
+                  for f in frames or [] if getattr(f, "valid_time", None) is not None)
+
+
+def _coverage_gap(wf, start, t_end, max_gap):
+    """Where the frames fail to cover [start, t_end] → None (covered) | "start" | "gap" | "end".
+    A frame at or before the start, at or past the end (#432: no hour of held wind at the finish),
+    and none further apart than `max_gap`. "end" too when there are no frames at all."""
+    ts = _frame_times(wf)
+    if not ts or ts[-1] < t_end:
+        return "end"
+    if ts[0] > start:
+        return "start"
+
+    def holed(times):
+        # only frame pairs that overlap the race count: a gap after the finish is no hole in it
+        # (Codex on #433)
+        return any(b - a > max_gap for a, b in zip(times, times[1:]) if b > start and a < t_end)
+    if holed(ts):
+        return "gap"
+    # Each model also on its own: the field interpolates every series across its own frames and
+    # only then blends them, so one model's 12 h hole is blended in even when another model's
+    # frames fill the pooled timeline (Codex on #433). A series that ends early stops contributing.
+    spans = []
+    for frames in (getattr(wf, "series", None) or {}).values():
+        own = sorted(f.valid_time for f in frames or [] if getattr(f, "valid_time", None) is not None)
+        if holed(own):
+            return "gap"
+        if own:
+            spans.append((own[0], own[-1]))
+    # ...and every moment of the race inside at least one series' own span: model A ending at
+    # hour 3 and model B starting at hour 6 leave 3-6 h on held edge frames (Codex on #433)
+    reach = start
+    for a, b in sorted(spans):
+        if a > reach:
+            break
+        reach = max(reach, b)
+        if reach >= t_end:
+            break
+    return None if reach >= t_end else "gap"
 
 
 def _enough_analyses(wf, start, t_end):
-    """Do the analyses cover the WHOLE race window: a frame within an hour of each end and
-    no gap longer than ANALYSIS_MAX_GAP_S? A count alone isn't enough (Codex on #412): frames all
-    in the first half would leave the field holding its last one for the rest of the race."""
+    """Do the analyses cover the WHOLE race window: a frame at or before the start, one at or past
+    the end, and no gap longer than ANALYSIS_MAX_GAP_S? A count alone isn't enough (Codex on #412):
+    frames all in the first half would leave the field holding its last one for the rest."""
     if not wf.loaded:
         return False
-    ts = sorted(f.valid_time for frames in (getattr(wf, "series", None) or {}).values()
-                for f in frames or [] if getattr(f, "valid_time", None) is not None)
-    if not ts or ts[0] > start + 3600 or ts[-1] < t_end - 3600:
-        return False
-    return all(b - a <= ANALYSIS_MAX_GAP_S for a, b in zip(ts, ts[1:]))
+    return _coverage_gap(wf, start, t_end, ANALYSIS_MAX_GAP_S) is None
 
 
 def _frames_end(wf):
     """The last frame time in the field, or None when it doesn't list its frames."""
-    ts = [f.valid_time for frames in (getattr(wf, "series", None) or {}).values()
-          for f in frames or [] if getattr(f, "valid_time", None) is not None]
-    return max(ts) if ts else None
+    ts = _frame_times(wf)
+    return ts[-1] if ts else None
 
 
 def _covers(wf, basis, start, t_end):
-    """Does the wind field reach `t_end`? The analyses by the full gap rule; a forecast by its last
-    frame (one that doesn't list its frames is taken as covering)."""
+    """Does the wind field cover [start, t_end]? Analyses and forecasts by the same rule (#432),
+    each with its own longest gap. A forecast that doesn't list its frames is taken as covering."""
     if basis == "analyses":
         return _enough_analyses(wf, start, t_end)
-    fe = _frames_end(wf)
-    return fe is None or fe >= t_end - 3600
+    if not _frame_times(wf):
+        return True
+    return _coverage_gap(wf, start, t_end, FORECAST_MAX_GAP_S) is None
+
+
+_GAP_NOTES = {
+    "start": "Wind data starts after the gun. Tactics not checked.",
+    "gap": "Wind data has a gap during the race. Tactics not checked.",
+    "end": "Wind data stops before the best route finishes. Tactics not checked.",
+}
+
+
+def _coverage_note(wf, basis, start, t_end):
+    """None when the wind covers [start, t_end], else the plain refusal note."""
+    if _covers(wf, basis, start, t_end):
+        return None
+    gap = ANALYSIS_MAX_GAP_S if basis == "analyses" else FORECAST_MAX_GAP_S
+    return _GAP_NOTES[_coverage_gap(wf, start, t_end, gap) or "end"]
 
 
 def _rough_analyses(wf):
@@ -160,28 +219,36 @@ def _oracle_windfield(bbox, start, t_end, models, race_id, log, analyses=True):
     basis: "analyses" (each run's analysis, a race that is over) | "live" | "archive".
     `analyses=False` skips the analyses (the routed finish outran them, #416)."""
     from .wind import build_windfield
-    if analyses and ORACLE_ANALYSES and t_end + ANALYSIS_LAG_S < time.time():
-        from .wind.archive import analysis_field
+    from .wind import archive as _ar
+    spec = _ar.analysis_source(bbox) if analyses and ORACLE_ANALYSES else None
+    if spec is not None and _ar.analysis_ready_at(spec, t_end) < time.time():
         log("building the oracle wind from each hour's analysis…")
         try:
-            wf = analysis_field(bbox, start, t_end, context=f"debrief:{race_id}", on_progress=log)
+            wf = _ar.analysis_field(bbox, start, t_end, context=f"debrief:{race_id}", on_progress=log)
         except Exception as e:                 # the forecasts below still serve the debrief
             log(f"analyses failed ({type(e).__name__}) — using the forecasts")
             wf = None
         if wf is not None and _enough_analyses(wf, start, t_end):
             return wf, "analyses"
         log("not enough analyses for this race — using the forecasts")
+    live_wf = None
     if wind_basis_for(start) == "live":
         log("building the actual-wind field (oracle)…")
         wf = (build_windfield(bbox, start, t_end, models=models, on_progress=log) if models
               else build_windfield(bbox, start, t_end, on_progress=log))
-        if wf.loaded or t_end > time.time():
+        if t_end > time.time() or (wf.loaded and _covers(wf, "live", start, t_end)):
             return wf, "live"
-        log("the live sources hold nothing for that window — falling back to the archive")
+        live_wf = wf
+        # #432: the live cycle can start after the gun, or have holes; the archive's doesn't
+        log("the live sources don't cover that window — falling back to the archive"
+            if wf.loaded else
+            "the live sources hold nothing for that window — falling back to the archive")
     from .wind.archive import gun_sources
     log("building the oracle wind from the GFS/HRRR archive (cycle as of the gun)…")
     wf = build_windfield(bbox, start, t_end, models=gun_sources(start, context=f"debrief:{race_id}"),
                          on_progress=log)
+    if not wf.loaded and live_wf is not None and live_wf.loaded:
+        return live_wf, "live"          # a partial live field still serves the speed scoring
     return wf, "archive"
 
 
@@ -293,7 +360,8 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
         "regret": tac.get("regret") or {},
         "windfield": tac.get("windfield") or {},
         "oracle_weather": _with_vs_log(tac.get("weather") or {}, t, tac.get("wf"), start,
-                                       (tac.get("oracle_summary") or {}).get("total_hours")),
+                                       (tac.get("oracle_summary") or {}).get("total_hours"),
+                                       boat=boat),
         "actual_track": scored,
         "caveat": tac.get("caveat") or "",
         "data": _sea_data(cur, wv, d, tac.get("course_id") or (pb or {}).get("course_id"), t),
@@ -319,7 +387,7 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
     return report
 
 
-def _with_vs_log(weather, t, wf, start, route_hours=None):
+def _with_vs_log(weather, t, wf, start, route_hours=None, boat=None):
     """The weather block plus how far its wind was from our logged wind (#416), over the routed
     race. Never fails the debrief: a block with no hours, or any error, leaves it as it was."""
     if not weather or not t or wf is None:
@@ -329,7 +397,9 @@ def _with_vs_log(weather, t, wf, start, route_hours=None):
         # (Codex on #430). Use the best route's own time when there is one.
         span_h = route_hours or max(1, (weather.get("hours") or 1) - 1)
         end = start + span_h * 3600
-        return {**weather, "vs_log": windcheck.vs_log(t, wf, start, end)}
+        # the log brought down to 10 m when the profile knows the masthead height (#432)
+        return {**weather, "vs_log": windcheck.vs_log(t, wf, start, end,
+                                                      height_m=boats.masthead_height_m(boat))}
     except Exception:
         return weather
 
@@ -532,6 +602,20 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     def _route(wf, cur, wv):
         return optimizer.optimize_course(d, course_id, start, wf, avoid=True, cur=cur,
                                          waves=_oracle_waves(wv), **boat_kw)
+    def _wider_sea(cur, wv, sea_short, new_end):
+        """Current and waves rebuilt for a wider window → (cur, wv, sea_short). A failed rebuild
+        keeps the old field, but says it stops short (Codex on #430)."""
+        cur2, wv2 = _sea_fields(bbox, start, new_end, log)
+        sea_short = set(sea_short)
+        for name, old_f, new_f in (("current", cur, cur2), ("waves", wv, wv2)):
+            if getattr(old_f, "loaded", False) and not getattr(new_f, "loaded", False):
+                sea_short.add(name)
+            elif getattr(new_f, "loaded", False):
+                sea_short.discard(name)
+        cur = cur2 if getattr(cur2, "loaded", False) or cur is None else cur
+        wv = wv2 if getattr(wv2, "loaded", False) or wv is None else wv
+        return cur, wv, sea_short
+
     oracle = _route(wf, cur, wv)
     # The analyses must reach the ROUTED finish (the best route's, or the plan's if later), not
     # just the estimate: past their last frame the field holds stale wind (Codex on #412). Widen
@@ -565,15 +649,7 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
         if not wf2.loaded:
             break
         if new_end > t_end:
-            cur2, wv2 = _sea_fields(bbox, start, new_end, log)
-            # a failed rebuild keeps the old field, but says it stops short (Codex on #430)
-            for name, old_f, new_f in (("current", cur, cur2), ("waves", wv, wv2)):
-                if getattr(old_f, "loaded", False) and not getattr(new_f, "loaded", False):
-                    sea_short.add(name)
-                elif getattr(new_f, "loaded", False):
-                    sea_short.discard(name)
-            cur = cur2 if getattr(cur2, "loaded", False) or cur is None else cur
-            wv = wv2 if getattr(wv2, "loaded", False) or wv is None else wv
+            cur, wv, sea_short = _wider_sea(cur, wv, sea_short, new_end)
             t_end = new_end
         wf, wind_basis = wf2, basis2
         oracle = _route(wf, cur, wv)
@@ -583,25 +659,25 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     if t_end < routed_end:
         # the last routing (on the forecasts) ran past the sea fields' window (Codex on #430)
         sea_short |= {n for n, f in (("current", cur), ("waves", wv)) if getattr(f, "loaded", False)}
-    if _frames_end(wf) is not None and _frames_end(wf) < routed_end - 3600:
+    # The wind must cover the whole routed race: from the gun, with no hole, to a frame at or
+    # past the routed finish (#432; analyses and forecasts alike). Else the route sailed held or
+    # straight-line wind, so don't score it (Codex on #430).
+    gap_note = _coverage_note(wf, wind_basis, start, routed_end)
+    if gap_note:
         return {"available": False, "start_epoch": start, "wf": wf, "cur": cur, "wave": wv,
-                "windfield": {**wf.status(), "basis": wind_basis},
-                "note": "Wind data stops before the best route finishes. Tactics not checked."}
-    if wind_basis == "analyses" and not _enough_analyses(wf, start, routed_end):
-        # the analyses never reached the routed finish and no forecast loaded: the route sailed
-        # stale wind past the last frame, so don't score it (Codex on #430)
-        return {"available": False, "start_epoch": start, "wf": wf, "cur": cur, "wave": wv,
-                "windfield": {**wf.status(), "basis": wind_basis},
-                "note": "Wind data stops before the best route finishes. Tactics not checked."}
-    oracle_wv = _oracle_waves(wv)
+                "windfield": {**wf.status(), "basis": wind_basis}, "note": gap_note}
     plan_polar = ((pb.get("routing") or {}).get("polar") or {}).get("version")
     now_polar = (boat_kw.get("boat_polar") or {}).get("version")
-    basis = _regret_basis(cur, wv, boat_from, plan_waves,
+
+    def _basis(cur, wv, sea_short):
+        b = _regret_basis(cur, wv, boat_from, plan_waves,
                           polar_changed=bool(plan_polar and now_polar and plan_polar != now_polar))
-    if sea_short:
-        names = " and ".join(sorted(sea_short)).capitalize()
-        short = f"{names} {'stop' if len(sea_short) > 1 else 'stops'} before the best route ends."
-        basis["note"] = f"{basis['note']} {short}" if basis.get("note") else short
+        if sea_short:
+            names = " and ".join(sorted(sea_short)).capitalize()
+            short = f"{names} {'stop' if len(sea_short) > 1 else 'stops'} before the best route ends."
+            b["note"] = f"{b['note']} {short}" if b.get("note") else short
+        return b
+    basis = _basis(cur, wv, sea_short)
     if not oracle.get("available", True) and oracle.get("note"):
         return {"available": False, "start_epoch": start, "wf": wf, "cur": cur, "wave": wv,
                 "windfield": {**wf.status(), "basis": wind_basis},
@@ -620,23 +696,52 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     marks, _, _ = race_def.course_to_marks(d, course_id)
     start_pt = (marks[0][2], marks[0][3]) if marks else None
     first_mark = (marks[1][2], marks[1][3]) if len(marks) > 1 else None
-    oracle_path = oracle.get("path") or []
-    side_paid = _first_beat_side(oracle_path, start_pt, first_mark)
-
     predicted, plan_path = _plan_route(pb)
-    oracle_hours = oracle.get("total_hours")
-    vs_forecast_h = (predicted - oracle_hours) if (predicted and oracle_hours) else None
+
+    def _retime(wf, oracle, cur, wv):
+        """The plan's own route re-timed on this wind → (hours | None, why)."""
+        try:
+            return retime.calibrated_hours(
+                plan_path, oracle.get("path") or [], oracle.get("total_hours"), wf,
+                retime.boat_table(boat_kw.get("boat_polar"), boat_kw.get("polar_adjustments")),
+                start, helm_factor=boat_kw.get("helm_factor") or 1.0, cur=cur,
+                waves=_oracle_waves(wv), wave_coeffs=boat_kw.get("wave_coeffs"))
+        except Exception as e:                 # never lose the debrief over the split
+            return None, f"re-timing failed: {type(e).__name__}"
+
     # #404: split that gap. The plan's own route re-timed on the oracle wind (same boat, current,
     # waves) → route call = it minus the best route; forecast error = it minus the plan's ETA.
     log("re-timing the plan's route on the same wind…")
-    try:
-        plan_on_h, split_why = retime.calibrated_hours(
-            plan_path, oracle_path, oracle_hours, wf,
-            retime.boat_table(boat_kw.get("boat_polar"), boat_kw.get("polar_adjustments")), start,
-            helm_factor=boat_kw.get("helm_factor") or 1.0, cur=cur, waves=oracle_wv,
-            wave_coeffs=boat_kw.get("wave_coeffs"))
-    except Exception as e:                     # never lose the debrief over the split
-        plan_on_h, split_why = None, f"re-timing failed: {type(e).__name__}"
+    plan_on_h, split_why = _retime(wf, oracle, cur, wv)
+    if plan_on_h is not None and not _covers(wf, wind_basis, start, start + plan_on_h * 3600):
+        # #432: the plan's route, re-timed, finishes past the wind: its last hours sailed held
+        # wind. Widen once (same basis) and route and re-time again, or drop the split.
+        log("the plan's route runs past the wind window — widening it and re-timing…")
+        new_end = start + plan_on_h * 3600 + 3600
+        wf2, basis2 = _oracle_windfield(bbox, start, new_end, models or pv_models, race_id, log,
+                                        analyses=wind_basis == "analyses")
+        took = False
+        if wf2.loaded and basis2 == wind_basis and _covers(wf2, basis2, start, new_end - 3600):
+            cur2, wv2, short2 = ((cur, wv, sea_short) if new_end <= t_end
+                                 else _wider_sea(cur, wv, sea_short, new_end))
+            oracle2 = _route(wf2, cur2, wv2)
+            ok = (oracle2.get("available", True)
+                  and not optimizer.incomplete_reason(
+                      oracle2, (_mk[-1][2], _mk[-1][3]) if _mk else None)
+                  and _covers(wf2, basis2, start, _routed_end(oracle2, pb, start)))
+            p2, why2 = _retime(wf2, oracle2, cur2, wv2) if ok else (None, None)
+            if p2 is not None and _covers(wf2, basis2, start, start + p2 * 3600):
+                wf, oracle, cur, wv, sea_short = wf2, oracle2, cur2, wv2, short2
+                t_end = max(t_end, new_end)
+                routed_end = _routed_end(oracle, pb, start)
+                plan_on_h, split_why, took = p2, why2, True
+                basis = _basis(cur, wv, sea_short)
+        if not took:
+            plan_on_h, split_why = None, "the plan's route runs past the wind data"
+    oracle_path = oracle.get("path") or []
+    side_paid = _first_beat_side(oracle_path, start_pt, first_mark)
+    oracle_hours = oracle.get("total_hours")
+    vs_forecast_h = (predicted - oracle_hours) if (predicted and oracle_hours) else None
     if plan_on_h is not None:
         regret_h, regret_kind = plan_on_h - oracle_hours, "same_wind"
         fc_err_h = (plan_on_h - predicted) if predicted else None
@@ -880,7 +985,7 @@ def _critique(r):
                                  "total_hours": r["oracle"]["total_hours"]},
                       "regret": r["regret"], "caveat": r["caveat"],
                       "oracle_weather": {k: (r.get("oracle_weather") or {}).get(k)
-                                         for k in ("kind", "summary", "note")}})
+                                         for k in ("kind", "summary", "note", "vs_log")}})
     else:
         facts["no_playbook"] = r.get("tactics_note")
         facts["perf_cells"] = len(at.get("perf_bins") or [])
@@ -923,7 +1028,10 @@ def _critique(r):
         "plan's FORECAST time with the oracle's time, so it includes forecast error. ORACLE_WEATHER "
         "says which wind the oracle used: 'analyses' (each hour's analysis, closest to what blew), "
         "'archive' (the forecast out at the start: forecast error can't show) or 'live' (the latest "
-        "forecast). If regret.basis.note is set, say what it says when you use the regret number. When ACTUAL_TRACK is present "
+        "forecast). oracle_weather.vs_log, when available, says how far that wind was from the boat's own "
+        "logged wind: tws_diff_kn (typical speed gap), tws_bias_kn (+ = the model had more wind), "
+        "twd_diff_deg (typical direction gap). A big gap means trust the regret less; say so in one "
+        "plain phrase. If regret.basis.note is set, say what it says when you use the regret number. When ACTUAL_TRACK is present "
         "you also have the boat's REAL sailed track scored vs the oracle line: time_behind_optimal_min, "
         "extra_distance_pct (oversail), XTE off the optimal route, the first-beat side the boat actually "
         "WORKED (vs the side that paid / we recommended), and polar_pct (% of the flat-water polar the "

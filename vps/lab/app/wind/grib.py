@@ -58,6 +58,22 @@ def _norm_lon(lon):
     return np.where(lon > 180.0, lon - 360.0, lon)
 
 
+def _ascending_lon(lat, lon, u, v):
+    """A regular grid's 1-D longitudes in ascending order, u/v columns moved to match (#432).
+    A whole-globe 0..360 GFS frame, once normalised, runs 0..180 then -180..0: unsorted, so the crop
+    and the bilinear lookup broke for a race across 0°. Curvilinear grids pass through."""
+    if getattr(lon, "ndim", 0) != 1 or getattr(lat, "ndim", 0) != 1 or lon.size < 2:
+        return lat, lon, u, v
+    if np.all(np.diff(lon) > 0):
+        return lat, lon, u, v
+    order = np.argsort(lon, kind="stable")
+    if u.shape == (lat.size, lon.size):
+        return lat, lon[order], u[:, order], v[:, order]
+    if u.shape == (lon.size, lat.size):
+        return lat, lon[order], u[order, :], v[order, :]
+    return lat, lon, u, v
+
+
 def open_uv(path: str):
     """Parse a 10 m-wind GRIB2 file → (lat, lon, u, v, regular).
 
@@ -81,7 +97,8 @@ def open_uv(path: str):
     finally:
         ds.close()
     regular = lat.ndim == 1 and lon.ndim == 1
-    return lat, lon, np.asarray(u), np.asarray(v), regular
+    lat, lon, u, v = _ascending_lon(lat, lon, np.asarray(u), np.asarray(v))
+    return lat, lon, u, v, regular
 
 
 def _pick(ds, names):
@@ -186,6 +203,9 @@ class GribFrame:
             lat, lon, u, v, regular = res
         else:
             lat, lon, u, v, regular = open_uv(path)
+        if regular:
+            lat, lon, u, v = _ascending_lon(np.asarray(lat), np.asarray(lon), np.asarray(u),
+                                            np.asarray(v))
         return cls(model, member, float(valid_time), lat, lon, u, v, regular)
 
     def sample_uv(self, lat: float, lon: float):
