@@ -216,6 +216,14 @@ class GribFrame:
     v: np.ndarray
     regular: bool
 
+    def __post_init__(self):
+        # one orientation from here on (Codex on #437): a (lon, lat)-ordered regular grid is turned
+        # to (lat, lon) when the frame is built, so a crop that comes out square can't be misread
+        if (self.regular and getattr(self.lat, "ndim", 0) == 1 and getattr(self.lon, "ndim", 0) == 1
+                and self.lat.size != self.lon.size
+                and getattr(self.u, "shape", None) == (self.lon.size, self.lat.size)):
+            self.u, self.v = np.ascontiguousarray(self.u.T), np.ascontiguousarray(self.v.T)
+
     @classmethod
     def from_file(cls, path, model, member, valid_time, parser=None):
         """Build a frame from a GRIB file. With `parser` (an IsolatedGribParser) the cfgrib parse runs

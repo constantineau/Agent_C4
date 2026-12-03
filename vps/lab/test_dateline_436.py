@@ -196,3 +196,15 @@ def test_bilinear_reads_lon_lat_ordered_arrays():
     # a frame built (lon, lat) samples the same through GribFrame
     f = grib.GribFrame("gfs", "det", T0, lats, lons, U.T.copy(), V.T.copy(), True)
     assert f.sample_uv(40.25, -81.5) == pytest.approx((want, -want))
+
+
+def test_a_square_crop_of_a_lon_lat_frame_samples_right():
+    # Codex on #437: a (4 lon, 3 lat) frame cropped to 3x3 was read as (lat, lon)
+    lats = np.array([40.0, 41.0, 42.0])
+    lons = np.array([-83.0, -82.0, -81.0, -80.0])
+    U = lons[None, :] + 100.0 * lats[:, None]
+    f = grib.GribFrame("gfs", "det", T0, lats, lons, U.T.copy(), (-U).T.copy(), True)
+    c = f.crop((42.0, 40.0, -82.5, -79.5), pad_deg=0.0)      # lons -82, -81, -80: 3x3
+    assert c.u.shape == (3, 3) and c.lon.size == 3
+    want = -81.5 + 100.0 * 40.25
+    assert c.sample_uv(40.25, -81.5) == pytest.approx((want, -want))

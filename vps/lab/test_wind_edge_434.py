@@ -118,9 +118,9 @@ def test_crop_across_180_lon_by_lat_layout():
     raw = np.arange(0.0, 360.0, 1.0)
     u, v = globe(raw)
     f = grib.GribFrame("gfs", "det", T0, GLAT, raw, u.T.copy(), v.T.copy(), True).crop(BOX)
-    assert np.all(np.diff(f.lon) > 0) and f.u.shape == (f.lon.size, f.lat.size)
-    assert list(f.u[:, 0]) == [178.0, 179.0, 180.0, -179.0, -178.0, -177.0][:f.lon.size] or \
-        f.u[list(f.lon).index(181.0), 0] == pytest.approx(-179.0)
+    # a (lon, lat) frame is turned to (lat, lon) when built (Codex on #437)
+    assert np.all(np.diff(f.lon) > 0) and f.u.shape == (f.lat.size, f.lon.size)
+    assert f.u[0, list(f.lon).index(181.0)] == pytest.approx(-179.0)
 
 
 def test_curvilinear_nearest_across_180():
