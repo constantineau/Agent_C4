@@ -105,6 +105,11 @@ class ModelSource:
             return True
         n, s, w, e = bbox
         cs, cn, cw, ce = self.coverage
+        if grib.crosses_180(bbox):           # #434: the two halves either side of 180°
+            w, e = grib.unwrap_box_lon(w, e)
+            return any(not (n < cs or s > cn or ee < cw or ww > ce)
+                       for ww, ee in ((w, min(e, 180.0)), (max(w, 180.0) - 360.0, e - 360.0))
+                       if ww <= ee)
         return not (n < cs or s > cn or e < cw or w > ce)
 
     def not_here_note(self) -> str:
@@ -366,6 +371,8 @@ class ICON(ModelSource):
 
     def _grid(self, bbox):
         n, s, w, e = bbox
+        if grib.crosses_180(bbox):           # #434: one ascending span (e.g. 170..190)
+            w, e = grib.unwrap_box_lon(w, e)
         step = self._step(bbox)
         lats = [round(s + i * step, 4) for i in range(int((n - s) / step) + 2)]
         lons = [round(w + i * step, 4) for i in range(int((e - w) / step) + 2)]
@@ -385,7 +392,7 @@ class ICON(ModelSource):
         iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:00")
         qs = urllib.parse.urlencode({
             "latitude": ",".join(str(p[0]) for p in points),
-            "longitude": ",".join(str(p[1]) for p in points),
+            "longitude": ",".join(str(round((p[1] + 180.0) % 360.0 - 180.0, 4)) for p in points),
             "hourly": "wind_speed_10m,wind_direction_10m",
             "models": self.OM_MODEL, "wind_speed_unit": "ms",
             "timeformat": "unixtime", "timezone": "UTC",
@@ -618,6 +625,8 @@ class RRFS(ICON):
 
     def _step(self, bbox):
         n, s, w, e = bbox
+        if grib.crosses_180(bbox):
+            w, e = grib.unwrap_box_lon(w, e)
         step = self.GRID_STEP
         while ((n - s) / step + 2) * ((e - w) / step + 2) > self.MAX_POINTS:
             step *= 1.25

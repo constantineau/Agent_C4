@@ -141,6 +141,7 @@ def summary(d: dict) -> dict:
         "safety_depth_m": round(safety_depth_m(d), 2) if draft_m is not None else None,
         "hull_type": d.get("hull_type", "mono"),
         "helm_factor": d.get("helm_factor", 1.0),
+        "air_draft_m": d.get("air_draft_m"),      # masthead height (the debrief's 10 m wind, #434)
         "polar_adjustments": d.get("polar_adjustments", []),
         "wave_coeffs": d.get("wave_coeffs") or {},
     }

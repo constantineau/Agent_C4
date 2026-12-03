@@ -114,7 +114,8 @@ ORACLE_ANALYSES = os.environ.get("JUDGE_ORACLE_ANALYSES", "1") != "0"
 ANALYSIS_MAX_GAP_S = 3 * 3600  # longest stretch between analyses the field may interpolate across
 # Same for a forecast (#432). Every model we load steps 3 h or finer over a race window (GFS, GEFS,
 # ECMWF to f144, ICON, GEM every 3 h; HRRR, RRFS hourly), so a longer gap is frames that failed to
-# download, and the best route would sail a straight-line blend across the hole.
+# download, and the best route would sail a straight-line blend across the hole. A model whose own
+# step is longer at that lead time (ECMWF 6 h past f144) is allowed its step (#434, `_model_gap`).
 FORECAST_MAX_GAP_S = 3 * 3600
 
 
@@ -124,29 +125,61 @@ def _frame_times(wf):
                   for f in frames or [] if getattr(f, "valid_time", None) is not None)
 
 
-def _coverage_gap(wf, start, t_end, max_gap):
+def _model_gap(wf, model, max_gap):
+    """→ allowed(a): the longest gap a frame at `a` of this model's series may have to the next
+    (#434): the model's own forecast step at that lead time (from the source registry and its
+    cycle in the field's meta), never under `max_gap`. ECMWF steps 6 h past f144, so its frames
+    there are no hole. Unknown model or cycle → `max_gap`."""
+    import datetime as _dt
+
+    from .wind.models import MODELS
+    src = MODELS.get(model) if isinstance(model, str) else None
+    cyc = next((m.get("cycle") for m in (getattr(wf, "meta", None) or [])
+                if isinstance(m, dict) and m.get("model") == model), None)
+    try:
+        c0 = _dt.datetime.strptime(str(cyc), "%Y-%m-%d %HZ").replace(
+            tzinfo=_dt.timezone.utc).timestamp()
+        fh = sorted(src.fhrs(src.horizon_h))
+    except Exception:  # noqa: BLE001 — no registry entry / not a cycle: the flat rule
+        return lambda a: max_gap
+
+    def allowed(a):
+        lead = (a - c0) / 3600.0
+        nxt = next((f for f in fh if f > lead + 1e-6), None)
+        prev = max((f for f in fh if f <= lead + 1e-6), default=None)
+        if nxt is None or prev is None:
+            return max_gap
+        return max(max_gap, (nxt - prev) * 3600.0)
+    return allowed
+
+
+def _coverage_gap(wf, start, t_end, max_gap, per_model=False):
     """Where the frames fail to cover [start, t_end] → None (covered) | "start" | "gap" | "end".
     A frame at or before the start, at or past the end (#432: no hour of held wind at the finish),
-    and none further apart than `max_gap`. "end" too when there are no frames at all."""
+    and none further apart than `max_gap`. "end" too when there are no frames at all.
+    `per_model` (forecasts, #434): each model's frames may be as far apart as its own forecast
+    step at that lead time (a 6-hourly-only model is no hole); the pooled check is then left to
+    the per-series and span checks below, which imply it."""
     ts = _frame_times(wf)
     if not ts or ts[-1] < t_end:
         return "end"
     if ts[0] > start:
         return "start"
 
-    def holed(times):
+    def holed(times, allowed=lambda a: max_gap):
         # only frame pairs that overlap the race count: a gap after the finish is no hole in it
         # (Codex on #433)
-        return any(b - a > max_gap for a, b in zip(times, times[1:]) if b > start and a < t_end)
-    if holed(ts):
+        return any(b - a > allowed(a) for a, b in zip(times, times[1:]) if b > start and a < t_end)
+    if not per_model and holed(ts):
         return "gap"
     # Each model also on its own: the field interpolates every series across its own frames and
     # only then blends them, so one model's 12 h hole is blended in even when another model's
     # frames fill the pooled timeline (Codex on #433). A series that ends early stops contributing.
     spans = []
-    for frames in (getattr(wf, "series", None) or {}).values():
+    for key, frames in (getattr(wf, "series", None) or {}).items():
         own = sorted(f.valid_time for f in frames or [] if getattr(f, "valid_time", None) is not None)
-        if holed(own):
+        model = key[0] if isinstance(key, tuple) and key else key
+        if holed(own, _model_gap(wf, model, max_gap) if per_model else (lambda a: max_gap)):
             return "gap"
         if own:
             spans.append((own[0], own[-1]))
@@ -184,7 +217,7 @@ def _covers(wf, basis, start, t_end):
         return _enough_analyses(wf, start, t_end)
     if not _frame_times(wf):
         return True
-    return _coverage_gap(wf, start, t_end, FORECAST_MAX_GAP_S) is None
+    return _coverage_gap(wf, start, t_end, FORECAST_MAX_GAP_S, per_model=True) is None
 
 
 _GAP_NOTES = {
@@ -198,8 +231,9 @@ def _coverage_note(wf, basis, start, t_end):
     """None when the wind covers [start, t_end], else the plain refusal note."""
     if _covers(wf, basis, start, t_end):
         return None
-    gap = ANALYSIS_MAX_GAP_S if basis == "analyses" else FORECAST_MAX_GAP_S
-    return _GAP_NOTES[_coverage_gap(wf, start, t_end, gap) or "end"]
+    if basis == "analyses":
+        return _GAP_NOTES[_coverage_gap(wf, start, t_end, ANALYSIS_MAX_GAP_S) or "end"]
+    return _GAP_NOTES[_coverage_gap(wf, start, t_end, FORECAST_MAX_GAP_S, per_model=True) or "end"]
 
 
 def _rough_analyses(wf):
