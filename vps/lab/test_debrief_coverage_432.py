@@ -78,6 +78,13 @@ def test_one_models_hole_counts_even_when_another_fills_the_timeline():
     assert JD._coverage_gap(wf, T0, T0 + 12 * H, JD.FORECAST_MAX_GAP_S) == "gap"
 
 
+def test_two_models_that_dont_overlap_leave_a_hole():
+    # Codex round 2 on #433: A covers 0-3 h, B 6-9 h; pooled spacing is 3 h but 3-6 h is held
+    wf = WF(times=[T0, T0 + 3 * H], model="a")
+    wf.series[("b", "det")] = [Frame(T0 + 6 * H), Frame(T0 + 9 * H)]
+    assert JD._coverage_gap(wf, T0, T0 + 9 * H, JD.FORECAST_MAX_GAP_S) == "gap"
+
+
 def test_a_model_that_ends_early_is_no_hole():
     wf = WF(times=[T0 + h * H for h in range(0, 7)], model="hrrr")      # stops at hour 6
     wf.series[("gfs", "det")] = [Frame(T0 + h * H) for h in range(0, 13, 3)]

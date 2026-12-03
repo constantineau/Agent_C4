@@ -143,11 +143,23 @@ def _coverage_gap(wf, start, t_end, max_gap):
     # Each model also on its own: the field interpolates every series across its own frames and
     # only then blends them, so one model's 12 h hole is blended in even when another model's
     # frames fill the pooled timeline (Codex on #433). A series that ends early stops contributing.
+    spans = []
     for frames in (getattr(wf, "series", None) or {}).values():
         own = sorted(f.valid_time for f in frames or [] if getattr(f, "valid_time", None) is not None)
         if holed(own):
             return "gap"
-    return None
+        if own:
+            spans.append((own[0], own[-1]))
+    # ...and every moment of the race inside at least one series' own span: model A ending at
+    # hour 3 and model B starting at hour 6 leave 3-6 h on held edge frames (Codex on #433)
+    reach = start
+    for a, b in sorted(spans):
+        if a > reach:
+            break
+        reach = max(reach, b)
+        if reach >= t_end:
+            break
+    return None if reach >= t_end else "gap"
 
 
 def _enough_analyses(wf, start, t_end):
