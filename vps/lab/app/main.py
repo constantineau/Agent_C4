@@ -880,6 +880,12 @@ def update_boat_fields(bid: str, body: dict):
                              "unknown": bad}, status_code=400)
     if body.get("draft_m", 0) is None:
         return JSONResponse({"detail": "draft_m can't be cleared"}, status_code=400)
+    for k, val in body.items():
+        # real, finite numbers only: "nan" would pass validate() and make depth safety NaN
+        # (Codex on #437)
+        if val is not None and (isinstance(val, bool) or not isinstance(val, (int, float))
+                                or val != val or val in (float("inf"), float("-inf"))):
+            return JSONResponse({"detail": f"{k} must be a number"}, status_code=400)
     hf = body.get("helm_factor")
     if hf is not None and not (boat_profile._num(hf) and 0.3 <= hf <= 1.2):
         return JSONResponse({"detail": "helm_factor must be 0.3–1.2"}, status_code=400)

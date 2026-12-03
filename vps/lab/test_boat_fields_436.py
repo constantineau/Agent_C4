@@ -67,6 +67,7 @@ def test_mast_height_set_then_cleared(lab):
 @pytest.mark.parametrize("body", [
     {"draft_m": -1}, {"draft_m": None}, {"helm_factor": 2}, {"air_draft_m": 500},
     {"name": "x"}, {}, {"draft_ft": "deep"},
+    {"draft_m": "nan"}, {"safety_margin_m": "nan"}, {"helm_factor": "inf"},     # Codex on #437
 ])
 def test_bad_fields_are_refused_and_nothing_saved(lab, body):
     r = lab.post("/api/boats/bravo/fields", json=body)

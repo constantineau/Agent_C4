@@ -2617,6 +2617,10 @@ def _lon_span(lons):
     gap, i = max(gaps)
     if gap <= a[0] + 360.0 - a[-1]:            # the widest gap is the one across 180: no wrap
         return a[0], a[-1]
+    if 360.0 - gap > 180.0:
+        # wider than half the globe either way (-170, 0, 170): no short way across 180 to take,
+        # so keep the plain span rather than turn a leg into a near-circumnavigation (Codex on #437)
+        return lo, hi
     return a[i + 1], a[i] + 360.0
 
 
@@ -2628,7 +2632,9 @@ def _unwrap_marks(marks):
     lons = [m[3] for m in marks if m[3] is not None]
     if not lons or max(lons) - min(lons) <= 180.0:
         return marks
-    w, _e = _lon_span(lons)
+    w, e = _lon_span(lons)
+    if e <= 180.0:                   # no short span across 180 (see _lon_span): leave as is
+        return marks
 
     def on_axis(lo):                 # ±360 only, so a mark already on the axis keeps its exact value
         while lo < w - 1e-6:

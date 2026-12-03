@@ -208,3 +208,12 @@ def test_a_square_crop_of_a_lon_lat_frame_samples_right():
     assert c.u.shape == (3, 3) and c.lon.size == 3
     want = -81.5 + 100.0 * 40.25
     assert c.sample_uv(40.25, -81.5) == pytest.approx((want, -want))
+
+
+def test_a_course_wider_than_half_the_globe_is_not_wrapped():
+    # Codex on #437: -170, 0, 170 has no short way across 180; wrapping made a 190 deg first leg
+    from app import optimizer as OPT
+    assert OPT._lon_span([-170.0, 0.0, 170.0]) == (-170.0, 170.0)
+    marks = [(0, "a", 0.0, -170.0), (1, "b", 0.0, 0.0), (2, "c", 0.0, 170.0)]
+    assert OPT._unwrap_marks(marks) == marks
+    assert OPT._lon_span([179.0, -179.0]) == (179.0, 181.0)          # the short crossing still wraps
