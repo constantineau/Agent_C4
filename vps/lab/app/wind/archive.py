@@ -117,10 +117,12 @@ ANALYSIS_CYCLE = "analysis-chain"     # the meta "cycle" of a field made of chai
 # The analysis sources, per area (#416, modularity): the first whose area holds the WHOLE race box
 # serves the chain. `step_h` is how often the model runs; `fhrs` the forecast hours taken from each
 # run (0 = the analysis). GFS runs every 6 h, so its 3-h forecast fills the middle: frames every
-# 3 h, which the judge's coverage check accepts. A new regional analysis goes in this list.
+# 3 h, which the judge's coverage check accepts. `post_h`: how long after a run's start its files
+# are on the archive (#432): HRRR about 1 h (2 h kept as margin), GFS about 4 h (5 h with margin).
+# The judge waits that long past the last run it needs. A new regional analysis goes in this list.
 ANALYSIS_SOURCES = (
-    {"cls": ArchiveHRRR, "step_h": 1, "fhrs": (0,)},     # US waters, hourly
-    {"cls": ArchiveGFS, "step_h": 6, "fhrs": (0, 3)},    # everywhere else
+    {"cls": ArchiveHRRR, "step_h": 1, "fhrs": (0,), "post_h": 2},     # US waters, hourly
+    {"cls": ArchiveGFS, "step_h": 6, "fhrs": (0, 3), "post_h": 5},    # everywhere else
 )
 
 
@@ -130,6 +132,16 @@ def analysis_source(bbox):
         if _inside(bbox, spec["cls"].coverage):
             return spec
     return None
+
+
+def analysis_ready_at(spec, t_end):
+    """When the last frame a chain over [.., t_end] needs is posted (epoch): the run behind the
+    first frame at or past `t_end`, plus the source's posting delay (#432)."""
+    step = spec["step_h"] * 3600.0
+    h = math.floor(t_end / step) * step
+    _valid, cycle = min((c + f * 3600.0, c) for c in (h, h + step) for f in spec["fhrs"]
+                       if c + f * 3600.0 >= t_end)
+    return cycle + spec.get("post_h", 2) * 3600.0
 
 
 def analysis_field(bbox, t0, t1, context=None, on_progress=None):
