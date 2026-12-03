@@ -216,6 +216,14 @@ class GribFrame:
     v: np.ndarray
     regular: bool
 
+    def __post_init__(self):
+        # one orientation from here on (Codex on #437): a (lon, lat)-ordered regular grid is turned
+        # to (lat, lon) when the frame is built, so a crop that comes out square can't be misread
+        if (self.regular and getattr(self.lat, "ndim", 0) == 1 and getattr(self.lon, "ndim", 0) == 1
+                and self.lat.size != self.lon.size
+                and getattr(self.u, "shape", None) == (self.lon.size, self.lat.size)):
+            self.u, self.v = np.ascontiguousarray(self.u.T), np.ascontiguousarray(self.v.T)
+
     @classmethod
     def from_file(cls, path, model, member, valid_time, parser=None):
         """Build a frame from a GRIB file. With `parser` (an IsolatedGribParser) the cfgrib parse runs
@@ -311,7 +319,10 @@ class GribFrame:
 
 
 def _bilinear(lats, lons, u, v, lat, lon):
-    """Bilinear sample on a regular (1-D lats, 1-D lons) grid. Handles either axis order."""
+    """Bilinear sample on a regular (1-D lats, 1-D lons) grid. Either axis may run up or down, and
+    u/v may be (lat, lon)- or (lon, lat)-ordered (#436); a square grid is read as (lat, lon)."""
+    if u.shape == (len(lons), len(lats)) and len(lons) != len(lats):
+        u, v = u.T, v.T                           # (lon, lat) → (lat, lon): views, no copy
     iy = _axis_frac(lats, lat)
     ix = _axis_frac(lons, lon)
     if iy is None or ix is None:

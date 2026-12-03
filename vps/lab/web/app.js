@@ -2021,22 +2021,22 @@ async function optSetChart(src) {
   await apiPost("/api/boats/active", { chart_source: src });
   renderGameplan();
 }
+// one or two fields of the active boat, merged on the server so quick edits don't overwrite each other (#436)
+function optSaveBoatFields(fields) {
+  return apiPost("/api/boats/" + encodeURIComponent(Opt.activeBoat) + "/fields", fields);
+}
 async function optSaveDraft() {
   const v = parseFloat(document.getElementById("optDraft").value);
   if (isNaN(v) || v <= 0) return;
   const m = depthUnit() === "m" ? v : v * 0.3048;                  // entered in the Lab's unit, read before any await
-  const full = (await (await apiGet("/api/boats/" + encodeURIComponent(Opt.activeBoat))).json()).boat || {};
-  full.draft_m = Math.round(m * 10000) / 10000;                    // stored in metres
-  await apiPost("/api/boats", full);
+  await optSaveBoatFields({ draft_m: Math.round(m * 10000) / 10000 });  // stored in metres
   await reloadBoats(); renderGameplan();
 }
 async function optSaveHelm() {
   let pct = parseFloat(document.getElementById("optHelm").value);
   if (isNaN(pct)) return;
   pct = Math.max(30, Math.min(100, pct));                          // clamp to the modelled range
-  const full = (await (await apiGet("/api/boats/" + encodeURIComponent(Opt.activeBoat))).json()).boat || {};
-  full.helm_factor = Math.round(pct) / 100;
-  await apiPost("/api/boats", full);
+  await optSaveBoatFields({ helm_factor: Math.round(pct) / 100 });
   await reloadBoats(); renderGameplan();
 }
 /* Boat-model review: the polars + sail crossovers frozen into the playbook → loaded onto the copilot */

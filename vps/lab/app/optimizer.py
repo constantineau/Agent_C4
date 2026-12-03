@@ -1986,6 +1986,9 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         # "if you reach this mark N hours late/early, what does the rest of the race become?"
         # start_epoch is then the (delayed) arrival epoch at that mark.
         marks = marks[int(from_mark):]
+    # #436: across 180° the route runs on one continuous longitude axis (path lons may pass 180)
+    marks = _unwrap_marks(marks)
+    crosses_180 = any(m[3] is not None and m[3] > 180.0 for m in marks)
     if len(marks) < 2:
         return {"available": False, "note": "course needs at least a start and one mark/finish",
                 "skipped": skipped}
@@ -2201,6 +2204,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if land_failed:
         degraded = True
         warnings.insert(0, LAND_FAILED)
+    if crosses_180:                # #436: the wind and the route work across 180°, the charts not yet
+        warnings.insert(0, CROSSES_180)
     if any(l.get("wind_filled") for l in legs):
         warnings.append(GAPS_FILLED)
     held = _forecast_held(wf, full_path, float(start_epoch))
@@ -2303,6 +2308,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
                           **({"land": "failed"} if land_failed else {})),
         "obstacle_steps_avoided": sum(l.get("blocked_steps", 0) for l in legs),
         "timed_out": timed_out,
+        **({"crosses_180": True} if crosses_180 else {}),   # path lons run past 180 (#436)
         # #379: time lost off the best route, per leg — only when asked for (opt-in, slower)
         **({"criticality": crit} if criticality else {}),
     }
@@ -2483,6 +2489,8 @@ def route_safety(definition, course_id, marks, full_path, leg_end_idx, incomplet
 
 # #51: the shoreline didn't load. Shown first on the route; the route is marked degraded.
 LAND_FAILED = "Shoreline didn't load. Land not checked: the route may cross land. Don't use it."
+# #436: the route and the wind work across 180°, the charts (land, zones, depths) not yet
+CROSSES_180 = "Course crosses 180°: no chart there yet, land and zones not checked."
 
 
 # #51: past every model's last frame the route sails on that frame, held. Kept, but never silent.
@@ -2596,15 +2604,57 @@ def sea_data(cur, waves, definition, course_id=None):
     return seasource.data_block(cur, waves, definition, bbox)
 
 
+def _lon_span(lons):
+    """(west, east): the smallest longitude span holding every lon in `lons` (#436). A course that
+    crosses the 180° line (marks at 179 and -179) comes back as one rising span, west in
+    -180..180 and east = west + width, so east passes 180 (179..181) — the form the wind layer's
+    `grib.crosses_180` / `unwrap_box_lon` read. Any other course: plain (min, max), unchanged."""
+    lo, hi = min(lons), max(lons)
+    if hi - lo <= 180.0:
+        return lo, hi
+    a = sorted(((x + 180.0) % 360.0) - 180.0 for x in lons)
+    gaps = [(a[i + 1] - a[i], i) for i in range(len(a) - 1)]
+    gap, i = max(gaps)
+    if gap <= a[0] + 360.0 - a[-1]:            # the widest gap is the one across 180: no wrap
+        return a[0], a[-1]
+    if 360.0 - gap > 180.0:
+        # wider than half the globe either way (-170, 0, 170): no short way across 180 to take,
+        # so keep the plain span rather than turn a leg into a near-circumnavigation (Codex on #437)
+        return lo, hi
+    return a[i + 1], a[i] + 360.0
+
+
+def _unwrap_marks(marks):
+    """`marks` [(seq, name, lat, lon)] with every longitude on one continuous axis (#436): on a
+    course across 180° the router's flat x-steps (lon differences × 60 × cos lat), its node
+    advance and its path interpolation would otherwise jump 360°. A mark at -179 on a course
+    from 179 becomes 181. Any other course comes back unchanged."""
+    lons = [m[3] for m in marks if m[3] is not None]
+    if not lons or max(lons) - min(lons) <= 180.0:
+        return marks
+    w, e = _lon_span(lons)
+    if e <= 180.0:                   # no short span across 180 (see _lon_span): leave as is
+        return marks
+
+    def on_axis(lo):                 # ±360 only, so a mark already on the axis keeps its exact value
+        while lo < w - 1e-6:
+            lo += 360.0
+        while lo >= w + 360.0 - 1e-6:
+            lo -= 360.0
+        return lo
+    return [(sq, nm, la, lo if lo is None else on_axis(lo)) for sq, nm, la, lo in marks]
+
+
 def course_bbox(definition: dict, course_id=None, pad=0.5):
-    """(north, south, west, east) bounding the course marks, padded. None if no coords."""
+    """(north, south, west, east) bounding the course marks, padded. None if no coords. A course
+    across 180° gets the small box over the line, east past 180 (e.g. 178.5..181.5), #436."""
     marks, _skip, _cid = race_def.course_to_marks(definition, course_id)
     pts = [(la, lo) for _s, _n, la, lo in marks if la is not None]
     if not pts:
         return None
     lats = [p[0] for p in pts]
-    lons = [p[1] for p in pts]
-    return (max(lats) + pad, min(lats) - pad, min(lons) - pad, max(lons) + pad)
+    w, e = _lon_span([p[1] for p in pts])
+    return (max(lats) + pad, min(lats) - pad, w - pad, e + pad)
 
 
 def estimate_hours(definition: dict, course_id=None, kn=5.0, margin=1.6, cap=72):
