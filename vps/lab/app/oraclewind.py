@@ -1,8 +1,9 @@
 """Which weather the debrief's best route used, and how old it was (#404).
 
 The debrief's hindsight route is only as good as the wind it routes through. Three kinds:
-  - "analyses": each hour's own 0-h analysis, chained (`wind.archive.analysis_field`). The
-    closest the archive gets to the wind that actually blew.
+  - "analyses": each run's own 0-h analysis, chained (`wind.archive.analysis_field`): HRRR
+    hourly in US waters, GFS every 6 h elsewhere. The closest the archive gets to the wind that
+    actually blew.
   - "archive":  the forecast cycle that was out at the gun (`wind.archive.gun_sources`). That is
     a forecast, so it can't show forecast error: the plan was made on much the same thing.
   - "live":     the latest forecast the live sources serve.
@@ -18,7 +19,7 @@ from .wind.archive import ANALYSIS_CYCLE
 LABELS = {"analyses": "Hourly analyses",
           "archive": "Forecast from the start",
           "live": "Latest forecast"}
-NOTES = {"analyses": "Each hour's own analysis: the wind that blew, as near as the models know.",
+NOTES = {"analyses": "Each run's own analysis: the wind that blew, as near as the models know.",
          "archive": "The forecast out at the start, not the wind that blew. Forecast error "
                     "can't show: the plan used much the same forecast.",
          "live": "The latest forecast, not the wind that blew."}
@@ -69,26 +70,35 @@ def describe(wf, kind, start, t_end):
         if not isinstance(m, dict) or m.get("skipped") or not m.get("frames"):
             continue
         rows.append((m.get("model"), m.get("cycle"),
-                     None if m.get("cycle") == ANALYSIS_CYCLE else _cycle_epoch(m.get("cycle"))))
+                     None if m.get("cycle") == ANALYSIS_CYCLE else _cycle_epoch(m.get("cycle")),
+                     m))
     n_h = max(0, int(math.ceil((float(t_end) - float(start)) / 3600.0)))
     hourly = []
     for h in range(n_h + 1):
         t = float(start) + h * 3600
         hourly.append({"h": h, "t": round(t),
-                       "age_h": {name: _age_h(t, cyc, times.get(name)) for name, _, cyc in rows}})
+                       "age_h": {name: _age_h(t, cyc, times.get(name)) for name, _, cyc, _m in rows}})
     models = []
-    for name, cycle, cyc in rows:
+    for name, cycle, cyc, m in rows:
         ages = [r["age_h"][name] for r in hourly if r["age_h"].get(name) is not None]
         models.append({"model": name, "cycle": cycle,
                        "analysis": cycle == ANALYSIS_CYCLE,
+                       "step_h": m.get("step_h") or 1, "fill_fhrs": m.get("fill_fhrs") or [],
                        "age_min_h": min(ages) if ages else None,
                        "age_max_h": max(ages) if ages else None,
                        "hours_covered": len(ages)})
     # with no model listed (a stub field) there is nothing to say about coverage
     uncovered = sum(1 for r in hourly if all(v is None for v in r["age_h"].values())) if rows else 0
-    return {"kind": kind, "label": LABELS[kind], "note": NOTES[kind], "models": models,
+    return {"kind": kind, "label": _label(kind, models), "note": NOTES[kind], "models": models,
             "hourly": hourly, "hours": len(hourly), "hours_uncovered": uncovered,
             "summary": summary(kind, models, uncovered, len(hourly))}
+
+
+def _label(kind, models):
+    """"Hourly analyses" only when every analysis is hourly; a 6-hourly chain is "Analyses"."""
+    if kind == "analyses" and any((m.get("step_h") or 1) > 1 for m in models):
+        return "Analyses"
+    return LABELS.get(kind, kind)
 
 
 def summary(kind, models, uncovered=0, hours=0):
@@ -97,7 +107,9 @@ def summary(kind, models, uncovered=0, hours=0):
     for m in models:
         name = (m.get("model") or "?").upper()
         if m.get("analysis"):
-            bits.append(f"{name} analyses")
+            step, fill = m.get("step_h") or 1, m.get("fill_fhrs") or []
+            bits.append(f"{name} analyses" + ("" if step <= 1 else f" every {step} h" + (
+                f" ({'/'.join(str(f) for f in fill)} h forecasts between)" if fill else "")))
             continue
         cyc = _cycle_epoch(m.get("cycle"))
         when = _when(cyc) if cyc else (m.get("cycle") or "?")
@@ -105,7 +117,7 @@ def summary(kind, models, uncovered=0, hours=0):
         age = ("" if lo is None else
                f" ({lo:.0f} h old)" if round(lo) == round(hi) else f" ({lo:.0f}–{hi:.0f} h old)")
         bits.append(f"{name} {when}{age}")
-    line = LABELS.get(kind, kind) + (": " + ", ".join(bits) if bits else "")
+    line = _label(kind, models) + (": " + ", ".join(bits) if bits else "")
     if uncovered:
         line += f". No wind for {uncovered} of {hours} h"
     return line + "."

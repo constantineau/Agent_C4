@@ -11,9 +11,10 @@ retro archive** (`retrostore.pin_grib`) so the study's inputs survive any cache 
 that moment (lag-aware), exactly what was knowable at the gun. Buckets:
   - GFS  0.25°  `noaa-gfs-bdp-pds`   (complete since ~2021-02)
   - HRRR CONUS  `noaa-hrrr-bdp-pds`  (complete since 2014-08; f48 on synoptic cycles from ~2019)
-For a race that is OVER, `analysis_field` gives the wind that actually blew instead: each hour's
-own HRRR 0-h analysis, chained over the window (#404). It costs about what the gun cycle costs (one
-small byte-range fetch per hour) and is US-only like HRRR itself.
+For a race that is OVER, `analysis_field` gives the wind that actually blew instead: each run's
+0-h analysis, chained over the window (#404). HRRR hourly in US waters, GFS 6-hourly (with its 3-h
+forecast between) elsewhere (#416). It costs about what the gun cycle costs (one small byte-range
+fetch per frame).
 RRFS (NOAA's NAM replacement, operational 2026-11, #360) has no source here on purpose: its AWS
 bucket holds only the pre-operational rrfs_a prototype, so a past race replays on GFS + HRRR.
 
@@ -111,44 +112,75 @@ def _inside(bbox, coverage):
     return cs <= s and n <= cn and cw <= w and e <= ce
 
 
-ANALYSIS_CYCLE = "analysis-chain"     # the meta "cycle" of a field made of hourly analyses
+ANALYSIS_CYCLE = "analysis-chain"     # the meta "cycle" of a field made of chained analyses
+
+# The analysis sources, per area (#416, modularity): the first whose area holds the WHOLE race box
+# serves the chain. `step_h` is how often the model runs; `fhrs` the forecast hours taken from each
+# run (0 = the analysis). GFS runs every 6 h, so its 3-h forecast fills the middle: frames every
+# 3 h, which the judge's coverage check accepts. A new regional analysis goes in this list.
+ANALYSIS_SOURCES = (
+    {"cls": ArchiveHRRR, "step_h": 1, "fhrs": (0,)},     # US waters, hourly
+    {"cls": ArchiveGFS, "step_h": 6, "fhrs": (0, 3)},    # everywhere else
+)
+
+
+def analysis_source(bbox):
+    """The analysis source spec for this race box, or None when no source holds all of it."""
+    for spec in ANALYSIS_SOURCES:
+        if _inside(bbox, spec["cls"].coverage):
+            return spec
+    return None
 
 
 def analysis_field(bbox, t0, t1, context=None, on_progress=None):
-    """The wind that actually blew over [t0, t1]: hourly HRRR f00 (analysis) frames, chained.
-    Returns a WindField; an EMPTY one (loaded False) when the race box is not wholly inside HRRR
-    (an analysis covering half the course would leave the oracle borrowing wind for the rest) or
-    nothing could be fetched. Same pinned-archive fetch path as the gun cycle."""
+    """The wind that actually blew over [t0, t1]: each run's analysis (f00), chained, from the
+    first source in ANALYSIS_SOURCES that holds the whole race box (HRRR in US waters, GFS
+    elsewhere). A source that holds only part of the box is passed over: an analysis covering
+    half the course would leave the oracle borrowing wind for the rest. Returns a WindField; an
+    EMPTY one (loaded False) when nothing could be fetched. Same pinned-archive fetch path as the
+    gun cycle."""
     from . import grib
     from .windfield import WindField, not_here_meta
     log = on_progress or (lambda *_: None)
-    src = ArchiveHRRR()
-    if not _inside(bbox, src.coverage):
-        log(src.not_here_note())
+    for spec in ANALYSIS_SOURCES:
+        if not _inside(bbox, spec["cls"].coverage):
+            log(spec["cls"]().not_here_note())
+    spec = analysis_source(bbox)
+    if spec is None:
+        src = ANALYSIS_SOURCES[0]["cls"]()
         return WindField({}, [not_here_meta(src)], bbox, t0, t1)
-    src.asof = t1 + 7200                      # cycle picks are explicit below; asof just must not veto
+    src = spec["cls"]()
+    step = spec["step_h"] * 3600.0
+    src.asof = t1 + step + 7200               # cycle picks are explicit below; asof just must not veto
     src.pin_context = context
     parser = grib.IsolatedGribParser() if getattr(grib, "ISOLATE", False) else None
     frames = []
     try:
-        h = math.floor(t0 / 3600.0) * 3600.0
-        while h <= t1 + 3600.0:
+        h = math.floor(t0 / step) * step
+        while h <= t1 + step:
             cycle = dt.datetime.fromtimestamp(h, tz=dt.timezone.utc)
-            try:
-                path = src.fetch(cycle, 0, "det", bbox)
-                if path:
-                    frames.append(grib.GribFrame.from_file(
-                        path, "hrrr", "det", h, parser=parser).crop(bbox))
-            except Exception as e:
-                log(f"analysis {cycle:%Y-%m-%d %HZ} skipped: {type(e).__name__}")
-            h += 3600.0
+            for fhr in spec["fhrs"]:
+                valid = h + fhr * 3600.0
+                if valid > t1 + step:
+                    continue
+                try:
+                    path = src.fetch(cycle, fhr, "det", bbox)
+                    if path:
+                        frames.append(grib.GribFrame.from_file(
+                            path, src.name, "det", valid, parser=parser).crop(bbox))
+                except Exception as e:
+                    log(f"analysis {cycle:%Y-%m-%d %HZ} f{fhr:02d} skipped: {type(e).__name__}")
+            h += step
     finally:
         if parser is not None:
             parser.close()
     frames.sort(key=lambda fr: fr.valid_time)
-    series = {("hrrr", "det"): frames} if frames else {}
-    meta = [{"model": "hrrr", "cycle": ANALYSIS_CYCLE, "members": 1,
-             "frames": len(frames), "expected_frames": int((t1 - t0) / 3600) + 2,
-             "cycle_fallbacks": 0, "priority": 1, "kind": "deterministic"}]
-    log(f"hrrr: {len(frames)} hourly analyses")
+    series = {(src.name, "det"): frames} if frames else {}
+    per_run = len(spec["fhrs"])
+    meta = [{"model": src.name, "cycle": ANALYSIS_CYCLE, "members": 1,
+             "frames": len(frames),
+             "expected_frames": int((t1 - t0) / step) * per_run + 2 * per_run,
+             "cycle_fallbacks": 0, "priority": 1, "kind": "deterministic",
+             "step_h": spec["step_h"], "fill_fhrs": [f for f in spec["fhrs"] if f]}]
+    log(f"{src.name}: {len(frames)} analysis frames")
     return WindField(series, meta, bbox, t0, t1)
