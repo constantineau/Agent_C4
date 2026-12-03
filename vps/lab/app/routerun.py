@@ -212,16 +212,28 @@ def wind_grid(wf, bbox, start_epoch, finish_epoch, n_cells=WIND_GRID_CELLS):
     times = [round(start_epoch + min(span, i * step_s)) for i in range(n_times)]
     if times[-1] < round(start_epoch + span):
         times.append(round(start_epoch + span))                  # always include the finish time
-    frames = [wf.sample_grid(t, step, bbox) for t in times]
+    frames = [on_route_frame(wf.sample_grid(t, step, bbox), bbox) for t in times]
     return {"step_deg": round(step, 3), "step_h": WIND_GRID_STEP_H, "bbox": [n, s, w, e],
             "times": times, "frames": frames}
+
+
+def on_route_frame(points, bbox):
+    """Grid points [{lat, lon, ...}] on the route's longitude axis (#438). Across 180° the route
+    runs past 180 (west in -180..180, east = west + width), while the fields sample in
+    -180..180; a point west of the box moves +360 so the barbs draw beside the route, not on the
+    other copy of the world. Any other box: the points unchanged."""
+    n, s, w, e = bbox
+    if not (w > e or e > 180.0):
+        return points
+    return [dict(p, lon=round(p["lon"] + 360.0, 4)) if p.get("lon") is not None and p["lon"] < w
+            else p for p in points]
 
 
 def current_grid(cur, bbox, times, step):
     """Set/drift grid for the map's CURRENT overlay (routing fidelity 2d follow-up), on the SAME bbox +
     times as `wind_grid` so one slider scrubs both. Returns None when nothing flows (drift < 0.05 kn
     everywhere) so a no-current race draws no overlay. Frames mirror the wind frames' lattice."""
-    frames = [cur.sample_grid(t, step, bbox) for t in times]
+    frames = [on_route_frame(cur.sample_grid(t, step, bbox), bbox) for t in times]
     peak = max((c.get("drift", 0.0) for fr in frames for c in fr), default=0.0)
     if peak < 0.05:
         return None
@@ -236,7 +248,7 @@ def wave_grid(waves, bbox, times, step):
     """Significant-wave-height grid for the map's SEA-STATE heatmap (realized-speed follow-up), on the
     SAME bbox + times as `wind_grid` so one slider scrubs wind/current/waves together. Returns None
     when the sea is effectively flat (peak Hs < `WAVE_GRID_MIN_HS`) so a calm day draws no overlay."""
-    frames = [waves.sample_grid(t, step, bbox) for t in times]
+    frames = [on_route_frame(waves.sample_grid(t, step, bbox), bbox) for t in times]
     peak = max((c.get("hs", 0.0) for fr in frames for c in fr), default=0.0)
     if peak < WAVE_GRID_MIN_HS:
         return None

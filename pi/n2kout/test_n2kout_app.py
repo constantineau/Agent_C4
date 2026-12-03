@@ -55,6 +55,16 @@ n = tr.update(43.02, -82.0 + east(43.02, 1700), 60)
 check("past the last one: perpendicular crossed, still on it", n["dest_index"] == 3
       and n["perp_crossed"] and not n["arrived"])
 
+# a route across 180° (#438): waypoints on one axis past 180, fixes in -180..180, either way round
+for wlon in (180.0, -180.0):
+    X = [{"lat": 10.0, "lon": 179.99}, {"lat": 10.0, "lon": wlon + 0.01},
+         {"lat": 10.0, "lon": wlon + 0.05}]
+    tr = navcalc.LegTracker(X, 1)
+    n = tr.update(10.0, 179.995, 0)
+    check(f"across 180 (wp lon {X[1]['lon']}): short of wp 1 → steer to 1", n["dest_index"] == 1)
+    n = tr.update(10.0005, -179.985, 10)
+    check(f"across 180 (wp lon {X[1]['lon']}): past wp 1 at -179.985 → 2", n["dest_index"] == 2)
+
 # the turn at wp 2 is 90°: the bisector, not the perpendicular, decides
 tr = navcalc.LegTracker(WP, 2)
 n = tr.update(43.0185, -82.0 + east(43.0185, 300), 0)

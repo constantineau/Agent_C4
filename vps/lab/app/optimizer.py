@@ -2204,8 +2204,6 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if land_failed:
         degraded = True
         warnings.insert(0, LAND_FAILED)
-    if crosses_180:                # #436: the wind and the route work across 180°, the charts not yet
-        warnings.insert(0, CROSSES_180)
     if any(l.get("wind_filled") for l in legs):
         warnings.append(GAPS_FILLED)
     held = _forecast_held(wf, full_path, float(start_epoch))
@@ -2489,8 +2487,6 @@ def route_safety(definition, course_id, marks, full_path, leg_end_idx, incomplet
 
 # #51: the shoreline didn't load. Shown first on the route; the route is marked degraded.
 LAND_FAILED = "Shoreline didn't load. Land not checked: the route may cross land. Don't use it."
-# #436: the route and the wind work across 180°, the charts (land, zones, depths) not yet
-CROSSES_180 = "Course crosses 180°: no chart there yet, land and zones not checked."
 
 
 # #51: past every model's last frame the route sails on that frame, held. Kept, but never silent.

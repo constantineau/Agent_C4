@@ -32,7 +32,9 @@ def _pt(tag, p, name=None, desc=None, indent="  "):
     lat, lon = p.get("lat"), p.get("lon")
     if lat is None or lon is None:
         return ""
-    out = f'{indent}<{tag} lat="{round(float(lat), 6)}" lon="{round(float(lon), 6)}">'
+    # a route across 180° runs past 180 on one axis (#436); GPX wants -180..180 (#438)
+    lon = (float(lon) + 180.0) % 360.0 - 180.0
+    out = f'{indent}<{tag} lat="{round(float(lat), 6)}" lon="{round(lon, 6)}">'
     t = _iso(p.get("t"))
     if t:
         out += f"<time>{t}</time>"
