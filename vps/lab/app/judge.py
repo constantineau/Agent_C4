@@ -133,8 +133,20 @@ def _coverage_gap(wf, start, t_end, max_gap):
         return "end"
     if ts[0] > start:
         return "start"
-    if any(b - a > max_gap for a, b in zip(ts, ts[1:])):
+
+    def holed(times):
+        # only frame pairs that overlap the race count: a gap after the finish is no hole in it
+        # (Codex on #433)
+        return any(b - a > max_gap for a, b in zip(times, times[1:]) if b > start and a < t_end)
+    if holed(ts):
         return "gap"
+    # Each model also on its own: the field interpolates every series across its own frames and
+    # only then blends them, so one model's 12 h hole is blended in even when another model's
+    # frames fill the pooled timeline (Codex on #433). A series that ends early stops contributing.
+    for frames in (getattr(wf, "series", None) or {}).values():
+        own = sorted(f.valid_time for f in frames or [] if getattr(f, "valid_time", None) is not None)
+        if holed(own):
+            return "gap"
     return None
 
 

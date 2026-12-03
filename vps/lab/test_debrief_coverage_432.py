@@ -71,6 +71,24 @@ def test_a_three_hourly_forecast_covers():
     assert JD._covers(WF(times=times), "live", T0, T0 + 18 * H)
 
 
+def test_one_models_hole_counts_even_when_another_fills_the_timeline():
+    # Codex on #433: each series is interpolated on its own before the blend
+    wf = WF(times=[T0, T0 + 12 * H], model="a")
+    wf.series[("b", "det")] = [Frame(T0 + h * H) for h in (3, 6, 9)]
+    assert JD._coverage_gap(wf, T0, T0 + 12 * H, JD.FORECAST_MAX_GAP_S) == "gap"
+
+
+def test_a_model_that_ends_early_is_no_hole():
+    wf = WF(times=[T0 + h * H for h in range(0, 7)], model="hrrr")      # stops at hour 6
+    wf.series[("gfs", "det")] = [Frame(T0 + h * H) for h in range(0, 13, 3)]
+    assert JD._coverage_gap(wf, T0, T0 + 12 * H, JD.FORECAST_MAX_GAP_S) is None
+
+
+def test_a_gap_after_the_finish_is_no_hole_in_the_race():
+    times = [T0 + h * H for h in (0, 3, 6, 12)]                # race 0-5 h
+    assert JD._coverage_gap(WF(times=times), T0, T0 + 5 * H, JD.FORECAST_MAX_GAP_S) is None
+
+
 def test_a_forecast_that_starts_after_the_gun_does_not_cover():
     times = [T0 + h * H for h in range(2, 20)]
     assert JD._coverage_gap(WF(times=times), T0, T0 + 18 * H, JD.FORECAST_MAX_GAP_S) == "start"
