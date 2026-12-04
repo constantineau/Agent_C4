@@ -368,13 +368,16 @@ def _chain(nav, remaining, slat, slon, wind, bundle, avoid, polys):
     for m in remaining:
         # which sail this leg wants: the direct-course TWA at the leg midpoint → the onboard sail
         # model (same crossovers the sail dial uses). Clamps to the up sail on a beat, like the dial.
-        mid_lat, mid_lon = (cur[0] + m["lat"]) / 2, (cur[1] + m["lon"]) / 2
+        # the mark on the path's longitude axis (#442): a course across 180° chains its legs on
+        # one axis, so the path and the leg midpoint never mix 179.9 and -179.9
+        m_lon = NAV.near_lon(m["lon"], cur[1])
+        mid_lat, mid_lon = (cur[0] + m["lat"]) / 2, (cur[1] + m_lon) / 2
         tws_l, twd_l = wind(mid_lat, mid_lon, t)
         sail = None
         if tws_l:
             twa_l = abs(NAV._wrap180(NAV._bearing(cur[0], cur[1], m["lat"], m["lon"]) - twd_l))
             sail = (sails.get_sail_advice(tws_l, twa_l) or {}).get("optimal_sail")
-        leg = routing.route_leg(cur[0], cur[1], m["lat"], m["lon"], wind, t,
+        leg = routing.route_leg(cur[0], cur[1], m["lat"], m_lon, wind, t,
                                 avoid=avoid, avoid_polys=polys)
         if not leg.get("reached", True):
             # #31: the leg never closed on its mark (search horizon out on a long light-air leg, or
@@ -398,7 +401,7 @@ def _chain(nav, remaining, slat, slon, wind, bundle, avoid, polys):
         leg_summ.append({"mark": m["name"], "eta_min": round((leg["reached_t"] - t) / 60, 1),
                          "sailed_nm": round(leg["sailed_nm"], 2), "sail": sail})
         t = leg["reached_t"]
-        cur = (m["lat"], m["lon"])
+        cur = (m["lat"], m_lon)
 
     # the peel sequence across the remaining course (consecutive de-dup), for the crew
     sail_plan = []

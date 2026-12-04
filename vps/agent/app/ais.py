@@ -47,7 +47,7 @@ import time as _time
 
 from shared import staleness
 
-from . import datasource
+from . import datasource, navigator
 
 from shared.boat_id import require as _require_setting  # noqa: E402
 BOAT_ID = _require_setting("BOAT_ID")   # no default: another boat must never write as sr33 (#307)
@@ -226,9 +226,10 @@ def _own_ship():
 
 
 def _enu_nm(lat0, lon0, lat, lon):
-    """Target position relative to own ship, in nm (east, north)."""
+    """Target position relative to own ship, in nm (east, north). The target's longitude is taken
+    on own ship's axis, so a target across 180° reads as close, not a globe away (#442)."""
     dn = (lat - lat0) * 60.0
-    de = (lon - lon0) * 60.0 * math.cos(math.radians(lat0))
+    de = (navigator.near_lon(lon, lon0) - lon0) * 60.0 * math.cos(math.radians(lat0))
     return de, dn
 
 
@@ -258,8 +259,10 @@ def _dead_reckon(lat, lon, sog, cog, age_s):
         return lat, lon
     ve, vn = _vel_nm_h(sog, cog)
     h = age_s / 3600.0
-    return (lat + vn * h / 60.0,
-            lon + ve * h / (60.0 * max(0.01, math.cos(math.radians(lat)))))
+    lon2 = lon + ve * h / (60.0 * max(0.01, math.cos(math.radians(lat))))
+    if not -180.0 <= lon2 <= 180.0:          # moved across 180°: back into -180..180 (#442)
+        lon2 = (lon2 + 180.0) % 360.0 - 180.0
+    return lat + vn * h / 60.0, lon2
 
 
 def _cpa(own, tgt):

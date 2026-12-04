@@ -17,6 +17,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from . import navigator
+
 API = "https://api.open-meteo.com/v1/forecast"
 TTL_S = 1800
 RETRY_S = 60           # after a failed fetch, wait this long before the next one ...
@@ -34,6 +36,10 @@ _cache = {}            # (rlat, rlon) -> {"fetched": ts, "hours": [(epoch, tws, 
 
 
 def _cell(lat, lon):
+    """The ~0.1° cache cell. A longitude past 180° (a route path on one axis across the line,
+    #442) is the same place as its -180..180 twin: one cell, and the fetch asks for -180..180."""
+    if not -180.0 <= lon <= 180.0:
+        lon = (lon + 180.0) % 360.0 - 180.0
     return (round(lat, 1), round(lon, 1))
 
 
@@ -246,7 +252,8 @@ def nearest_cached_wind(lat, lon, epoch, max_nm=None):
     for (clat, clon), c in list(_cache.items()):
         if not (c and c.get("hours")):
             continue
-        d_nm = 60.0 * math.hypot(clat - lat, (clon - lon) * coslat)
+        # the cell's longitude on the point's axis: cells across 180° are near, not a globe away
+        d_nm = 60.0 * math.hypot(clat - lat, (navigator.near_lon(clon, lon) - lon) * coslat)
         if d_nm > lim:
             continue
         age = now - c["fetched"]
