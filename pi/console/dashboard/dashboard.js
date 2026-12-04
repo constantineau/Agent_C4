@@ -72,6 +72,7 @@
   const CELLS = ["wind", "playbook", "forecast", "sail", ["eta", "route"], "ais", "charge", PAIR];
   const RT = window.C4Reroute;
   const CE = window.C4CourseEdit;   // course changes aboard (#406), coursedit.js
+  const LONAXIS = window.C4LonAxis; // one longitude axis for the course map across 180° (#444)
   const SHED = window.C4Shed;     // the Orin's load shed (#295): one plain line while it sheds
   // the re-route status poll: ~every 10 s, every 3 s while one runs (RT.pollEvery)
   const boatName = (r) => { const n = r.boat || r.name || ("MMSI " + (r.mmsi || "?")); return n.length > 14 ? n.slice(0, 13) + "…" : n; };
@@ -526,8 +527,11 @@
   function courseMapHtml() {
     const c = App.courseMap, nav = App.nav;
     if (!c || !nav || !nav.position || nav.position.lat == null) return "";
-    const marks = c.marks, boat = nav.position;
-    const trk = App.pbTrack ? App.pbTrack.points : [];   // the optimizer route, when loaded
+    // #444: every point on one longitude axis round the course centre, so a course across 180°
+    // draws as one piece (a course away from 180° keeps its exact values)
+    const ref = LONAXIS.centre(c.marks.map((m) => m.lon));
+    const marks = LONAXIS.onAxis(c.marks, ref), boat = LONAXIS.onAxis([nav.position], ref)[0];
+    const trk = LONAXIS.onAxis(App.pbTrack ? App.pbTrack.points : [], ref);   // the optimizer route, when loaded
     const lats = marks.map((m) => m.lat).concat([boat.lat], trk.map((p) => p.lat));
     const lons = marks.map((m) => m.lon).concat([boat.lon], trk.map((p) => p.lon));
     const midLat = (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2;
