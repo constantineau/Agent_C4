@@ -23,7 +23,7 @@ import re
 
 from shared import race_def
 
-from . import datasource, ais, tracker
+from . import datasource, ais, navigator, tracker
 
 # corrected-time tags
 _RIVAL_BAND_S = 180.0       # within ±3 min corrected → "the boat you're racing"
@@ -121,8 +121,9 @@ def _scoring_kind(method):
 
 # --- course geometry (flat-plane nm; matches ais.py / navigator scale) -------
 def _nm(lat0, lon0, lat, lon):
-    """(east, north) of (lat,lon) relative to (lat0,lon0), in nm."""
-    de = (lon - lon0) * 60.0 * math.cos(math.radians(lat0))
+    """(east, north) of (lat,lon) relative to (lat0,lon0), in nm. `lon` is taken on lon0's axis, so
+    a course across 180° stays one flat frame (#442)."""
+    de = (navigator.near_lon(lon, lon0) - lon0) * 60.0 * math.cos(math.radians(lat0))
     dn = (lat - lat0) * 60.0
     return de, dn
 

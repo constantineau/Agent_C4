@@ -285,7 +285,12 @@ def route_leg(slat, slon, dlat, dlon, wind, t0, live_twd=0.0, avoid=None, avoid_
     caller must NOT chain the next leg from the mark (#31).
     Each leg's tack is judged against the wind the route was computed in at that node (#158);
     `live_twd` is no longer used and stays only for the call signature. Raises NoWindError when
-    `wind()` has nothing for a node (it never invents a wind)."""
+    `wind()` has nothing for a node (it never invents a wind).
+    The path is on ONE longitude axis, the start's (#442): the mark's longitude is moved by 360°
+    to sit within 180° of `slon`, and the steps run on from there, so a leg across 180° reads
+    e.g. 179.9, 180.05, 180.1 rather than mixing 179.9 and -179.9. Its longitudes can then run
+    past ±180; a reader that needs -180..180 (the GPS waypoints) wraps them."""
+    dlon = NAV.near_lon(dlon, slon)
 
     def _blocked(a_lat, a_lon, b_lat, b_lon):
         return _seg_blocked(a_lat, a_lon, b_lat, b_lon, avoid) or \

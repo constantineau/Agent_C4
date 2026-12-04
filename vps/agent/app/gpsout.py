@@ -514,6 +514,18 @@ def _route_frame(path, ends, names, nav_marks, starts_at_mark):
     return verts
 
 
+def _wrap_path(path):
+    """The path with every longitude in -180..180 (a point past ±180 moved by 360°). Points
+    already in range are kept as they are (the same dicts)."""
+    out = []
+    for p in path:
+        lon = p.get("lon")
+        if isinstance(lon, (int, float)) and not -180.0 <= lon <= 180.0:
+            p = {**p, "lon": round((lon + 180.0) % 360.0 - 180.0, 5)}
+        out.append(p)
+    return out
+
+
 NO_NEW_ROUTE = "No new route yet. Press Re-route now."
 OLD_COURSE = "Route is for an old course. Press Re-route now."
 INCOMPLETE = "Route incomplete. Not sent to GPS."
@@ -626,6 +638,9 @@ def _show(source: str = "playbook", variant=None, route=None):
         names = [l.get("to") for l in (vroute.get("legs") or []) if l.get("to")]
         # the wire name is what the plotter shows — short and clean (LAU caps at 16 chars)
         wire_name, label = f"C4 {vid}"[:16], f"{vid} (gameplan)"
+    # a route path runs on one longitude axis (#442), so across 180° it can read 180.1: the
+    # plotter, n2kout and the land chart all take -180..180, so wrap here, once
+    path = _wrap_path(path)
     nav_marks, boat, next_name, next_idx = _course_context(route)
     fix = own_fix()
     if fix is None:
