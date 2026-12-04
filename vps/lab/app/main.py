@@ -1161,9 +1161,17 @@ async def chart_override(rid: str, body: dict):
 
 
 def _race_bbox(definition):
-    """(n, s, w, e) around every course of the race (each padded as the playbook pads it), or None."""
+    """(n, s, w, e) around every course of the race (each padded as the playbook pads it), or None.
+    A course wider than half the globe is left out (#444, Codex on #445): it can't be routed, and
+    it shouldn't stop station lookup for the race's other courses."""
     from . import optimizer
-    boxes = [b for b in (optimizer.course_bbox(definition, c.get("id"))
+
+    def box(cid):
+        try:
+            return optimizer.course_bbox(definition, cid)
+        except optimizer.CourseTooWide:
+            return None
+    boxes = [b for b in (box(c.get("id"))
                          for c in definition.get("courses") or [] if isinstance(c, dict)) if b]
     if not boxes:
         return None

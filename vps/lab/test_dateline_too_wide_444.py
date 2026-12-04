@@ -89,3 +89,15 @@ def test_an_endpoint_answers_400_with_the_line():
     handler = main.app.exception_handlers[O.CourseTooWide]
     r = asyncio.run(handler(None, O.CourseTooWide()))
     assert r.status_code == 400 and json.loads(r.body) == {"detail": O.TOO_WIDE}
+
+
+def test_race_box_leaves_out_a_wide_course():
+    """Station lookup uses the courses that fit; a wide one beside them doesn't 400 it."""
+    from app import main
+    ok = F.course([(LAT, -82.0)], start=(LAT, -83.0))
+    d = {"courses": [dict(WIDE["courses"][0], id="wide"), dict(ok["courses"][0], id="ok")],
+         "marks": (WIDE.get("marks") or []) + (ok.get("marks") or [])}
+    n, s, w, e = main._race_bbox(d)
+    assert -84.0 < w < e < -81.0
+    assert main._race_bbox({"courses": [dict(WIDE["courses"][0], id="wide")],
+                            "marks": WIDE.get("marks") or []}) is None
