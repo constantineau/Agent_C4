@@ -16,17 +16,19 @@
     return lon + 360 * Math.round((ref - lon) / 360);
   }
 
-  /* the centre of a set of longitudes, taken round the globe (179 and -179 → 180), or null */
+  /* the centre of a set of longitudes, taken round the globe (179 and -179 → 180), or null: the
+     middle of the smallest arc holding them all (the biggest empty gap left out), so every point
+     sits within half that arc of it (Codex on #445: a circular mean can leave one off-axis) */
   function centre(lons) {
-    let x = 0, y = 0, n = 0;
-    (lons || []).forEach((lon) => {
-      if (typeof lon !== "number" || !isFinite(lon)) return;
-      const r = lon * Math.PI / 180;
-      x += Math.cos(r); y += Math.sin(r); n++;
-    });
-    if (!n) return null;
-    if (Math.abs(x) < 1e-12 && Math.abs(y) < 1e-12) return lons.find((l) => typeof l === "number" && isFinite(l));
-    return Math.atan2(y, x) * 180 / Math.PI;
+    const a = (lons || []).filter((l) => typeof l === "number" && isFinite(l))
+      .map((l) => ((l % 360) + 540) % 360 - 180).sort((p, q) => p - q);
+    if (!a.length) return null;
+    let gap = a[0] + 360 - a[a.length - 1], west = a[0];           // the gap across 180
+    for (let i = 1; i < a.length; i++) {
+      if (a[i] - a[i - 1] > gap) { gap = a[i] - a[i - 1]; west = a[i]; }
+    }
+    const mid = west + (360 - gap) / 2;
+    return mid > 180 ? mid - 360 : mid;
   }
 
   /* copies of `points` ({lat, lon, ...}) with each lon on the axis around `ref` */

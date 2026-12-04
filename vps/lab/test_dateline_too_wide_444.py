@@ -42,6 +42,14 @@ def test_router_refuses_plainly():
     assert r["available"] is False and r["note"] == O.TOO_WIDE
 
 
+def test_router_refuses_the_rest_of_a_wide_course_too():
+    """From a later mark the remaining marks may fit one box, but the obstacle fields are sized from
+    the whole course (course_bbox), so the answer must not depend on whether they were given
+    (Codex on #445)."""
+    r = O.optimize_course(WIDE, "c", T0, wf=None, from_mark=1)
+    assert r["available"] is False and r["note"] == O.TOO_WIDE
+
+
 def test_route_run_refuses_before_any_download(monkeypatch):
     monkeypatch.setattr(routerun, "boat_inputs",
                         lambda *_a, **_k: {"boat_polar": [(10, 90, 6)], "helm_factor": 1.0})

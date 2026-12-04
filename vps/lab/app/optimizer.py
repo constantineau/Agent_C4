@@ -1981,13 +1981,13 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     zones and island disks on every leg, an island's rounding barrier only on the leg that rounds it
     (#141), so a course passing the same island twice, once each way, doesn't wall itself off."""
     marks, skipped, cid = race_def.course_to_marks(definition, course_id)
+    if _too_wide([m[3] for m in marks]):          # #444: no one box holds it (whole course, as
+        return {"available": False, "note": TOO_WIDE, "skipped": skipped}  # course_bbox checks)
     if from_mark:
         # PACE PLAYS (Playbook v2 Phase C): route the REMAINING course from an intermediate mark —
         # "if you reach this mark N hours late/early, what does the rest of the race become?"
         # start_epoch is then the (delayed) arrival epoch at that mark.
         marks = marks[int(from_mark):]
-    if _too_wide([m[3] for m in marks]):          # #444: no one box holds it
-        return {"available": False, "note": TOO_WIDE, "skipped": skipped}
     # #436: across 180° the route runs on one continuous longitude axis (path lons may pass 180)
     marks = _unwrap_marks(marks)
     crosses_180 = any(m[3] is not None and m[3] > 180.0 for m in marks)

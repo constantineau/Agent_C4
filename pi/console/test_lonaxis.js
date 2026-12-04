@@ -53,6 +53,14 @@ test("onAxis: a course across 180° comes back on one axis; a normal one unchang
   assert.deepEqual(LA.onAxis([null, { lat: 1 }], 0), [null, { lat: 1 }]);
 });
 
+test("the centre keeps every point of a lopsided course on one axis (Codex on #445)", () => {
+  const lons = [10, 10, 10, 10, -175];
+  const c = LA.centre(lons);
+  const on = lons.map((l) => LA.near(l, c));
+  assert.ok(Math.max(...on) - Math.min(...on) < 180, "spread " + on);
+  close(LA.centre([0, 0, 0, 170]), 85);
+});
+
 let failed = 0;
 for (const [name, fn] of cases) {
   try { fn(); console.log("ok   " + name); }
