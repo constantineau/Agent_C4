@@ -395,6 +395,12 @@ def _ring_on_frame(field, ring):
     return [(x + dx, y) for x, y in out] if dx else out
 
 
+def _ring_jumps(ring):
+    """Does any edge of the ring (closing edge too) span more than 180° of longitude?"""
+    n = len(ring)
+    return any(abs(ring[i][0] - ring[i - 1][0]) > 180.0 for i in range(n)) if n > 1 else False
+
+
 def rings_near(rings, lon):
     """Zone rings (lon, lat) put on a point's longitude axis, for a point-in-zone test that
     holds across 180° (#440): each ring's vertices unwrapped (each within 180° of the one
@@ -403,7 +409,10 @@ def rings_near(rings, lon):
     it was."""
     out = []
     for ring in rings:
-        if all(-180.0 <= x - lon <= 180.0 for x, _y in ring):
+        # as it is only when it doesn't jump across 180 between corners: a zone at 179.98 ..
+        # -179.98 is within 180 of a point at 0 at every corner, yet unwrapped it would span the
+        # globe and cover Greenwich (Codex on #441)
+        if not _ring_jumps(ring) and all(-180.0 <= x - lon <= 180.0 for x, _y in ring):
             out.append(ring)
             continue
         r = [tuple(ring[0])]

@@ -91,3 +91,13 @@ def test_rings_near_leaves_an_ordinary_zone_alone():
     assert OB.rings_near([ring], -81.95)[0] is ring
     across = OB.rings_near(OB._zone_rings(ZONE["geometry"]), -179.99)[0]
     assert [round(x, 2) for x, _y in across] == [-180.02, -179.98, -179.98, -180.02]
+
+
+def test_a_zone_across_180_doesnt_cover_greenwich():
+    # Codex on #441: every corner of 179.98..-179.98 is within 180 of 0, yet it must stay at 180
+    from app.geo import obstacles as OBS
+    ring = [(179.98, -1.0), (-179.98, -1.0), (-179.98, 1.0), (179.98, 1.0)]
+    near0 = OBS.rings_near([ring], 0.0)[0]
+    assert min(abs(x) for x, _y in near0) > 170.0
+    near180 = OBS.rings_near([ring], 179.99)[0]
+    assert max(x for x, _y in near180) - min(x for x, _y in near180) < 1.0

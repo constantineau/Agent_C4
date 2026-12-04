@@ -103,3 +103,10 @@ def test_plan_promise_interpolates_across_the_line():
     assert p["lon"] == pytest.approx(180.0)
     pts[1]["lon"] = 180.1
     assert plangap._promise_at(pts, 1800)["lon"] == pytest.approx(180.0)
+
+
+def test_a_zone_across_180_doesnt_block_a_leg_at_greenwich():
+    # Codex on #441: a zone at 179.98..-179.98 read as spanning the globe blocked legs at 0
+    ring = [(179.98, -1.0), (-179.98, -1.0), (-179.98, 1.0), (179.98, 1.0)]
+    assert not routing._seg_crosses_poly(0.0, -0.5, 0.0, 0.5, [ring])
+    assert routing._seg_crosses_poly(0.0, 179.9, 0.0, -179.9, [ring])

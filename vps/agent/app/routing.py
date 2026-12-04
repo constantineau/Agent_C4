@@ -124,7 +124,11 @@ def _ring_near(ring, ref):
     """A zone ring [(lon, lat)] on `ref`'s longitude axis (#440): each vertex within 180° of the
     one before (a zone drawn across 180°), the ring moved by 360° to sit nearest `ref`. A ring
     already within 180° of `ref` everywhere comes back as it is (the same list)."""
-    if all(-180.0 <= x - ref <= 180.0 for x, _y in ring):
+    # as it is only when no edge jumps across 180: corners at 179.98 and -179.98 are each within
+    # 180 of a ref at 0, yet as drawn the ring spans the globe and covers 0 (Codex on #441)
+    n = len(ring)
+    jumps = any(abs(ring[i][0] - ring[i - 1][0]) > 180.0 for i in range(n)) if n > 1 else False
+    if not jumps and all(-180.0 <= x - ref <= 180.0 for x, _y in ring):
         return ring
     out = [(ring[0][0], ring[0][1])]
     for x, y in ring[1:]:
