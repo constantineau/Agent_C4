@@ -192,10 +192,11 @@ def _inside(lat, lon, rings):
 
 def _no_go_at(definition, course_id, lat, lon):
     """"zone" / "island" when (lat, lon) is inside a race zone or an island's keep-out disk (as
-    the obstacle builder fills them), else None."""
+    the obstacle builder fills them), else None. Zones and the point compare on one axis, so a
+    zone drawn across 180° holds a point given either way (#440)."""
     for z in definition.get("zones", []) or []:
         if z.get("type") in ("exclusion", "hazard", "tss") and \
-                _inside(lat, lon, geo._zone_rings(z.get("geometry"))):
+                _inside(lat, lon, geo.rings_near(geo._zone_rings(z.get("geometry")), lon)):
             return "zone"
     for isl in geo._course_islands(definition, course_id):
         if optimizer._hav_nm(lat, lon, isl["lat"], isl["lon"]) <= isl["radius_nm"]:

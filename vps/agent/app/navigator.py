@@ -94,6 +94,14 @@ def _wrap180(d):
     return (d + 180) % 360 - 180
 
 
+def near_lon(lon, ref):
+    """`lon` moved by 360° to within 180° of `ref`, so two longitudes compare on one continuous
+    axis across 180° (#440): 179.9 vs -179.9 or 180.1. Within 180° already: returned as it is."""
+    if -180.0 <= lon - ref <= 180.0:
+        return lon
+    return lon + 360.0 * round((ref - lon) / 360.0)
+
+
 def _adiff(a, b):
     return abs(_wrap180(a - b))
 
