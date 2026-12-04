@@ -106,7 +106,10 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
         binputs["helm_factor"] = binputs["helm_factor"] * float(speed_scale)
     if not binputs["boat_polar"]:
         return {"available": False, "note": NO_POLAR}
-    bbox = bbox or optimizer.course_bbox(definition, course_id)
+    try:
+        bbox = bbox or optimizer.course_bbox(definition, course_id)
+    except optimizer.CourseTooWide as exc:
+        return {"available": False, "note": str(exc)}
     if not bbox:
         return {"available": False, "note": "No mark positions yet. Fix them in Course & Marks."}
     if t_end is None:

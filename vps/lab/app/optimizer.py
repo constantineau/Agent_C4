@@ -1986,6 +1986,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         # "if you reach this mark N hours late/early, what does the rest of the race become?"
         # start_epoch is then the (delayed) arrival epoch at that mark.
         marks = marks[int(from_mark):]
+    if _too_wide([m[3] for m in marks]):          # #444: no one box holds it
+        return {"available": False, "note": TOO_WIDE, "skipped": skipped}
     # #436: across 180° the route runs on one continuous longitude axis (path lons may pass 180)
     marks = _unwrap_marks(marks)
     crosses_180 = any(m[3] is not None and m[3] > 180.0 for m in marks)
@@ -2620,6 +2622,27 @@ def _lon_span(lons):
     return a[i + 1], a[i] + 360.0
 
 
+TOO_WIDE = "Course is wider than half the globe. Not supported."
+
+
+class CourseTooWide(ValueError):
+    """A course wider than half the globe (#444): no one box holds it (neither the plain span nor
+    the short way across 180°), so the Lab refuses it rather than route on a wrong box."""
+    plain = True                       # jobs.py shows the message as it is
+
+    def __init__(self):
+        super().__init__(TOO_WIDE)
+
+
+def _too_wide(lons):
+    """True when `lons` span more than half the globe every way round (see _lon_span)."""
+    lons = [x for x in lons if x is not None]
+    if not lons:
+        return False
+    w, e = _lon_span(lons)
+    return e - w > 180.0
+
+
 def _unwrap_marks(marks):
     """`marks` [(seq, name, lat, lon)] with every longitude on one continuous axis (#436): on a
     course across 180° the router's flat x-steps (lon differences × 60 × cos lat), its node
@@ -2643,11 +2666,15 @@ def _unwrap_marks(marks):
 
 def course_bbox(definition: dict, course_id=None, pad=0.5):
     """(north, south, west, east) bounding the course marks, padded. None if no coords. A course
-    across 180° gets the small box over the line, east past 180 (e.g. 178.5..181.5), #436."""
+    across 180° gets the small box over the line, east past 180 (e.g. 178.5..181.5), #436. A course
+    wider than half the globe raises CourseTooWide (#444): every route, study and field is sized
+    from this box, so this is where a wrong one is stopped."""
     marks, _skip, _cid = race_def.course_to_marks(definition, course_id)
     pts = [(la, lo) for _s, _n, la, lo in marks if la is not None]
     if not pts:
         return None
+    if _too_wide([p[1] for p in pts]):
+        raise CourseTooWide()
     lats = [p[0] for p in pts]
     w, e = _lon_span([p[1] for p in pts])
     return (max(lats) + pad, min(lats) - pad, w - pad, e + pad)

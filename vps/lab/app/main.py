@@ -34,6 +34,14 @@ app = FastAPI(title="C4 Performance Lab", version="0.1.0")
 from . import replay as _replay  # noqa: E402 — debrief replay + strip chart (#373/#374)
 app.include_router(_replay.router)
 
+from .optimizer import CourseTooWide  # noqa: E402
+
+
+@app.exception_handler(CourseTooWide)
+async def _course_too_wide(_request, exc):
+    """#444: a course wider than half the globe is refused in plain words, from any endpoint."""
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
 # gzip the static shell + JSON responses (app.js alone is ~175 KB raw / ~49 KB gzipped — the Lab
 # is used over hotel Wi-Fi and Starlink; optimize results are large JSON too)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
