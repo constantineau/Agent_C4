@@ -48,7 +48,10 @@ def start(name: str, work, meta: dict = None, result_key: str = "result",
         try:
             fin = {"state": "done", result_key: work(_progress)}
         except Exception as exc:      # noqa: BLE001 — the job must record any failure
-            fin = {"state": "error", "error": f"{type(exc).__name__}: {exc}"}
+            # an error meant for people (`plain = True`, e.g. optimizer.CourseTooWide) shows as
+            # its own words; anything else keeps its class name for whoever reads the log
+            msg = str(exc) if getattr(exc, "plain", False) else f"{type(exc).__name__}: {exc}"
+            fin = {"state": "error", "error": msg}
         with _LOCK:
             job.update(fin)
             _keep(name, job_id, dict(job, finished_at=time.time()))

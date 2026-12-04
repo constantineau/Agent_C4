@@ -274,7 +274,10 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
     if planned > cap:
         return {"available": False, "planned": planned, "cap": cap,
                 "note": f"{planned} runs is over the limit of {cap}. Take values off or raise the limit."}
-    bbox = optimizer.course_bbox(definition, course_id)
+    try:
+        bbox = optimizer.course_bbox(definition, course_id)
+    except optimizer.CourseTooWide as exc:
+        return {"available": False, "note": str(exc)}
     if not bbox:
         return {"available": False, "note": "No mark positions yet. Fix them in Course & Marks."}
     offs = axes.get("start_min") or []

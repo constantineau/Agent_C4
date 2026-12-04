@@ -68,7 +68,7 @@ function load(local) {
   vm.createContext(ctx);
   ctx.__clock = () => nowMs;
   vm.runInContext("Date.now = function () { return __clock(); };", ctx);
-  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "reroute.js", "reclog.js"])
+  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "reroute.js", "reclog.js"])
     vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx, { filename: f });
   let D = null;
   ctx.__C4DashTest = (api) => { D = api; };
@@ -360,6 +360,25 @@ test("#184-5 a next-mark index past the course's marks doesn't break the map", (
   let html;
   try { html = T.D.courseMapHtml(); } catch (e) { throw new Error("courseMapHtml threw: " + e.message); }
   ok(/svg/.test(html) && /Mark 6/.test(html), "map missing or foot lost the mark name");
+});
+
+/* ---------------- #444 the course map across 180° ---------------- */
+test("#444 a course across 180° draws as one piece, the same as the course moved to 0°", () => {
+  const draw = (lon0) => {
+    const T = load();
+    const w = (x) => ((x + 180) % 360 + 360) % 360 - 180;   // as the engine sends them: -180..180
+    T.D.App.courseMap = { available: true, marks: [
+      { name: "Start", lat: 10, lon: w(lon0 - 0.1) }, { name: "Top", lat: 10.15, lon: w(lon0 + 0.1) },
+      { name: "Finish", lat: 10, lon: w(lon0 - 0.08) }] };
+    T.D.App.pbTrack = { variant: "v", points: [{ lat: 10, lon: w(lon0 - 0.1) }, { lat: 10.08, lon: w(lon0 + 0.05) },
+      { lat: 10.15, lon: w(lon0 + 0.1) }] };
+    T.D.App.nav = { position: { lat: 10.05, lon: w(lon0 + 0.02) },
+      next_mark: { index: 1, name: "Top", distance_nm: 6, bearing_deg: 40 } };
+    return T.D.courseMapHtml();
+  };
+  const at0 = draw(0), at180 = draw(180);
+  ok(/svg/.test(at180), "no map");
+  ok(at180 === at0, "the map across 180° differs from the same course at 0°");
 });
 
 /* ---------------- #246 navigator Start / Undo / pick ---------------- */
