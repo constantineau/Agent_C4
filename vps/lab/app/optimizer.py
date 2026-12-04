@@ -2374,9 +2374,9 @@ def _override_helps(definition, course_id, name, marks, fields):
     for z in (definition or {}).get("zones") or []:
         if z.get("type") not in ("exclusion", "hazard", "tss"):
             continue
-        rings = geo._zone_rings(z.get("geometry"))
-        if rings and any(_in_ring(a, o, rings[0]) and not any(_in_ring(a, o, h) for h in rings[1:])
-                         for a, o in near):
+        zr = geo._zone_rings(z.get("geometry"))
+        if zr and any(_in_ring(a, o, rings[0]) and not any(_in_ring(a, o, h) for h in rings[1:])
+                      for a, o in near for rings in [geo.rings_near(zr, o)]):   # across 180° #440
             return False
     if any(getattr(f, "source", None) != "enc" for f in fields):
         for isl in geo._course_islands(definition or {}, course_id):

@@ -113,11 +113,11 @@ def _project(blat, blon, path, prev_along=None, reach_nm=None, now=None, cog=Non
     for i in range(len(path) - 1):
         A, B = path[i], path[i + 1]
         seg = _seg_len_nm(A, B)
-        # local east/north nm about A
+        # local east/north nm about A; B and the boat on A's longitude axis (across 180°, #440)
         coslat = math.cos(math.radians(A["lat"]))
-        bx = (B["lon"] - A["lon"]) * 60.0 * coslat
+        bx = (navigator.near_lon(B["lon"], A["lon"]) - A["lon"]) * 60.0 * coslat
         by = (B["lat"] - A["lat"]) * 60.0
-        px = (blon - A["lon"]) * 60.0 * coslat
+        px = (navigator.near_lon(blon, A["lon"]) - A["lon"]) * 60.0 * coslat
         py = (blat - A["lat"]) * 60.0
         L2 = bx * bx + by * by
         s = 0.0 if L2 == 0 else max(0.0, min(1.0, (px * bx + py * by) / L2))

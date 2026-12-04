@@ -221,8 +221,12 @@ def on_route_frame(points, bbox):
     """Grid points [{lat, lon, ...}] on the route's longitude axis (#438). Across 180° the route
     runs past 180 (west in -180..180, east = west + width), while the fields sample in
     -180..180; a point west of the box moves +360 so the barbs draw beside the route, not on the
-    other copy of the world. Any other box: the points unchanged."""
+    other copy of the world. A box near -180 padded past it (west < -180, e.g. -180.4..-178.9):
+    a point east of the box moves -360 the same way (#440). Any other box: the points unchanged."""
     n, s, w, e = bbox
+    if w < -180.0 and w <= e:
+        return [dict(p, lon=round(p["lon"] - 360.0, 4)) if p.get("lon") is not None
+                and p["lon"] > e else p for p in points]
     if not (w > e or e > 180.0):
         return points
     return [dict(p, lon=round(p["lon"] + 360.0, 4)) if p.get("lon") is not None and p["lon"] < w

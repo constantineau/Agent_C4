@@ -395,6 +395,27 @@ def _ring_on_frame(field, ring):
     return [(x + dx, y) for x, y in out] if dx else out
 
 
+def rings_near(rings, lon):
+    """Zone rings (lon, lat) put on a point's longitude axis, for a point-in-zone test that
+    holds across 180° (#440): each ring's vertices unwrapped (each within 180° of the one
+    before: a zone drawn across the line), then the ring moved by 360° to sit nearest `lon`
+    (a point given as 179.9, -179.9 or 180.1). An ordinary zone near the point comes back as
+    it was."""
+    out = []
+    for ring in rings:
+        if all(-180.0 <= x - lon <= 180.0 for x, _y in ring):
+            out.append(ring)
+            continue
+        r = [tuple(ring[0])]
+        for x, y in ring[1:]:
+            x += 360.0 * round((r[-1][0] - x) / 360.0)
+            r.append((x, y))
+        cx = (min(p[0] for p in r) + max(p[0] for p in r)) / 2.0
+        dx = 360.0 * round((lon - cx) / 360.0)
+        out.append([(x + dx, y) for x, y in r])
+    return out
+
+
 def _lon_on_frame(field, lon):
     """A point's longitude on the field's frame (see `WrappedObstacleField`); unchanged on an
     ordinary field."""
@@ -656,8 +677,8 @@ def build_for_course(definition: dict, course_id, bbox, *, coastline_on=True, zo
     #    backstop the disks stay as belt-and-braces for any island whose real polygon the dataset lacks.
     if islands_on and field.source != "enc":
         for isl in _course_islands(definition, course_id):
-            field._fill_disk(isl["lat"], _lon_on_frame(field, isl["lon"]), isl["radius_nm"],
-                             "islands")
+            isl = dict(isl, lon=_lon_on_frame(field, isl["lon"]))   # #440: drawn where blocked
+            field._fill_disk(isl["lat"], isl["lon"], isl["radius_nm"], "islands")
             field.geometry["islands"].append(isl)
 
     # 4) island ROUNDING-SIDE enforcement (after the carve, so it can't be re-opened): for an island
@@ -695,7 +716,8 @@ def override_marks(definition, course_id):
 def _add_barriers(field, rounds):
     """Draw each island's wrong-side barrier into `field` (in place)."""
     for r in rounds:
-        n = field._fill_wrong_side_barrier(r["lat"], _lon_on_frame(field, r["lon"]),
+        r = dict(r, lon=_lon_on_frame(field, r["lon"]))     # #440: drawn where it blocks
+        n = field._fill_wrong_side_barrier(r["lat"], r["lon"],
                                            r["radius_nm"], r["transit_brg"], r["side"],
                                            ROUNDSIDE_BAND_NM)
         if n:

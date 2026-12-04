@@ -135,7 +135,7 @@ def _promise_at(pts, now):
             return {"tws": a["tws"] + f * (b["tws"] - a["tws"]),
                     "twd": (a["twd"] + f * _ang(a["twd"], b["twd"])) % 360,
                     "lat": a["lat"] + f * (b["lat"] - a["lat"]),
-                    "lon": a["lon"] + f * (b["lon"] - a["lon"]),
+                    "lon": a["lon"] + f * (navigator.near_lon(b["lon"], a["lon"]) - a["lon"]),
                     "t": now}
     return dict(pts[-1])
 
