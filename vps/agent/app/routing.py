@@ -75,7 +75,9 @@ def _tack(hdg, twd):
 
 
 def _pt_to_seg_nm(plat, plon, alat, alon, blat, blon):
-    """Nearest distance (nm) from point P to segment A→B, on a flat local plane about A."""
+    """Nearest distance (nm) from point P to segment A→B, on a flat local plane about A. P and B
+    are taken on A's longitude axis, so it holds across 180° (#440)."""
+    plon, blon = NAV.near_lon(plon, alon), NAV.near_lon(blon, alon)
     coslat = math.cos(math.radians(alat))
     px, py = (plon - alon) * 60.0 * coslat, (plat - alat) * 60.0
     bx, by = (blon - alon) * 60.0 * coslat, (blat - alat) * 60.0
@@ -118,15 +120,36 @@ def _segs_cross(a, b, c, d):
     return (_ccw(*a, *c, *d) != _ccw(*b, *c, *d)) and (_ccw(*a, *b, *c) != _ccw(*a, *b, *d))
 
 
+def _ring_near(ring, ref):
+    """A zone ring [(lon, lat)] on `ref`'s longitude axis (#440): each vertex within 180° of the
+    one before (a zone drawn across 180°), the ring moved by 360° to sit nearest `ref`. A ring
+    already within 180° of `ref` everywhere comes back as it is (the same list)."""
+    # as it is only when no edge jumps across 180: corners at 179.98 and -179.98 are each within
+    # 180 of a ref at 0, yet as drawn the ring spans the globe and covers 0 (Codex on #441)
+    n = len(ring)
+    jumps = any(abs(ring[i][0] - ring[i - 1][0]) > 180.0 for i in range(n)) if n > 1 else False
+    if not jumps and all(-180.0 <= x - ref <= 180.0 for x, _y in ring):
+        return ring
+    out = [(ring[0][0], ring[0][1])]
+    for x, y in ring[1:]:
+        out.append((NAV.near_lon(x, out[-1][0]), y))
+    cx = (min(x for x, _y in out) + max(x for x, _y in out)) / 2.0
+    dx = 360.0 * round((ref - cx) / 360.0)
+    return [(x + dx, y) for x, y in out] if dx else out
+
+
 def _seg_crosses_poly(alat, alon, blat, blon, polys):
     """True if the segment A→B enters any exclusion polygon. `polys` is a list of rings of (lon, lat)
-    — the frozen zone homework. Checks endpoint-inside (short isochrone steps) + edge intersection."""
+    — the frozen zone homework. Checks endpoint-inside (short isochrone steps) + edge intersection.
+    B and each ring are taken on A's longitude axis, so it holds across 180° (#440)."""
     if not polys:
         return False
+    blon = NAV.near_lon(blon, alon)
     a, b = (alon, alat), (blon, blat)
     for ring in polys:
         if len(ring) < 3:
             continue
+        ring = _ring_near(ring, alon)
         if _pt_in_ring(blon, blat, ring) or _pt_in_ring(alon, alat, ring):
             return True
         for i in range(len(ring)):
