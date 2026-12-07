@@ -9,6 +9,8 @@ Made-up geometry and wind (no network, no chart data):
 import os
 import tempfile
 
+import pytest  # noqa: F401  (CI runs a file under pytest only when it imports pytest)
+
 _tmp = tempfile.mkdtemp()
 os.environ.setdefault("INGESTED_DIR", _tmp)
 os.environ.pop("ANTHROPIC_API_KEY", None)
