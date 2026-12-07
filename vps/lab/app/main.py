@@ -438,13 +438,44 @@ def _run_optimize(definition, course_id, start_epoch, model_names, ensemble_memb
     endpoint serves them so the UI can show which weather source it's waiting on. The run itself
     is `routerun.run_course`, shared with the boat's onboard re-route (pi/orin/reroute); the Lab
     supplies its active boat and chart source."""
-    from . import routerun
-    return routerun.run_course(definition, course_id, start_epoch, model_names,
-                               ensemble_members=ensemble_members, avoid=avoid, per_model=per_model,
-                               resolution=resolution, use_waves=use_waves, use_current=use_current,
-                               on_progress=on_progress, boat=boats.active_boat(),
-                               chart_source=chart_source(), corrections=corrections,
-                               criticality=criticality)
+    from . import coursecheck, routerun
+    why = coursecheck.refusal(definition, course_id)       # #370: before any weather download
+    if why:
+        return {"available": False, "note": why,
+                "skipped_marks": coursecheck.missing(definition, course_id)}
+    r = routerun.run_course(definition, course_id, start_epoch, model_names,
+                            ensemble_members=ensemble_members, avoid=avoid, per_model=per_model,
+                            resolution=resolution, use_waves=use_waves, use_current=use_current,
+                            on_progress=on_progress, boat=boats.active_boat(),
+                            chart_source=chart_source(), corrections=corrections,
+                            criticality=criticality)
+    return _no_route_if_nothing_routed(r)
+
+
+# the route stats a run that reached no mark must not show ("0 hours", #370)
+_ROUTE_STATS = ("total_minutes", "total_hours", "total_sailed_nm", "total_direct_nm",
+                "total_tacks", "total_peels", "finish_epoch", "briefing")
+
+
+def _no_route_if_nothing_routed(r):
+    """A Gameplan run that reached no mark (the start or the first mark blocked on the chart, or
+    the first leg stalled) is no route (#370): before, it came back as a route of 0 hours with the
+    reason in a banner under it. The reason becomes the note; the route checks stay, so the
+    Override button still shows. The Orin's re-route keeps the optimizer's own shape."""
+    if not isinstance(r, dict) or not r.get("available"):
+        return r
+    legs = r.get("legs") or []
+    if any(lg.get("reached", True) for lg in legs):
+        return r
+    from .optimizer import LAND_FAILED
+    warns = r.get("warnings") or []
+    why = next((w for w in warns if w.startswith(("No route: ", "Route INCOMPLETE"))
+                or w == LAND_FAILED), "Nothing could be routed.")
+    if why.startswith("No route: "):
+        why = why[len("No route: "):]
+    out = {k: v for k, v in r.items() if k not in _ROUTE_STATS}
+    out.update(available=False, note=why)
+    return out
 
 
 @app.post("/api/optimize")

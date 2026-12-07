@@ -2369,8 +2369,10 @@ async function runOptimize() {
 function renderOptResult(r) {
   const out = document.getElementById("optOut"); if (!out) return;
   if (!r.available) {
+    // #370: a course that reached no mark keeps its route checks, so Override still shows
     out.innerHTML = `<div class="card"><div class="placeholder">No route: ${esc(r.note || "unavailable")}</div>
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
+      ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
       ${r.log ? `<div class="muted" style="font-size:12px">${r.log.map(esc).join("<br>")}</div>` : ""}</div>`;
     return;
   }
