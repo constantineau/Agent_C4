@@ -624,7 +624,7 @@ def _rejoin_tab(definition, course_id, wf, consensus, cur, waves, marks, off_nm,
     return rows
 
 
-MISSING_MARKS = "Missing positions: {names}. Fix them in Course & Marks."
+from .coursecheck import MISSING as MISSING_MARKS  # noqa: E402 — one wording (#151, #370)
 
 
 def build_playbook(definition, course_id, start_epoch, models, ensemble_members=0,
