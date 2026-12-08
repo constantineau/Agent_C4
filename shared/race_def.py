@@ -344,15 +344,10 @@ def _mid(a, b):
     return ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
 
 
-def course_to_marks(definition: dict, course_id: str = None):
-    """Flatten a RaceDefinition course into the navigator's ordered marks: [(seq, name, lat, lon)].
-
-    A gate → its midpoint (the nav target to pass between); the finish line → its midpoint. Marks of
-    type `island` are NOT nav waypoints — they are obstacles to leave to a side, handled by the
-    obstacle-avoidance layer (`app.geo`), so they are omitted here (an un-geocoded one is still
-    reported as skipped so it gets reviewed). Other marks with no coordinates are skipped + returned
-    so the caller can warn. Returns (marks, skipped_names, course_id). This is the homework→onboard
-    link: the same marks are written to the cloud `waypoints` or the Pi marks store (OnboardSource)."""
+def _nav_points(definition: dict, course_id: str = None):
+    """The course's nav points in order: ([(seq, name, lat, lon, side)], skipped_names, course_id).
+    The one walk `course_to_marks` and `course_sides` share, so a side always lines up with its
+    mark. `side` is the course entry's own rounding ('none' for the start and finish)."""
     courses = definition.get("courses", []) or []
     course = next((c for c in courses if c.get("id") == course_id), None) or (courses[0] if courses else None)
     if not course:
@@ -360,18 +355,19 @@ def course_to_marks(definition: dict, course_id: str = None):
     marks, skipped, seq = [], [], 1
     start = course.get("start") or {}
     if start.get("lat") is not None:
-        marks.append((seq, "Start", start["lat"], start["lon"])); seq += 1
+        marks.append((seq, "Start", start["lat"], start["lon"], "none")); seq += 1
     for m in course.get("marks", []):
         name = m.get("name", "mark")
+        side = m.get("rounding", "none")
         if m.get("type") == "island":
             if m.get("lat") is None:               # un-geocoded — still needs review
                 skipped.append(name)
             continue                               # geocoded islands are obstacles, not waypoints
         if m.get("type") == "gate" and m.get("lat") is not None and m.get("lat2") is not None:
             la, lo = _mid((m["lat"], m["lon"]), (m["lat2"], m["lon2"]))
-            marks.append((seq, name, la, lo)); seq += 1
+            marks.append((seq, name, la, lo, side)); seq += 1
         elif m.get("lat") is not None:
-            marks.append((seq, name, m["lat"], m["lon"])); seq += 1
+            marks.append((seq, name, m["lat"], m["lon"], side)); seq += 1
         else:
             skipped.append(name)
     fin = course.get("finish")
@@ -382,10 +378,23 @@ def course_to_marks(definition: dict, course_id: str = None):
         skipped.append("Finish (incomplete coords)")   # half-filled / empty finish: say so, don't hide it
     if len(pts) >= 2:
         la, lo = _mid((pts[0]["lat"], pts[0]["lon"]), (pts[1]["lat"], pts[1]["lon"]))
-        marks.append((seq, "Finish", la, lo))
+        marks.append((seq, "Finish", la, lo, "none"))
     elif len(pts) == 1:
-        marks.append((seq, "Finish", pts[0]["lat"], pts[0]["lon"]))
+        marks.append((seq, "Finish", pts[0]["lat"], pts[0]["lon"], "none"))
     return marks, skipped, course.get("id")
+
+
+def course_to_marks(definition: dict, course_id: str = None):
+    """Flatten a RaceDefinition course into the navigator's ordered marks: [(seq, name, lat, lon)].
+
+    A gate → its midpoint (the nav target to pass between); the finish line → its midpoint. Marks of
+    type `island` are NOT nav waypoints — they are obstacles to leave to a side, handled by the
+    obstacle-avoidance layer (`app.geo`), so they are omitted here (an un-geocoded one is still
+    reported as skipped so it gets reviewed). Other marks with no coordinates are skipped + returned
+    so the caller can warn. Returns (marks, skipped_names, course_id). This is the homework→onboard
+    link: the same marks are written to the cloud `waypoints` or the Pi marks store (OnboardSource)."""
+    pts, skipped, cid = _nav_points(definition, course_id)
+    return [(s, n, la, lo) for s, n, la, lo, _side in pts], skipped, cid
 
 
 def course_obstacles(definition: dict, course_id: str = None, default_island_nm: float = 0.5) -> dict:
@@ -410,30 +419,20 @@ def course_obstacles(definition: dict, course_id: str = None, default_island_nm:
     return {"islands": islands, "zones": zones}
 
 
-def course_roundings(definition: dict, course_id: str = None) -> dict:
-    """Map nav-mark name → rounding side ('port'|'starboard'|'gate'|'none'), aligned to
-    `course_to_marks` output. Start/Finish have no side ('none'); a gate is 'gate' (pass between).
-    The optimizer uses this to leave a port/starboard mark on the correct side (it routes to the
-    mark POINT; the rounding side standsoff the approach/exit to the right side). Islands are
-    obstacles, not nav marks, so they're excluded here (same as `course_to_marks`) — island rounding
-    side is the obstacle layer's job."""
-    courses = definition.get("courses", []) or []
-    course = next((c for c in courses if c.get("id") == course_id), None) or \
-        (courses[0] if courses else None)
-    if not course:
-        return {}
-    out = {"Start": "none", "Finish": "none"}
-    for m in course.get("marks", []):
-        if m.get("type") == "island":
-            continue
-        out[m.get("name", "mark")] = m.get("rounding", "none")
-    return out
+def course_sides(definition: dict, course_id: str = None) -> dict:
+    """Nav-mark rounding side by its `seq` in `course_to_marks`: {seq: 'port'|'starboard'|'gate'|
+    'none'}. Start/Finish are 'none'; a gate is 'gate' (pass between). The optimizer uses it to
+    leave a port/starboard mark on the correct side (it routes to a standoff on the legal side).
+    Keyed by place in the course, never by name (#447): a course can round the same mark twice,
+    once each way. Islands are obstacles, not nav marks, so they're excluded here (same as
+    `course_to_marks`); their sides are the obstacle layer's job (`app.geo`, per leg, #141)."""
+    return {s: side for s, _n, _la, _lo, side in _nav_points(definition, course_id)[0]}
 
 
 def marks_with_side(definition: dict, course_id: str = None):
     """Ordered [{name, type, side}] for every course mark the crew must leave on a specific hand — nav
     marks AND island marks with rounding 'port'/'starboard' (and gates, which are passed between), in
-    course order. Unlike `course_roundings` (nav marks only, for the optimizer's standoff) this INCLUDES
+    course order. Unlike `course_sides` (nav marks only, for the optimizer's standoff) this INCLUDES
     islands, so it's the crew-facing roundings summary: 'leave Duck Islands to starboard, Bois Blanc to
     port, …'. Marks with rounding 'none' (start/finish/free marks) are omitted."""
     courses = definition.get("courses", []) or []

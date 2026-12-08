@@ -1994,7 +1994,9 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if len(marks) < 2:
         return {"available": False, "note": "course needs at least a start and one mark/finish",
                 "skipped": skipped}
-    roundings = race_def.course_roundings(definition, course_id)   # #3 rounding side per nav mark
+    # #3 rounding side per nav mark, by its place in the course (#447: not by name, a course can
+    # round the same mark twice, once each way). `from_mark` keeps each mark's seq, so it lines up.
+    sides = race_def.course_sides(definition, course_id)
     xo = None                                    # the boat's sail crossover table (sail calls)
     if polar is not None:
         # an INJECTED polar table [(tws,twa,stw)] — the fleet-retro per-boat path (an ORC cert's
@@ -2083,7 +2085,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     for mi, (seq, name, dlat, dlon) in enumerate(marks[1:], 1):
         # #3 rounding side: route to a small standoff on the legal side of a port/starboard mark (the
         # real mark is still displayed + recorded). Gates pass between, finish/none unchanged.
-        side = roundings.get(name, "none")
+        side = sides.get(seq, "none")
         rlat, rlon = _rounding_offset(slat, slon, dlat, dlon, side)
         leg_obs = (leg_obstacles[len(legs)] if leg_obstacles and len(legs) < len(leg_obstacles)
                    else obstacles)
@@ -2371,7 +2373,9 @@ def _override_helps(definition, course_id, name, marks, fields):
         return False
     # the mark, and anywhere its rounding standoff could be (ROUND_OFFSET_NM off it, either side)
     near = [(lat, lon)]
-    if race_def.course_roundings(definition, course_id).get(name) in ("port", "starboard"):
+    # any rounding of it with a side (#447: a mark rounded twice can have a side on either visit)
+    sides = race_def.course_sides(definition, course_id)
+    if any(sides.get(s) in ("port", "starboard") for s, n, _a, _o in marks if n == name):
         near += [_advance(lat, lon, b, ROUND_OFFSET_NM) for b in range(0, 360, 30)]
     for z in (definition or {}).get("zones") or []:
         if z.get("type") not in ("exclusion", "hazard", "tss"):
@@ -2456,11 +2460,11 @@ def route_safety(definition, course_id, marks, full_path, leg_end_idx, incomplet
             for lb in sorted(labels):
                 grid_legs.setdefault(lb, []).append(f"{a} → {b}")
 
-    roundings = race_def.course_roundings(definition, course_id)
+    sides = race_def.course_sides(definition, course_id)     # by place in the course (#447)
     for j in range(1, len(marks) - 1):      # a nav mark: the legs either side of it, touched
-        _s, name, mla, mlo = marks[j]
+        seq, name, mla, mlo = marks[j]
         a, b = leg_pts(j - 1), leg_pts(j)
-        if a and b and _wrong_side(a + b[1:], mla, mlo, roundings.get(name, "none"), touch=True):
+        if a and b and _wrong_side(a + b[1:], mla, mlo, sides.get(seq, "none"), touch=True):
             add("side", SAFE_SIDE.format(mark=name), name)
     course = geo._course(definition, course_id) or {}
     cmarks = course.get("marks") or []
