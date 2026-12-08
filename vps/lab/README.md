@@ -423,7 +423,7 @@ UI's ENC+draft obstacle mask — all clean, ETAs same-or-better).
 
 Obstacle avoidance (2a) keeps the route off islands but on EITHER side; a race often designates an
 island as a mark ("leave Bois Blanc to port / Duck Islands to starboard") and that side was discarded
-(`course_to_marks`/`course_roundings` drop all `type:"island"` marks). **We enforce a side only when
+(`course_to_marks`/`course_sides` drop all `type:"island"` marks). **We enforce a side only when
 the island is a MARK OF THE RACE** — its `rounding` is `port`/`starboard`; a plain hazard
 (`rounding:"none"`) stays avoided either side. Mechanism = a **wrong-side barrier** in the mask
 (`geo/obstacles.py`): `_island_rounding_marks()` finds the island's leg (transit bearing prev-nav →

@@ -37,6 +37,7 @@ from app import routesafety as RS  # noqa: E402
 from app.geo import coastline  # noqa: E402
 from app.geo import enc  # noqa: E402
 from app.geo import obstacles as OB  # noqa: E402
+from shared import race_def  # noqa: E402
 
 ok = True
 
@@ -553,10 +554,7 @@ class Field:                 # a checked chart: land + depths ok, a box round th
 
 
 def verdict(d, incomplete, fields=None):
-    c = d["courses"][0]
-    mk = [(0, "Start", c["start"]["lat"], c["start"]["lon"])] + \
-         [(i + 1, m["name"], m["lat"], m["lon"]) for i, m in enumerate(c["marks"])] + \
-         [(len(c["marks"]) + 1, "Finish", LAT0, LON0 + 0.0001)]
+    mk = race_def.course_to_marks(d, "c")[0]     # the course's own marks: sides go by their seq (#447)
     f = fields if fields is not None else Field()
     s = O.route_safety(d, "c", mk, [{"lat": LAT0, "lon": LON0}], [], incomplete, f, None, False)
     return {p["code"]: p for p in s["problems"]}
