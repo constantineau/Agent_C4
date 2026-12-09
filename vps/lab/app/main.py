@@ -659,6 +659,30 @@ def model_skill_backfill_status():
     return jobs.status("model_skill_backfill")
 
 
+@app.get("/api/model-skill/own")
+def model_skill_own(area: str):
+    """Our-log model scores kept for an area (#383, `app/ownskill.py`): the switch, each race's
+    scores, and the log of every change."""
+    from . import ownskill
+    return ownskill.area_state(area)
+
+
+@app.post("/api/model-skill/own")
+def model_skill_own_set(body: dict):
+    """{area, enabled}: switch our log on/off for an area's model weights. {run_id, use}: leave one
+    race out of them, or put it back. Every change is logged."""
+    from . import ownskill
+    body = body or {}
+    if body.get("run_id") is not None:
+        if not ownskill.set_use(body["run_id"], bool(body.get("use"))):
+            return JSONResponse({"detail": "unknown run"}, status_code=404)
+        return {"ok": True}
+    if not body.get("area") or "enabled" not in body:
+        return JSONResponse({"detail": "area and enabled, or run_id and use"}, status_code=422)
+    ownskill.set_enabled(str(body["area"]), bool(body["enabled"]))
+    return ownskill.area_state(str(body["area"]))
+
+
 # ---------------------------------------------------------------- Venue study (any place, any race)
 def _study_point(body):
     """(lat, lon, radius_nm) from a venue-study request, or raises ValueError (plain text)."""

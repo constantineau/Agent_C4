@@ -103,9 +103,11 @@ def _get(url, timeout=45, retries=5):
 
 
 # ------------------------------------------------------------------------------------- forecast
-def fetch_forecast(lat, lon, start_date, end_date, our_model, timeout=45):
+def fetch_forecast(lat, lon, start_date, end_date, our_model, timeout=45, strict=False):
     """Each hour a model FORECAST for [start_date, end_date] at (lat, lon) — day-ahead horizon the
-    archive serves. Returns {epoch: (tws_kn, twd_deg)}. Unknown/absent model -> {}."""
+    archive serves. Returns {epoch: (tws_kn, twd_deg)}. Unknown/absent model -> {}. `strict`: a
+    connection failure raises (after two tries) instead of reading as "no data" (#383 stops its
+    calls on the first one)."""
     om = OM_MODELS.get(our_model)
     if not om:
         return {}
@@ -116,7 +118,12 @@ def fetch_forecast(lat, lon, start_date, end_date, our_model, timeout=45):
     })
     _om_wait()
     try:
-        payload = json.loads(_get(f"{_HIST_FC}?{qs}", timeout))
+        payload = json.loads(_get(f"{_HIST_FC}?{qs}", timeout, retries=2 if strict else 5))
+    except (OSError, TimeoutError) as exc:
+        from urllib.error import HTTPError
+        if strict and not isinstance(exc, HTTPError):
+            raise
+        return {}
     except Exception:
         return {}
     h = (payload or {}).get("hourly") or {}
@@ -615,7 +622,10 @@ def derive_weights(scores):
 
     weight = geomean-normalized inverse-variance (1/rmse^2), SHRUNK toward 1.0 by sample count, capped.
     bias = the measured speed/dir offset, likewise shrunk. Needs >=2 scored models to have a reference."""
-    scored = {m: s for m, s in scores.items() if s and s.get("n", 0) >= MIN_N and s.get("vector_rmse_kn")}
+    # `n_weight` (#383): the evidence behind the error once our own log is pooled in; the bias
+    # stays on the shore stations' own count `n`
+    scored = {m: s for m, s in scores.items()
+              if s and s.get("n_weight", s.get("n", 0)) >= MIN_N and s.get("vector_rmse_kn")}
     if len(scored) < 2:
         return {}
     inv = {m: 1.0 / max(0.25, s["vector_rmse_kn"]) ** 2 for m, s in scored.items()}
@@ -624,8 +634,9 @@ def derive_weights(scores):
     for m, s in scored.items():
         n = s["n"]
         shrink = n / (n + SHRINK_N)                       # 0 (no data) .. 1 (lots)
+        nw = s.get("n_weight", n)
         factor = inv[m] / geo                             # >1 better than typical here, <1 worse
-        weight = 1.0 + (factor - 1.0) * shrink
+        weight = 1.0 + (factor - 1.0) * (nw / (nw + SHRINK_N))
         weight = max(CAP_LO, min(CAP_HI, weight))
         out[m] = {"weight": round(weight, 3),
                   "bias_speed_kn": round(s["speed_bias_kn"] * shrink, 2),
@@ -638,11 +649,18 @@ def venue_weights(venue, models=DEFAULT_MODELS, race_date=None, refresh=True):
     """Top-level: (optionally) refresh venue skill, derive weights, and return the full display payload
     used by the optimizer + the Lab panel. `model_weights`/`model_bias` are the drop-ins for
     build_windfield; `table` is the sorted per-model scorecard for the UI. enabled=False => identity."""
-    if not WEIGHTING_ON or not venue or not venue.get("station"):
+    # #383: our own logged wind, pooled in when the area's switch is on (ownskill.combine)
+    from . import ownskill
+    own, own_info = ownskill.for_blend(venue["key"], models) if venue else ({}, None)
+    if not WEIGHTING_ON or not venue or not (venue.get("station") or own):
         return {"enabled": False, "reason": ("disabled" if not WEIGHTING_ON else "no obs station"),
-                "venue_key": (venue or {}).get("key"), "model_weights": {}, "model_bias": {}, "table": []}
-    scores = (refresh_venue_skill(venue, models=models, race_date=race_date) if refresh
-              else load_scores(venue["key"]))
+                "venue_key": (venue or {}).get("key"), "model_weights": {}, "model_bias": {}, "table": [],
+                "own_skill": own_info}
+    scores = {} if not venue.get("station") else (
+        refresh_venue_skill(venue, models=models, race_date=race_date) if refresh
+        else load_scores(venue["key"]))
+    if own:
+        scores = ownskill.combine(scores, own)
     # derive weights only over BLENDED models (exclude reference-only lines like gefs so they can't
     # shift the geomean that sets the routed models' weights); reference lines still show in the table.
     derived = derive_weights({m: s for m, s in scores.items() if m not in REFERENCE_ONLY})
@@ -664,6 +682,8 @@ def venue_weights(venue, models=DEFAULT_MODELS, race_date=None, refresh=True):
             "deep": any(s.get("deep") for s in scores.values() if s),
             "recency_halflife_y": RECENCY_HALFLIFE_Y,
             "model_weights": model_weights, "model_bias": model_bias, "table": table,
+            "own_skill": own_info,
+            "skill_source": "shore stations + our log" if own else "shore stations",
             "note": None if model_weights else "Not enough measured wind here yet"}
 
 
