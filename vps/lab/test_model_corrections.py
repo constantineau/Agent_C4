@@ -173,7 +173,8 @@ def test_a_shifted_model_is_loaded_over_the_shifted_window():
                          corrections={"gfs": {"shift_h": 6, "fade_min": 60},
                                       "hrrr": {"shift_h": -3}})
     assert late.asked == (T0 - 6 * H, T0 + 12 * H)        # +6 h reads 6 h before the start
-    assert early.asked == (T0, T0 + 15 * H)               # −3 h reads 3 h past the end
+    # −3 h reads 3 h past the end, and from 3 h after the start (#453: only what the route reads)
+    assert early.asked == (T0 + 3 * H, T0 + 15 * H)
     assert plain.asked == (T0, T0 + 12 * H)
     assert wf.t_start == T0                                # the fade still counts from the start
     d = wf.detail_at(44, -82, T0)

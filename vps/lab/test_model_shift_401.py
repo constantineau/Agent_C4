@@ -150,10 +150,14 @@ def test_the_cap_note_uses_the_last_crossing(monkeypatch):
     src = _Src(_at(T0 - 12 * H))
     corr = {"gfs": {"shift_h": -6, "fade_min": 60}}
     m = _meta(src, corr, t1=T0 + 30 * H, tries=0)
-    _f, capped = WF._pick_fhrs(src, src.newest, T0, T0 + 36 * H)
-    assert capped == T0 + 3 * H                         # the 5 frames run out at forecast +3 h
-    assert m["capped_until"] == T0 + 3 * H              # not start−3 h, its first crossing
-    assert m["cap_note"].endswith(f"stops at {_at(T0 + 3 * H):%d %b %H:%MZ}")
+    c = C.normalize(corr)["gfs"]
+    _f, capped = WF._pick_fhrs(src, src.newest, *C.sampled_window(c, T0, T0 + 30 * H))
+    assert capped == T0 + 4 * H                         # the 5 frames run out at forecast +4 h
+    stop = C.route_epoch(c, capped, T0)
+    assert abs(stop - (T0 + 4 * H)) < 1.0               # not start−2 h, its first crossing
+    # #453: the early gap (read past the cap at the start) is said first, then the final stop
+    assert m["capped_until"] == T0
+    assert m["cap_note"].endswith(f"then it stops at {_at(stop):%d %b %H:%MZ}")
 
 
 def test_a_shift_that_leaves_no_wind_on_the_whole_route_says_so():

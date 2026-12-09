@@ -346,3 +346,18 @@ test("a dropped channel request doesn't leave the card on Loading channels (Code
   h.R.close();
   assert.equal(h.S.chBusy, false);
 });
+
+test("#453: the readout blanks in a log gap, with or without a sample step", () => {
+  // boat log with a 15 s step: blank from the end of the last step
+  const log = [{ t: 0 }, { t: 15 }, { t: 30 }, { t: 3600 }];
+  assert.equal(C.readoutAt(log, 20, 15).t, 15);
+  assert.equal(C.readoutAt(log, 50, 15), null);
+  // GPX / tracker fallback: no step; spacing ~5 s with jitter, then a 1 h gap
+  const gpx = [{ t: 0 }, { t: 5 }, { t: 11 }, { t: 15 }, { t: 20 }, { t: 3620 }, { t: 3625 }];
+  assert.equal(C.medianStep(gpx), 5);
+  assert.equal(C.readoutAt(gpx, 13, null).t, 11);       // between normal fixes: shown
+  assert.equal(C.readoutAt(gpx, 1800, null), null);     // deep in the gap: blank
+  assert.equal(C.readoutAt(gpx, 3622, null).t, 3620);   // back on the log
+  assert.equal(C.readoutAt(gpx, -1, null), null);
+  assert.equal(C.readoutAt([{ t: 7 }], 9, null).t, 7);  // one fix: no spacing to judge by
+});
