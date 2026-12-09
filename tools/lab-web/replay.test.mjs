@@ -316,3 +316,33 @@ test("no instrument readout inside a gap in the log (Codex on #397)", async () =
   h.R.seek(200);                                 // 95 s after the last sample: a hole
   assert.equal(card.querySelector(".rp-now").textContent, "");
 });
+
+test("a wind load for an earlier session of the SAME recording can't touch the new one (Codex on #450)", async () => {
+  const h = harness2();
+  await h.open("A", 1, []);
+  const first = h.R.loadWind();
+  await h.open("A", 1, []);                      // same recording, reopened
+  const second = h.R.loadWind();
+  h.posts[0].resolve({ json: async () => ({ ok: false, note: "Old failure." }) });
+  await first;
+  assert.equal(h.S.windBusy, true); assert.equal(h.S.windMsg, "");
+  h.posts[1].resolve({ json: async () => ({ ok: false, note: "New failure." }) });
+  await second;
+  assert.equal(h.S.windBusy, false); assert.equal(h.S.windMsg, "New failure.");
+});
+
+test("a dropped channel request doesn't leave the card on Loading channels (Codex on #450)", async () => {
+  const h = harness2();
+  await h.open("A", 1, []);
+  const old = h.R._loadChannels(null, null);     // out when the next recording opens
+  const req = h.gets.shift();
+  assert.equal(h.S.chBusy, true);
+  await h.open("B", 2, []);
+  assert.equal(h.S.chBusy, false);
+  req.resolve({ json: async () => ({ available: true, samples: [], channels: [] }) });
+  await old;
+  assert.equal(h.S.ch, null);
+  h.R._loadChannels(null, null);
+  h.R.close();
+  assert.equal(h.S.chBusy, false);
+});
