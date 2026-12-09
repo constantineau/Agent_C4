@@ -26,8 +26,9 @@ from . import optimizer, routerun
 
 MAX_RUNS = 40                 # hard ceiling, whatever the caller asks
 DEFAULT_CAP = 24
-# Two routes closer than this many minutes count as a tie. A rough constant for now: the
-# optimizer validation suite (#407) is to measure the router's own noise and replace it.
+# Two routes closer than this many minutes count as a tie. The router check (#418, valsuite.py)
+# measures the router's spread on our own past races; with enough of them the tie is that spread
+# on this route's time, capped (`valsuite.tie_for`). This rough constant is the default and floor.
 TIE_MIN = 5.0
 TIE_NOTE = ("Within about {m:g} min counts as a tie. Rough: the router can't yet tell close "
             "routes apart on some boats and shifty beats.")
@@ -225,7 +226,7 @@ def row_of(spec, r):
     return row
 
 
-def summarize(rows, tie_min=TIE_MIN):
+def summarize(rows, tie_min=TIE_MIN, tie_note=None):
     """Spread and sides over the runs that finished, each row's time on the course vs the
     baseline's (`delta_min`), and which rows tie the baseline (within `tie_min`). The spread is
     of finish times among runs that start with the baseline."""
@@ -243,7 +244,7 @@ def summarize(rows, tie_min=TIE_MIN):
             sides[r["side"]] = sides.get(r["side"], 0) + 1
     out = {"finished": len(good), "failed": len(rows) - len(good), "sides": sides,
            "spread_min": round((max(fin) - min(fin)) / 60.0, 1) if len(fin) >= 2 else None,
-           "tie_min": tie_min, "tie_note": TIE_NOTE.format(m=tie_min),
+           "tie_min": tie_min, "tie_note": tie_note or TIE_NOTE.format(m=tie_min),
            "agreement_note": AGREEMENT_NOTE}
     return out
 
@@ -251,12 +252,13 @@ def summarize(rows, tie_min=TIE_MIN):
 # ---- the batch ---------------------------------------------------------------------------------
 def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, ensemble_members=0,
         avoid=True, resolution="auto", use_waves=True, use_current=True, boat=None,
-        chart_source=None, on_progress=None, model_skill=True, tie_min=TIE_MIN,
+        chart_source=None, on_progress=None, model_skill=True, tie_min=None,
         corrections=None, time_budget_s=None):
     """Blocking: load the weather once, route every run in the plan, return the table.
 
     Refuses (before any download) a plan over `cap` (itself held to MAX_RUNS). The baseline
-    result rides along whole under `baseline` (the map draws it, the fan on top)."""
+    result rides along whole under `baseline` (the map draws it, the fan on top). `tie_min` None:
+    the router check's measured spread on the baseline's time, else TIE_MIN (`tie_threshold`)."""
     from .wind import build_windfield
     from .wind.models import MODELS
     from shared.boat_polar import NO_POLAR
@@ -365,7 +367,10 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
         rows.append(row_of(spec, r))
         if is_base:
             baseline = r
-    out = summarize(rows, tie_min=tie_min)
+    tie_note = None
+    if tie_min is None:
+        tie_min, tie_note = tie_threshold((baseline or {}).get("total_hours"))
+    out = summarize(rows, tie_min=tie_min, tie_note=tie_note)
     if isinstance(baseline, dict) and baseline.get("available"):
         baseline.pop("log", None)
         baseline["model_skill"] = skill
@@ -374,6 +379,17 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
                 "baseline": baseline, "windfield": wf.status(), "model_skill": skill,
                 "seconds": round(time.time() - t_started), "log": log})
     return out
+
+
+def tie_threshold(hours):
+    """(tie_min, note) for a baseline of `hours`: the router check's measured spread on our own
+    races, capped and floored (`valsuite.tie_for`, #418), or the default TIE_MIN with its note
+    while it has too few. An unreadable results file falls back to TIE_MIN and the old note."""
+    try:
+        from . import valsuite
+        return valsuite.tie_for(hours)
+    except Exception:  # noqa: BLE001 — an unreadable results file must not sink a study
+        return TIE_MIN, None
 
 
 def fan(rows):

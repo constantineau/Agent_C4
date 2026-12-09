@@ -230,6 +230,7 @@ async function route() {
   if (sec === "debrief") return renderDebrief();
   if (sec === "polar") return renderPolar();
   if (sec === "venue") return renderVenueStudy();
+  if (sec === "router") return renderValsuite();     // #418 router check (valsuite.js)
   location.hash = "#races";          // unknown route → the library
 }
 // The tab row scrolls sideways when it doesn't fit (iPad upright): bring the selected tab into view.

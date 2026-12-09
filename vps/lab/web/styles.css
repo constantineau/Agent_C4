@@ -645,3 +645,12 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .st-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .st-tie { font-size: 10px; padding: 0 5px; }
 .st-fail td { opacity: .7; }
+
+/* #418 router check (web/valsuite.js) */
+.vc-sum { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: 13px; }
+.vc-msg { font-size: 12px; margin-left: 8px; }
+.vc-scroll { overflow-x: auto; }
+.vc-table { border-collapse: collapse; font-size: 12px; margin: 6px 0; }
+.vc-table th, .vc-table td { padding: 3px 6px; text-align: left; white-space: nowrap; }
+.vc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.vc-skip { font-size: 12px; margin-top: 6px; }
