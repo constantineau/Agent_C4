@@ -27,7 +27,7 @@ minute (if the wind fills in, sailing late can arrive sooner), and the reverse r
 minute back for each step's LATEST departure that works. A becalmed boat drifts with the current,
 as the router's does, in both runs. (A boat that waits while it can sail is taken to hold its
 place.) The speed bound that keeps this quick is the polar's top speed plus the strongest current
-seen so far on the leg.
+anywhere in the field (`max_drift_kn()`); a field that can't say gets no speed pruning.
 
 A known limit (reviewed on #395, accepted; Expedition's bands are the same): when the wind changes
 fast, the slack is only approximately the time lost. The reverse run prices the rest of the leg at
@@ -205,19 +205,35 @@ def _side(env, hdg):
 def _cached(g, at, bucket_s=BUCKET_S):
     """`at` per node, the time rounded down to `bucket_s`: the conditions at a node are constant
     within a bucket, so a departure search only has to try each bucket once. Both runs use it, so
-    they agree. `env.cmax[0]` = the strongest current seen so far (for the speed bound)."""
+    they agree."""
     memo = {}
-    cmax = [0.0]
 
     def env(node, t):
         k = (node, int(t // bucket_s))
         if k not in memo:
-            e = memo[k] = at(*g.ll(*node), k[1] * bucket_s)
-            if e is not None and e[3] > cmax[0]:
-                cmax[0] = e[3]
+            memo[k] = at(*g.ll(*node), k[1] * bucket_s)
         return memo[k]
-    env.cmax, env.bucket_s = cmax, bucket_s
+    env.bucket_s = bucket_s
     return env
+
+
+def _speed_bound(P, helm_factor, cur):
+    """A proven top speed over the ground (kn) for the leg: the polar's top plus the strongest
+    current anywhere in the field at any time (`max_drift_kn()`, the field's own bound). None
+    when there is no such bound: the searches then don't prune on speed (slower, still right)."""
+    top = _polar_top(P, helm_factor)
+    if top <= 0:
+        return None
+    if cur is None:
+        return top
+    cap = getattr(cur, "max_drift_kn", None)
+    if cap is None:
+        return None
+    try:
+        c = float(cap())
+    except Exception:  # noqa: BLE001 — no bound is safe: just no pruning
+        return None
+    return top + c if math.isfinite(c) and c >= 0 else None
 
 
 def _polar_top(P, helm_factor=1.0):
@@ -261,6 +277,7 @@ def _forward(edges, env, speed, src, t0, horizon, tack_s, wait_s=None, vmax=None
     (`drift`, see `_Drift`)."""
     best = {(src, 0): t0}
     retry = {}                     # (node, side) -> (queued retry time, wind seen, last useful time)
+    chained = {}                   # (node, side) -> time a drift passed over it (not the end)
     pq = [(t0, src, 0)]
     while pq:
         t, u, s = heapq.heappop(pq)
@@ -306,23 +323,28 @@ def _forward(edges, env, speed, src, t0, horizon, tack_s, wait_s=None, vmax=None
                     side = side or s
                     if tv < _fwd_bound(best, v, side, tack_s):
                         best[(v, side)] = tv
+                        chained.pop((v, side), None)
                         heapq.heappush(pq, (tv, v, side))
                         bnd = min(bnd, tv + tack_s)
             until = max(until, bnd - lb)
         if wait_s and not moved and not any(speed(e, b) for _v, _nm, b in out):
             # becalmed (not boxed in): drift (or wait) it out, then sail from where it ends up
-            got = drift.forward(u, t, horizon) if drift else (u, t + wait_s, ())
-            if got is None:
-                continue                                  # drifted onto land or off the grid
-            w, tw, passed = got
-            for p, tp in passed:     # passed on the way: recorded, the drift carries on from there
+            if chained.get((u, s)) == t:
+                continue                 # a drift passing over: it carries on from the true spot
+            end, passed = drift.forward(u, t, horizon) if drift else ((u, t + wait_s), ())
+            for p, tp in passed:         # drifted over on the way (the mark too): real arrivals
                 if tp < _fwd_bound(best, p, s, tack_s):
-                    best[(p, s)] = tp
+                    best[(p, s)] = chained[(p, s)] = tp
+                    heapq.heappush(pq, (tp, p, s))
+            if end is None:
+                continue                                  # then onto land or off the grid
+            w, tw = end
             if w == u:
                 retry[(u, s)] = (tw, None, tw)    # `best` keeps the arrival; this is a retry
                 heapq.heappush(pq, (tw, u, s))
             elif tw < _fwd_bound(best, w, s, tack_s):
                 best[(w, s)] = tw
+                chained.pop((w, s), None)
                 heapq.heappush(pq, (tw, w, s))
             continue
         if nxt < until:                                   # leaving a bucket later might still pay
@@ -477,28 +499,29 @@ class _Drift:
         return bool(self.obstacles) and self.obstacles.crosses(la, lo, lb, lob)
 
     def forward(self, u, t, horizon):
-        """Becalmed at u at t: (node, time, passed) where it can sail again, or None. `passed` =
-        the nodes it drifts over on the way, with when."""
+        """Becalmed at u at t: ((node, time) where it can sail again or None, passed). `passed` =
+        the nodes it drifts over on the way, with when, kept even when the drift then ends on
+        land, off the grid or past the horizon."""
         lat, lon = self.g.ll(*u)
         node, passed = u, []
         while True:
             e = self.env(node, t)
             if e is None:
-                return None
+                return None, passed
             nlat, nlon = self._moved(lat, lon, e, 1.0)
             if self._crosses(lat, lon, nlat, nlon):
-                return None
+                return None, passed
             lat, lon, t = nlat, nlon, t + self.wait_s
             if t > horizon:
-                return None
+                return None, passed
             w = self._node(lat, lon)
             if w is None:
-                return None
+                return None, passed
             calm = self._calm(w, t)
             if calm is None:
-                return None
+                return None, passed
             if not calm:
-                return w, t, passed
+                return (w, t), passed
             if w != node:
                 passed.append((w, t))
             node = w
@@ -575,8 +598,8 @@ def leg_band(wf, P, slat, slon, t0, dlat, dlon, eta, obstacles=None, cur=None, w
     at, speed = _physics(wf, P, cur, waves, helm_factor, wave_coeffs, wave_uniform_hs)
     env = _cached(g, at)
     edges = _edges(g, obstacles)
-    top = _polar_top(P, helm_factor)
-    vmax = (lambda: top + env.cmax[0]) if top > 0 else None    # boat top speed + strongest current
+    vtop = _speed_bound(P, helm_factor, cur)
+    vmax = (lambda: vtop) if vtop else None       # boat top speed + the field's strongest current
     src, dst = g.snap(slat, slon), g.snap(dlat, dlon)
     leg_s = max(600.0, float(eta) - float(t0))
     # the router's per-leg step (route_leg's dt_h): how long a becalmed boat waits before retrying

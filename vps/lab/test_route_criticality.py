@@ -423,3 +423,71 @@ def test_becalmed_boat_drifts_with_the_current():
     up = [(n, t) for (n, _s), t in bw.items() if n[1] == there[1] and n[0] < there[0]]
     assert up and all(t < eta for _n, t in up), up
     assert set(CRIT._reverse(edges, env, speed, there, eta, eta - 6 * 3600, 30.0)) == {(there, 0)}
+
+
+def test_drift_over_the_mark_counts_even_if_it_then_hits_land():
+    """Drifting east in the calm, the boat passes over the next node (the mark here) and then
+    runs onto land. Its pass over the mark is a real arrival: queued, and the band keeps it."""
+    g, env, speed, _edges0, wait_s, _d = _drift_setup()
+    src = g.snap(*S)
+    mark = (src[0] + 1, src[1])
+    lon0 = g.ll(*src)[1]
+    land = _land_field(S[0] + 0.05, S[0] - 0.05, lon0 + 1.4 * g.dlon_deg, lon0 + 3.0 * g.dlon_deg)
+    edges = CRIT._edges(g, land)
+    assert mark in edges, "the mark is on open water"
+    drift = CRIT._Drift(g, land, env, speed, edges, wait_s)
+    end, passed = drift.forward(src, T0, T0 + 12 * 3600)
+    assert end is None, "the drift ends on the land"
+    assert [n for n, _t in passed] == [mark]
+    fw = CRIT._forward(edges, env, speed, src, T0, T0 + 12 * 3600, 30.0, wait_s, drift=drift)
+    assert fw.get((mark, 0)) == T0 + 2 * wait_s, fw.get((mark, 0))
+
+
+class _Surge:
+    """No current until T0+60 s, then 26 kn setting north (a made-up surge, to test the bound).
+    It can't say how strong it gets (no `max_drift_kn`)."""
+    loaded = True
+
+    def current_at(self, lat, lon, t):
+        return (0.0, 26.0) if t >= T0 + 60 else (0.0, 0.0)
+
+
+class _SurgeKnown(_Surge):
+    def max_drift_kn(self):
+        return 26.0
+
+
+def test_speed_bound_is_proven_over_the_whole_field():
+    """13 kn now, 39 kn from T0+60 s (the surge): waiting a few seconds for it wins a 2 nm step.
+    A bound from the currents seen so far (none yet, so the boat's top speed) stopped retrying
+    before the surge came; the field's own maximum, or no pruning, finds it."""
+    def env(v, x):
+        return ((39.0 if x >= T0 + 60 else 13.0), 90.0, 0.0, 0.0, 0.0)
+
+    edges = {(0, 0): [((0, 1), 2.0, 0.0)], (0, 1): []}
+
+    def arrive(vmax):
+        fw = CRIT._forward(edges, env, _boat, (0, 0), T0, T0 + 3600, 0.0, vmax=vmax)
+        return min(t for (n, _s), t in fw.items() if n == (0, 1))
+
+    top = CRIT._polar_top(P)
+    slow = arrive(lambda: top)                        # the old bound: nothing seen yet
+    assert slow > T0 + 9 * 60, "the old bound gives up before the surge"
+    for cur in (_Surge(), _SurgeKnown()):
+        vb = CRIT._speed_bound(P, 1.0, cur)
+        assert vb is None or vb >= top + 26.0
+        assert arrive((lambda: vb) if vb else None) <= T0 + 120 + 185, cur
+    assert CRIT._speed_bound(P, 1.0, _Surge()) is None, "no bound known: no pruning"
+    assert CRIT._speed_bound(P, 1.0, None) == top
+
+
+def test_current_fields_bound_their_strongest_drift():
+    from app import current as CUR
+    assert CUR.ZeroCurrent().max_drift_kn() == 0.0
+    assert CUR.ConstantCurrent(90, 1.5).max_drift_kn() == 1.5
+    u = [[0.3, CUR.FILL - 1], [0.0, -0.4]]
+    v = [[0.4, 0.0], [0.0, 0.3]]
+    f = CUR.GLOFSCurrent([0.0, 1.0], [0.0, 1.0], [(0, u, v), (3600, v, u)], {})
+    assert abs(f.max_drift_kn() - 0.5 * 1.94384) < 1e-9          # land cells left out
+    assert all(f.current_at(la / 10, lo / 10, t)[1] <= f.max_drift_kn() + 1e-9
+               for la in range(11) for lo in range(11) for t in (0, 1800, 3600))
