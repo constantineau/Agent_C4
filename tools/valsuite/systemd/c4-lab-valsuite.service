@@ -1,0 +1,25 @@
+# Nightly router check (#418): past races routed blind on the gun forecast vs the times sailed,
+# inside the running Lab container (app/valsuite.py). Results show on the Lab's Router check tab
+# and set the Study card's tie threshold.
+# Install (as root; the timer is what schedules it):
+#   install -m 644 tools/valsuite/systemd/c4-lab-valsuite.{service,timer} /etc/systemd/system/
+#   install -m 644 tools/valsuite/systemd/c4-lab-valsuite.env.example /etc/c4-lab-valsuite.env
+#   (set C4_LAB_CONTAINER to the Lab container's name: docker ps)
+#   systemctl daemon-reload && systemctl enable --now c4-lab-valsuite.timer
+# Run once by hand: systemctl start c4-lab-valsuite.service; journalctl -u c4-lab-valsuite
+[Unit]
+Description=Agent C4 Lab router check (valsuite)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/c4-lab-valsuite.env
+ExecStartPre=/bin/sh -c 'test -n "$C4_LAB_CONTAINER" || { echo "c4-lab-valsuite: set C4_LAB_CONTAINER in /etc/c4-lab-valsuite.env" >&2; exit 1; }'
+# One run at a time: the module holds a file lock, so a run started from the Lab page meanwhile
+# makes this one exit with "already running".
+ExecStart=/bin/sh -c 'exec docker exec "$C4_LAB_CONTAINER" nice -n 10 python -m app.valsuite run --fleet-limit "${VALSUITE_FLEET_LIMIT:-6}"'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=4h

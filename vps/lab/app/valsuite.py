@@ -1,0 +1,350 @@
+"""Router check (#418, the rest of #407): route past races blind on the weather that was known at
+the gun, and compare with the elapsed times actually sailed.
+
+Two kinds of case, both routed through the code the Lab already has (no second router harness):
+  - fleet: every boat of a tracked fleet in the retro archive (`retrostore`). The routes are the
+    retro fleet batch's own `gun_forecast` runs (`retro.run_fleet`: the boat's ORC polar, the
+    forecast posted by its division's gun, pinned GRIBs). A nightly refresh re-runs that batch
+    for a few finished boats per race, so the check follows the router as it changes. The sailed
+    time is the tracker's elapsed time (`results.elapsed_s`).
+  - own: our own recordings (`track.list_tracks`) of a library race with a gun. The route is
+    `routerun.run_course` on the active boat and the gun forecast (`wind.archive.gun_sources`).
+    The sailed time is gun to the first fix near the finish after most of the course was sailed
+    (`sailed_hours`); a recording that never got there is left out, with the reason.
+
+Blind: the router never sees a track or a result. The only thing a sailed time touches before
+routing is the length of the weather window for our own recordings (so a slow race doesn't run
+out of weather), the same thing the debrief does (#404).
+
+The suite reports each case's error (routed minus sailed) and the overall spread: the standard
+deviation of the % error. A constant bias (routes faster than real boats sail) cancels when two
+routes are compared, so the spread, not the bias, is what says how far apart two routes must be
+to mean anything. `tie_for` turns it into the Study card's tie threshold (#414's hook).
+
+Results are one JSON file on the retro volume (the last run) plus a short history. A file lock
+keeps one run at a time across the Lab job and the nightly CLI:
+    python -m app.valsuite run [--fleet-limit N] [--no-refresh] [--no-own]
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import math
+import os
+import statistics
+import time
+
+from . import atomicio
+from . import retrostore as rs
+
+MIN_CASES = 3          # fewer finished cases than this: no measured spread, the Study keeps its rough tie
+FINISH_NM = 0.5        # a fix this close to the finish mark counts as finishing...
+SAILED_SHARE = 0.8     # ...once the track has covered this share of the course's mark-to-mark length
+LATE_START_S = 1800    # a recording whose first fix is this long after the gun missed the start
+FLEET_LIMIT = int(os.environ.get("VALSUITE_FLEET_LIMIT", "6"))   # boats re-routed per race nightly
+HISTORY_N = 30
+OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETRO_DB), "valsuite")
+
+BUSY = "The router check is already running."
+NO_RESULTS = "No results yet. Run the check."
+TIE_MEASURED = ("Within about {m:g} min counts as a tie: the router's spread on {n} past races "
+                "(±{s:g}%).")
+
+
+def _path(name):
+    return os.path.join(OUT_DIR, name)
+
+
+# ---- one case ----------------------------------------------------------------------------------
+def case_row(source, race, boat, sailed_h, routed_h, *, basis, ran_at=None, note=None):
+    """One compared case. `error_min` > 0: the route was slower than the boat really sailed."""
+    row = {"source": source, "race": race, "boat": boat, "basis": basis, "ran_at": ran_at,
+           "sailed_h": None, "routed_h": None, "error_min": None, "error_pct": None, "note": note}
+    try:
+        s, r = float(sailed_h), float(routed_h)
+    except (TypeError, ValueError):
+        return row
+    if not (s > 0 and r > 0 and math.isfinite(s) and math.isfinite(r)):
+        return row
+    row.update(sailed_h=round(s, 3), routed_h=round(r, 3), error_min=round((r - s) * 60, 1),
+               error_pct=round((r / s - 1) * 100, 2))
+    return row
+
+
+def summarize(cases):
+    """Spread over the cases that have both times. Pure."""
+    errs = [c["error_pct"] for c in cases if c.get("error_pct") is not None]
+    mins = [abs(c["error_min"]) for c in cases if c.get("error_min") is not None]
+    out = {"n": len(errs), "bias_pct": None, "spread_pct": None, "p10_pct": None,
+           "p90_pct": None, "mean_abs_min": None}
+    if not errs:
+        return out
+    out["bias_pct"] = round(statistics.median(errs), 2)
+    out["mean_abs_min"] = round(sum(mins) / len(mins), 1)
+    if len(errs) >= 2:
+        out["spread_pct"] = round(statistics.stdev(errs), 2)
+        q = sorted(errs)
+        out["p10_pct"] = round(_pct(q, 0.1), 2)
+        out["p90_pct"] = round(_pct(q, 0.9), 2)
+    return out
+
+
+def _pct(q, p):
+    """Linear-interpolated percentile of the sorted list `q`."""
+    k = (len(q) - 1) * p
+    lo, hi = math.floor(k), math.ceil(k)
+    return q[lo] + (q[hi] - q[lo]) * (k - lo)
+
+
+def tie_for(hours, results=None):
+    """(tie_min, note) for a route of `hours`: the measured spread as minutes on this route, or
+    (None, None) when there are fewer than MIN_CASES results (the caller keeps its own rough
+    threshold and note)."""
+    res = load() if results is None else results
+    s = (res or {}).get("summary") or {}
+    if not s.get("spread_pct") or (s.get("n") or 0) < MIN_CASES:
+        return None, None
+    try:
+        h = float(hours)
+    except (TypeError, ValueError):
+        return None, None
+    if not h > 0:
+        return None, None
+    m = round(s["spread_pct"] / 100.0 * h * 60.0, 1)
+    return m, TIE_MEASURED.format(m=m, n=s["n"], s=s["spread_pct"])
+
+
+# ---- sailed time for our own recordings ---------------------------------------------------------
+def _hav_nm(a, b):
+    from .track import _hav_nm as hav
+    return hav(a, b)
+
+
+def sailed_hours(fixes, gun, marks):
+    """Hours from the gun to the finish on a recording, or (None, why). The finish is the first fix
+    within FINISH_NM of the last mark after the track has covered SAILED_SHARE of the course's
+    mark-to-mark length (so a course that starts where it finishes doesn't finish at the gun).
+    Needs a wall clock on the fixes and a recording that was running at the gun."""
+    from .track import absolute_clock
+    if not gun or not marks or len(marks) < 2:
+        return None, "No gun or course."
+    pts = [f for f in fixes or [] if f.get("t") is not None and f.get("lat") is not None
+           and f.get("lon") is not None]
+    if len(pts) < 2 or not absolute_clock(pts[0]["t"]):
+        return None, "No clock on the track."
+    pts.sort(key=lambda f: f["t"])
+    after = [f for f in pts if f["t"] >= gun]
+    if not after or after[0]["t"] - gun > LATE_START_S:
+        return None, "Recording didn't run at the gun."
+    course_nm = sum(_hav_nm((marks[i][2], marks[i][3]), (marks[i + 1][2], marks[i + 1][3]))
+                    for i in range(len(marks) - 1))
+    finish = (marks[-1][2], marks[-1][3])
+    sailed, prev = 0.0, after[0]
+    for f in after[1:]:
+        sailed += _hav_nm((prev["lat"], prev["lon"]), (f["lat"], f["lon"]))
+        prev = f
+        if sailed >= SAILED_SHARE * course_nm and _hav_nm((f["lat"], f["lon"]), finish) <= FINISH_NM:
+            return (f["t"] - gun) / 3600.0, None
+    return None, "Never reached the finish."
+
+
+# ---- collect ------------------------------------------------------------------------------------
+def fleet_cases():
+    """→ (cases, skipped): the newest blind gun-forecast route of every archived fleet boat vs the
+    elapsed time it sailed. Boats with no finish time are skipped."""
+    cases, skipped = [], []
+    for race in rs.list_races():
+        rid = race["race_id"]
+        boats = {e["team_id"]: e.get("boat") for e in rs.get_entries(rid)}
+        sailed = {}
+        for r in rs.get_results(rid):
+            if r.get("finished") and r.get("elapsed_s"):
+                sailed.setdefault(r["team_id"], r["elapsed_s"] / 3600.0)
+        for run in rs.latest_runs(rid, "gun_forecast"):
+            try:
+                hours = json.loads(run.get("result_json") or "{}").get("total_hours")
+            except ValueError:
+                hours = None
+            boat = boats.get(run["team_id"]) or str(run["team_id"])
+            if run["team_id"] not in sailed:
+                skipped.append({"source": "fleet", "race": rid, "boat": boat,
+                                "note": "No finish time."})
+                continue
+            cases.append(case_row("fleet", rid, boat, sailed[run["team_id"]], hours,
+                                  basis="gun forecast", ran_at=run.get("created_at")))
+    return cases, skipped
+
+
+def refresh_fleet(limit=FLEET_LIMIT, say=None):
+    """Re-route up to `limit` finished boats per archived race through the retro fleet batch (the
+    course its last run used), so the fleet cases reflect today's router. → per-race notes."""
+    from . import retro
+    say = say or (lambda *_: None)
+    notes = []
+    if not limit:
+        return notes
+    for race in rs.list_races():
+        rid = race["race_id"]
+        runs = rs.latest_runs(rid, "gun_forecast")
+        cfg = {}
+        for run in sorted(runs, key=lambda r: r["id"], reverse=True):
+            try:
+                cfg = json.loads(run.get("config_json") or "{}")
+            except ValueError:
+                cfg = {}
+            if cfg.get("def_race_id"):
+                break
+        if not cfg.get("def_race_id"):
+            continue                       # never scored in Retro: no course to route it on
+        finished = {r["team_id"] for r in rs.get_results(rid) if r.get("finished") and r.get("elapsed_s")}
+        teams = [e["boat"] for e in rs.get_entries(rid) if e["team_id"] in finished and e.get("boat")]
+        teams = teams[:int(limit)]
+        if not teams:
+            continue
+        say(f"fleet {rid}: routing {len(teams)} boats")
+        r = retro.run_fleet(rid, cfg["def_race_id"], cfg.get("course_id"), teams=teams,
+                            on_progress=say)
+        notes.append({"race": rid, "ran": r.get("ran", 0), "note": r.get("note")})
+    return notes
+
+
+def own_cases(route=True, say=None, boat=None):
+    """→ (cases, skipped): each of our recordings of a library race with a gun, routed blind on
+    the gun forecast with the active boat, vs gun-to-finish on the recording."""
+    from shared import race_def
+    from . import boats as boats_mod, optimizer, racestart, retro, routerun, store, track
+    from .wind.archive import gun_sources
+    say = say or (lambda *_: None)
+    boat = boat if boat is not None else boats_mod.active_boat()
+    cases, skipped = [], []
+    for meta in store.list_races():
+        rid = meta["race_id"]
+        tracks = track.list_tracks(rid)
+        if not tracks:
+            continue
+        d = store.get_race(rid) or {}
+        gun = (racestart.race_start(d) or {}).get("epoch")
+        cid = retro.default_course(d)
+        marks = race_def.course_to_marks(d, cid)[0] if cid else []
+        label = d.get("name") or rid
+        for tm in tracks:
+            t = track.load_track(rid, tm.get("recording")) or {}
+            sailed, why = sailed_hours(t.get("fixes"), gun, marks)
+            if sailed is None:
+                skipped.append({"source": "own", "race": label, "boat": t.get("boat"), "note": why})
+                continue
+            if not route:
+                continue
+            say(f"own {label}: routing on the gun forecast")
+            # the weather window: the usual estimate, stretched for a race that ran long (#404)
+            t_end = gun + max(2 * optimizer.estimate_hours(d, cid), 1.25 * sailed) * 3600
+            try:
+                r = routerun.run_course(d, cid, gun, gun_sources(gun, context=f"valsuite:{rid}"),
+                                        boat=boat, model_skill=False, briefing=False,
+                                        grids=False, t_end=t_end, on_progress=say)
+            except Exception as exc:  # noqa: BLE001 — one bad race must not sink the suite
+                r = {"available": False, "note": f"{type(exc).__name__}: {exc}"}
+            why = optimizer.incomplete_reason(r, (marks[-1][2], marks[-1][3]))
+            if why:
+                skipped.append({"source": "own", "race": label, "boat": t.get("boat"),
+                                "note": f"Route failed: {why}"})
+                continue
+            cases.append(case_row("own", label, t.get("boat") or (boat or {}).get("name"),
+                                  sailed, r.get("total_hours"), basis="gun forecast",
+                                  ran_at=time.time()))
+    return cases, skipped
+
+
+# ---- run, store, load ---------------------------------------------------------------------------
+@contextlib.contextmanager
+def _single_flight():
+    """One run at a time across processes (the Lab job and the nightly CLI). Yields False when
+    another run holds the lock."""
+    import fcntl
+    os.makedirs(OUT_DIR, exist_ok=True)
+    fh = open(_path(".lock"), "w")
+    try:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
+    finally:
+        fh.close()
+
+
+def running():
+    with _single_flight() as ok:
+        return not ok
+
+
+def run(*, refresh=True, own=True, fleet_limit=FLEET_LIMIT, on_progress=None):
+    """Blocking: (optionally) re-route the fleets, route our recordings, compare, save."""
+    say = on_progress or (lambda *_: None)
+    with _single_flight() as ok:
+        if not ok:
+            return {"ok": False, "note": BUSY}
+        t0 = time.time()
+        refreshed = refresh_fleet(fleet_limit, say) if refresh else []
+        say("reading fleet routes")
+        cases, skipped = fleet_cases()
+        if own:
+            oc, osk = own_cases(say=say)
+            cases += oc
+            skipped += osk
+        cases.sort(key=lambda c: (c["source"], str(c["race"]), str(c["boat"])))
+        out = {"ok": True, "ran_at": time.time(), "seconds": round(time.time() - t0),
+               "summary": summarize(cases), "cases": cases, "skipped": skipped[:50],
+               "refreshed": refreshed}
+        save(out)
+        say(f"done: {out['summary']['n']} races compared")
+        return out
+
+
+def save(out):
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with atomicio.atomic_open(_path("last.json"), "w") as fh:
+        json.dump(out, fh)
+    hist = history()
+    hist.append({"ran_at": out.get("ran_at"), **(out.get("summary") or {})})
+    with atomicio.atomic_open(_path("history.json"), "w") as fh:
+        json.dump(hist[-HISTORY_N:], fh)
+
+
+def _read(name, default):
+    try:
+        with open(_path(name)) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def load():
+    """The last run, or None."""
+    return _read("last.json", None)
+
+
+def history():
+    return _read("history.json", [])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m app.valsuite")
+    ap.add_argument("cmd", choices=["run", "show"])
+    ap.add_argument("--fleet-limit", type=int, default=FLEET_LIMIT)
+    ap.add_argument("--no-refresh", action="store_true", help="don't re-route the fleets")
+    ap.add_argument("--no-own", action="store_true", help="skip our own recordings")
+    a = ap.parse_args(argv)
+    if a.cmd == "show":
+        print(json.dumps((load() or {}).get("summary") or {"note": NO_RESULTS}, indent=1))
+        return 0
+    out = run(refresh=not a.no_refresh, own=not a.no_own, fleet_limit=a.fleet_limit,
+              on_progress=lambda m: print(m, flush=True))
+    print(json.dumps(out.get("summary") or out, indent=1))
+    return 0 if out.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

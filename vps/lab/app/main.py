@@ -1668,6 +1668,33 @@ async def retro_run_status():
     return retro.fleet_job_status()
 
 
+# ---- Router check (#418): past races routed blind vs the times sailed (app/valsuite.py) ----
+@app.get("/api/valsuite")
+async def valsuite_get(job_id: str = ""):
+    """The router check's last results (or none yet), its short history and its job's state."""
+    from . import jobs, valsuite
+    last = await run_in_threadpool(valsuite.load)
+    return {"last": last, "history": await run_in_threadpool(valsuite.history),
+            "job": jobs.status("valsuite", job_id=job_id),
+            "note": None if last else valsuite.NO_RESULTS}
+
+
+@app.post("/api/valsuite/run")
+async def valsuite_run(body: dict = None):
+    """Start the router check as a background job (re-routing the fleets takes a while). Refused
+    while a retro fleet batch runs (both write the fleet routes) or another check runs (the
+    nightly)."""
+    from . import jobs, valsuite
+    b = body or {}
+    if jobs.status("retro_fleet").get("state") == "running":
+        return {"ok": False, "note": "A retro fleet batch is running. Try after it ends."}
+    if valsuite.running():
+        return {"ok": False, "note": valsuite.BUSY}
+    refresh = bool(b.get("refresh", True))
+    return jobs.start("valsuite",
+                      lambda progress: valsuite.run(refresh=refresh, on_progress=progress))
+
+
 @app.get("/api/retro/report")
 async def retro_report(race_id: str):
     """R5: adherence-vs-finish analysis over the archived fleet runs."""

@@ -128,8 +128,9 @@ cheap.
   and blend weight), start offsets, boat speed %, wind speed %, wind shift °. 1 + the values on
   each axis, capped (default 24, hard 40). Weather, current, sea state and chart load once; each
   run is `routerun.run_course` on a view of that field. Table: finish, time vs baseline, side;
-  rows within `study.TIE_MIN` (5 min, rough until #407 measures it) are a tie. The runs draw as
-  a fan on the Gameplan map.
+  rows within the tie threshold are a tie: the router check's measured spread on the baseline's
+  time (`valsuite.tie_for`, #418), else `study.TIE_MIN` (5 min) while it has no results. The runs
+  draw as a fan on the Gameplan map.
 - **Degraded-field honesty:** a coverage gate + route-sanity guard flag `degraded` + warnings when
   the field is thin. There is no made-up wind (#203, #220): where no forecast reaches, the router
   borrows the nearest covered point's wind within `C4_FORECAST_FILL_NM` (10 nm) and says so ("Forecast
@@ -678,6 +679,21 @@ pins every archive file), `app/orcpolar.py` (the public ORC cert `Allowances` bl
 polar), `app/wind/archive.py` (`ArchiveGFS`/`ArchiveHRRR` — `.idx` byte-range from AWS, `asof`
 frozen to "posted by the gun"). Endpoints `POST/GET /api/retro/*`; Debrief-tab "Fleet retro"
 card. 2025 headline: **execution beat geometry** — the Playbook-v2 threshold source.
+
+## Router check (#418)
+
+Past races routed blind on the forecast known at the gun, against the elapsed times sailed
+(`app/valsuite.py`, `web/valsuite.js`, Debrief-phase tab **Router check**). Fleet cases are the
+retro batch's own `gun_forecast` runs vs the tracker's elapsed times; a run re-routes up to
+`VALSUITE_FLEET_LIMIT` (6) finished boats per archived race through `retro.run_fleet` first (only
+races scored once in Retro, which ties them to a library course). Own cases are our recordings
+of a library race, routed with `routerun.run_course` on the active boat; the sailed time is gun
+to the first fix within 0.5 nm of the finish after 80% of the course's length. Reports each
+case's error and the spread (stdev of the % error); the Study tie uses the spread from 3 cases
+up. Results: `last.json` + `history.json` under the retro volume's `valsuite/`.
+`GET /api/valsuite`, `POST /api/valsuite/run` (background job). Nightly: the systemd timer in
+`tools/valsuite/systemd/` runs `python -m app.valsuite run` in the Lab container (not enabled by
+default; install steps in the unit file).
 
 ## Venue weather-model skill weighting (built + deployed 2026-07-03)
 

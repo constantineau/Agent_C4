@@ -324,3 +324,11 @@ def grib_stats():
     with _conn() as c:
         n, b = c.execute("SELECT COUNT(*), COALESCE(SUM(bytes),0) FROM grib_files").fetchone()
         return {"files": n, "bytes": b}
+
+
+def latest_runs(race_id, kind="gun_forecast"):
+    """The newest run of `kind` for each team of the race (whole rows, config/result as JSON text),
+    by team. The router-validation suite (#418) reads these: one blind route per boat."""
+    return _rows("SELECT r.* FROM runs r JOIN (SELECT team_id, MAX(id) AS id FROM runs "
+                 "WHERE race_id=? AND kind=? GROUP BY team_id) m ON r.id=m.id ORDER BY r.team_id",
+                 (race_id, kind))
