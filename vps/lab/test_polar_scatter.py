@@ -122,3 +122,68 @@ def test_total_cap_holds_with_more_groups_than_points():
 
 def test_old_cache_is_a_miss():
     assert OP.BUILD_VERSION >= 4
+
+
+# #402: thinning ran before the cell gate, so a long race could thin away every dot of an accepted
+# cell while refused cells used up the sample.
+def _cellpts(n, twa_bin, cfg, rec=1, t0=0.0, pooled=1):
+    return [{"t": t0 + i, "tws": 10.0, "twa": twa_bin, "stw": 6.0, "config": cfg, "recording": rec,
+             "band": 10.0, "twa_bin": twa_bin, "pooled": pooled} for i in range(n)]
+
+
+def _rows_of(out):
+    return [dict(zip(out["fields"], r)) for r in out["rows"]]
+
+
+def test_refused_cells_do_not_use_up_the_sample():
+    # 1000 s in a refused cell around 10 s in an accepted one: thinned together to 50, the 10 s
+    # mid-race fall between the picks. Only accepted cells are thinned, so they all stay.
+    pts = _cellpts(500, 90.0, "J1") + _cellpts(10, 120.0, "J1", t0=500) + _cellpts(490, 90.0, "J1", t0=510)
+    cells = [{"tws": 10.0, "twa": 120.0, "config": "J1"}]
+    rc = [{"tws": 10.0, "twa": 120.0, "config": "J1", "recording": 1}]
+    curves = [{"tws": 10.0, "twa": 120.0, "recording": 1}]
+    out = PS.pack(pts, 2.0, per_group=50, cells=cells, race_cells=rc, race_curves=curves)
+    rows = _rows_of(out)
+    assert {r["twa_bin"] for r in rows} == {120.0}
+    assert sum(r["pooled"] for r in rows) == 10 and sum(r["race"] for r in rows) == 10
+    assert out["total"] == 10 and out["total_pooled"] == 10
+
+
+def test_every_accepted_cell_keeps_dots_in_every_view():
+    # two accepted cells in one (band, race) group: a long one and a 5 s one mid-race. Thinning
+    # the group evenly to 50 skips the short one; each accepted cell is promised a few dots.
+    pts = (_cellpts(500, 90.0, "J1") + _cellpts(5, 120.0, "S1", t0=500)
+           + _cellpts(495, 90.0, "J1", t0=505))
+    cells = [{"tws": 10.0, "twa": 90.0, "config": "J1"}, {"tws": 10.0, "twa": 120.0, "config": "S1"}]
+    rc = [dict(c, recording=1) for c in cells]
+    curves = [{"tws": 10.0, "twa": 90.0, "recording": 1}, {"tws": 10.0, "twa": 120.0, "recording": 1}]
+    out = PS.pack(pts, 2.0, per_group=50, cells=cells, race_cells=rc, race_curves=curves)
+    rows = _rows_of(out)
+    for flag in ("pooled", "race"):
+        got = {(r["twa_bin"], r["config"]) for r in rows if r[flag]}
+        assert got == {(90.0, "J1"), (120.0, "S1")}, flag
+    assert out["kept"] <= 50 and out["kept_pooled"] <= 50
+
+
+def test_the_sail_view_of_a_race_keeps_its_cells_too():
+    # one race, one angle, two sails: the sail-agnostic curve cell passes, and so does each sail's
+    # cell. The short sail (5 s mid-race) must keep dots for the by-sail view.
+    pts = _cellpts(500, 90.0, "J1") + _cellpts(5, 90.0, "J2", t0=500) + _cellpts(495, 90.0, "J1", t0=505)
+    rc = [{"tws": 10.0, "twa": 90.0, "config": "J1", "recording": 1},
+          {"tws": 10.0, "twa": 90.0, "config": "J2", "recording": 1}]
+    curves = [{"tws": 10.0, "twa": 90.0, "recording": 1}]
+    out = PS.pack(pts, 2.0, per_group=50, cells=rc, race_cells=rc, race_curves=curves)
+    rows = _rows_of(out)
+    assert any(r["config"] == "J2" and r["race"] for r in rows)
+    assert any(r["config"] == "J2" and r["pooled"] for r in rows)
+
+
+def test_build_thins_only_accepted_cells(monkeypatch):
+    # end to end: a cell short of the gate leaves no points in the scatter
+    fixes = ([{"t": A + i, "tws": 10.0, "twa": 90.0, "stw": 6.0} for i in range(100)]
+             + [{"t": A + 100 + i, "tws": 10.0, "twa": 140.0, "stw": 7.0} for i in range(10)])
+    monkeypatch.setattr(monitor, "agent_json", _agent(fixes))
+    art = OP.compute(min_seconds=30, boat_id="b1")
+    rows = [dict(zip(art["scatter"]["fields"], r)) for r in art["scatter"]["rows"]]
+    assert rows and {r["twa_bin"] for r in rows} == {90.0}
+    assert art["scatter"]["total"] == 100

@@ -157,3 +157,26 @@ test("no scatter block (an old build): nothing drawn, nothing thrown", () => {
   assert.equal(circles(c.polScSvg(XY, 12)).length, 0);
   assert.equal(c.polScLegend(), "");
 });
+
+// #402: the ramp had 7 colours, so with 8+ wind bands two bands shared a colour.
+test("every wind band gets its own colour, however many there are", () => {
+  const c = load();
+  for (const n of [1, 2, 7, 8, 12, 13, 20, 30]) {
+    const bands = Array.from({ length: n }, (_, i) => 2 * i);
+    const cols = bands.map((b) => c.polScColor(b, bands));
+    assert.equal(new Set(cols).size, n, `${n} bands`);
+    for (const col of cols) assert.match(col, /^#[0-9a-f]{6}$/);
+  }
+});
+
+test("8 bands in the all-winds view draw 8 colours", () => {
+  const c = load();
+  const rows = Array.from({ length: 8 }, (_, i) => [i, 4 + 2 * i, 90, 6, "J1", R1, 4 + 2 * i, 90]);
+  c.Pol.data = { grid: { tws_step_kn: 2 },
+    cells: rows.map((r) => ({ tws: r[6], twa: 90, config: "J1" })),
+    scatter: { fields: DATA.scatter.fields, kept: 8, total: 8, rows } };
+  c.PolSc.mode = "all";
+  const pts = circles(c.polScSvg(XY, 12));
+  assert.equal(pts.length, 8);
+  assert.equal(new Set(pts.map((p) => p.fill)).size, 8);
+});

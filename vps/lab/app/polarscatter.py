@@ -6,7 +6,9 @@ smear. This module keeps a THINNED copy of the same samples the cells were built
 the trust gate, the TWA floor and the per-recording second de-duplication — so the scatter can
 never show a point the polar refused.
 
-Thinning is even in time within each (TWS bucket, race) group, so a group keeps its shape (the
+Only the points of cells that passed the seconds gate are thinned, and each such cell is promised
+a few dots, so every polar point on screen has evidence behind it (#402). Thinning is even in
+time within each (TWS bucket, race) group, so a group keeps its shape (the
 share of time on each sail, each angle), and capped in total so the page stays light: a 7-hour
 race at 1 Hz is 25 000 fixes, and the tab loads the whole artifact.
 
@@ -25,6 +27,7 @@ import math
 FIELDS = ("t", "tws", "twa", "stw", "config", "recording", "band", "twa_bin", "pooled", "race")
 PER_GROUP = 250      # points kept per (TWS bucket, race); a bucket the boat sat in all day
 TOTAL = 6000         # ...and in all, so many races can't grow the page without bound
+RESERVE = 3          # dots promised to each accepted cell, inside both caps (#402)
 
 
 def _thin(rows, n):
@@ -57,30 +60,87 @@ def _share(sizes, total):
     return out
 
 
-def decimate(points, tws_step, per_group=PER_GROUP, total=TOTAL):
+def decimate(points, tws_step, per_group=PER_GROUP, total=TOTAL, reserved=()):
     """Thin `points` (dicts with at least t, tws, recording) to at most `per_group` per
     (TWS band, recording) and at most `total` overall. Returns `(kept, n_in)`.
 
+    `reserved` (a subset of `points`) is kept whatever the thinning and counts against both
+    caps; the rest of each group is thinned evenly into what is left.
+
     When the per-group caps still add up to more than `total`, every group is scaled by the same
     factor, so a short race isn't squeezed out by a long one more than its share."""
-    groups = {}
+    res = {id(p) for p in reserved}
+    groups, taken = {}, {}
     for p in points:
         k = (_band(p, tws_step), p.get("recording"))
-        groups.setdefault(k, []).append(p)
-    sizes = _share({k: min(len(v), per_group) for k, v in groups.items()}, total)
-    kept = []
+        if id(p) in res:
+            taken[k] = taken.get(k, 0) + 1
+        else:
+            groups.setdefault(k, []).append(p)
+    sizes = _share({k: max(0, min(len(v), per_group - taken.get(k, 0))) for k, v in groups.items()},
+                   max(0, total - len(res)))
+    kept = [p for p in points if id(p) in res]
     for k in sorted(groups, key=lambda k: (k[0], k[1] or 0)):
         rows = sorted(groups[k], key=lambda p: p["t"])
         kept.extend(_thin(rows, sizes[k]))
     return kept, len(points)
 
 
-def pack(points, tws_step, per_group=PER_GROUP, total=TOTAL):
+# A view's cells, as the build lists them, keyed like the points that fall in them.
+_POINT_FIELD = {"tws": "band", "twa": "twa_bin", "config": "config", "recording": "recording"}
+
+
+def _view(cells, fields):
+    return {tuple(c.get(f) for f in fields) for c in cells}, tuple(_POINT_FIELD[f] for f in fields)
+
+
+def _sample(points, tws_step, per_group, total, views):
+    """One sample (pooled, or the races' own). With `views` (a list of the build's cell lists,
+    each with the key fields it is split by), only points in a cell some view shows are thinned:
+    a refused cell has no dots to show, so it must not use up the sample (#402). And each shown
+    cell is promised `RESERVE` dots (fewer when there are too many cells for the cap), so thinning
+    a long race can't leave an accepted polar point bare."""
+    if views is None:
+        return decimate(points, tws_step, per_group, total)
+    views = [_view(c, f) for c, f in views]
+    by_cell = [{} for _ in views]
+    keep = []
+    for p in points:
+        hit = False
+        for (ok, pf), bucket in zip(views, by_cell):
+            k = tuple(p.get(f) for f in pf)
+            if k in ok:
+                bucket.setdefault(k, []).append(p)
+                hit = True
+        if hit:
+            keep.append(p)
+    n_cells = sum(len(b) for b in by_cell)
+    per_cell = min(RESERVE, max(1, total // max(1, n_cells)))
+    reserved = {}
+    for bucket in by_cell:
+        for k in sorted(bucket, key=lambda k: tuple(str(x) for x in k)):
+            for p in _thin(sorted(bucket[k], key=lambda p: p["t"]), per_cell):
+                reserved[id(p)] = p
+    reserved = list(reserved.values())[:total]
+    return decimate(keep, tws_step, per_group, total, reserved)
+
+
+def pack(points, tws_step, per_group=PER_GROUP, total=TOTAL, cells=None, race_cells=None,
+         race_curves=None):
     """The artifact block: thinned rows under `FIELDS`, plus what was left out (counted, like
-    every other gate on this tab). Each of the two samples keeps to `per_group` and `total`."""
+    every other gate on this tab). Each of the two samples keeps to `per_group` and `total`.
+
+    `cells` / `race_cells` / `race_curves` are the build's accepted cells. Given, each sample is
+    thinned from the points of the cells it is drawn behind — the pooled sample from `cells`, the
+    races' own from `race_cells` (one race, by sail) and `race_curves` (lines by race) — and
+    `total` counts those points only. Left out, every point is thinned (tests, old callers)."""
     in_pool = [p for p in points if p.get("pooled", 1)]
-    kept_pool, n_pool = decimate(in_pool, tws_step, per_group, total)
-    kept_race, n_in = decimate(points, tws_step, per_group, total)
+    pool_views = None if cells is None else [(cells, ("tws", "twa", "config"))]
+    race_views = None if race_cells is None and race_curves is None else [
+        (race_cells or [], ("tws", "twa", "config", "recording")),
+        (race_curves or [], ("tws", "twa", "recording"))]
+    kept_pool, n_pool = _sample(in_pool, tws_step, per_group, total, pool_views)
+    kept_race, n_in = _sample(points, tws_step, per_group, total, race_views)
     pool_ids, race_ids = {id(p) for p in kept_pool}, {id(p) for p in kept_race}
     union = {id(p): p for p in kept_race + kept_pool}.values()
     union = sorted(union, key=lambda p: (_band(p, tws_step), p.get("recording") or 0, p["t"]))
