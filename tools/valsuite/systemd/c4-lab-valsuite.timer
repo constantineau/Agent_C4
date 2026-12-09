@@ -1,0 +1,12 @@
+# 05:30 UTC: after the Lab backup (02:15) and the other nightly jobs on this box. Persistent: a
+# run missed while the VPS was down happens at boot.
+[Unit]
+Description=Nightly Agent C4 Lab router check
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

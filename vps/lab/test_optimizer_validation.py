@@ -543,17 +543,23 @@ def test_tidal_gate_go_when_the_stream_is_beatable():
 
 def test_tidal_gate_wait_when_the_stream_is_too_strong():
     # 6 kn foul (faster than the boat) for 90 min, then fair: the right answer is to wait. The
-    # router has no anchor, so it can only tread water; it must still get there within a few % of
-    # anchoring and turning with the tide, and can't beat it.
+    # router has no anchor, so the best it can do is tread water on its best heading and still
+    # lose ground to the stream until it turns (#418). That drift is in the reference: the 1-D
+    # "always make the best progress" sailor (`stream_go_time_h`) loses that ground, then gets it
+    # back. Anchoring (`wait`) is a floor the router must NOT reach: a stationary wait is impossible.
     P = F.polar("displacement_cruiser")
     stream = F.TidalStream(270.0, 6.0, 5400.0)
-    go = F.stream_go_time_h(P, 6.0, 0.0, stream, 4.0, 90.0)
+    drift = F.stream_go_time_h(P, 6.0, 0.0, stream, 4.0, 90.0)
     wait = F.stream_wait_time_h(P, 6.0, 0.0, stream, 4.0, 90.0)
+    lost_nm = -F.best_progress_kn(P, 6.0, 0.0, 270.0, 6.0, 90.0) * stream.turn_s / 3600.0
     leg = _leg(F.steady(6.0, 0.0), P, 90.0, dist=4.0, cur=stream)
     eta = leg["eta"] / 3600.0
-    print(f"tide wait: router {eta:.3f} h, wait {wait:.3f} h, plain go {go:.3f} h")
-    assert wait < go
-    assert -ETA_FAST <= _err(eta, wait) <= 0.05
+    print(f"tide wait: router {eta:.3f} h, drift ref {drift:.3f} h, anchor {wait:.3f} h, "
+          f"ground lost before the turn {lost_nm:.2f} nm")
+    assert lost_nm > 0.1                      # the stream really does set the best heading back
+    assert wait < drift                       # so treading water costs time over anchoring
+    assert -ETA_FAST <= _err(eta, drift) <= ETA_TOL
+    assert eta > wait * (1 + ETA_FAST)        # never the impossible stationary wait
 
 
 # --- known answers: an island -------------------------------------------------------------------

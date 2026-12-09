@@ -528,7 +528,8 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
     say("online — new forecasts may download" if online else "offline — using saved forecasts")
     budget = W.Budget(online)
     bbox, why = W.choose_bbox(need, known, online)
-    sources = W.sources_for(names_req, budget, bbox, now, t_end, known)
+    sources = W.sources_for(names_req, budget, bbox, now, t_end, known,
+                            corrections=req.get("corrections"))
     # one load, one route: a model whose live download comes out short falls back to its best
     # cached cycle inside the loader (GribSource.prev_cycle); everything that loaded fine is kept
     res = routerun.run_course(

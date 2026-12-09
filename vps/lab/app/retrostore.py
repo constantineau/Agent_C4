@@ -324,3 +324,40 @@ def grib_stats():
     with _conn() as c:
         n, b = c.execute("SELECT COUNT(*), COALESCE(SUM(bytes),0) FROM grib_files").fetchone()
         return {"files": n, "bytes": b}
+
+
+def latest_runs(race_id, kind="gun_forecast"):
+    """The newest run of `kind` for each team of the race (whole rows, config/result as JSON text),
+    by team. The router-validation suite (#418) reads these: one blind route per boat."""
+    return _rows("SELECT r.* FROM runs r JOIN (SELECT team_id, MAX(id) AS id FROM runs "
+                 "WHERE race_id=? AND kind=? GROUP BY team_id) m ON r.id=m.id ORDER BY r.team_id",
+                 (race_id, kind))
+
+
+# ---- one batch at a time across processes (#418) ------------------------------------------------
+# The retro fleet batch (a Lab job) and the router check (a Lab job, or the nightly CLI in its own
+# process) both write fleet routes. Two at once could mix routes for different courses into the
+# check's spread, so both take this one file lock on the retro volume. Non-blocking: the second
+# caller is refused, never queued. flock locks belong to the open file, so a second take in the
+# SAME process is refused too: code that already holds it calls the `_held` variants.
+@contextlib.contextmanager
+def batch_lock():
+    """Yields True while this caller holds the batch lock, False when someone else does."""
+    import fcntl
+    d = os.path.dirname(RETRO_DB)
+    os.makedirs(d, exist_ok=True)
+    fh = open(os.path.join(d, ".batch.lock"), "w")
+    try:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
+    finally:
+        fh.close()
+
+
+def batch_busy():
+    with batch_lock() as ok:
+        return not ok

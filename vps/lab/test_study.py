@@ -20,6 +20,7 @@ import numpy as np
 _tmp = tempfile.mkdtemp()
 os.environ["INGESTED_DIR"] = _tmp
 os.environ["GRIB_CACHE"] = os.path.join(_tmp, "gribcache")
+os.environ["RETRO_DB"] = os.path.join(_tmp, "retro", "retro.db")   # no router-check results here
 os.environ.pop("ANTHROPIC_API_KEY", None)
 
 from app import boats, current, wave, venue, routerun, study  # noqa: E402
@@ -169,8 +170,9 @@ check("start +60: compared on time on the course, not clock",
       and st["finish_epoch"] - rows["base"]["finish_epoch"] != st["delta_min"] * 60)
 check("sides counted", sum(r["sides"].values()) == r["finished"] == 8)
 check("spread over same-start runs", r["spread_min"] is not None and r["spread_min"] >= 0)
-check("tie threshold and its caveat ride along", r["tie_min"] == study.TIE_MIN
-      and "Rough" in r["tie_note"] and "Agreement" in r["agreement_note"])
+check("tie threshold and its note ride along: the default until the router check has results",
+      r["tie_min"] == study.TIE_MIN and "default 5 min" in r["tie_note"]
+      and "Agreement" in r["agreement_note"])
 fanned = r["baseline"]["candidate_paths"]
 check("baseline carries the fan: every run but itself", len(fanned) == 7
       and all(f["path"] and f["label"] for f in fanned))

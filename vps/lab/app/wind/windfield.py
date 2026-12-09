@@ -73,17 +73,22 @@ def _pick_fhrs(source, cycle, t_start, t_end):
     return fhrs, source.valid_time(cycle, fhrs[-1])
 
 
-def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None, fallback_tries=None):
+def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None, fallback_tries=None,
+                corr=None, route=None):
     """Ingest one model's frame-series with CYCLE-FALLBACK: if the freshest cycle is too sparse (not
     fully posted yet) step back a cycle and retry, up to CYCLE_FALLBACK_TRIES. Returns (series, meta).
 
     `parser` (an IsolatedGribParser) runs the cfgrib parse out-of-process so a native segfault on a
     frame is survived (that frame is skipped, like any other unreadable one) instead of crashing.
     `fallback_tries` (None → CYCLE_FALLBACK_TRIES): how many older cycles to try when sparse. The
-    Orin's offline re-route passes 0 — it already picked the best cycle it has on disk."""
+    Orin's offline re-route passes 0 — it already picked the best cycle it has on disk.
+    `corr` / `route` (#401): the model's manual correction and the unshifted route (t0, t1) when
+    [t_start, t_end] is widened for a time shift; notes then speak in route time."""
     tries = CYCLE_FALLBACK_TRIES if fallback_tries is None else int(fallback_tries)
     need_h = max(0, math.ceil((t_end - dt.datetime.now(dt.timezone.utc).timestamp()) / 3600.0))
     cycle = source.pick_cycle(min_horizon_h=need_h)
+    r0, r1 = route or (t_start, t_end)
+    shift = (corr or {}).get("shift_h") or 0.0
     series, loaded, expected, fallbacks = {}, 0, 0, 0
     for attempt in range(tries + 1):
         fhrs, capped_until = _pick_fhrs(source, cycle, t_start, t_end)
@@ -114,17 +119,31 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
     meta = {"model": source.name, "cycle": cycle.strftime("%Y-%m-%d %HZ"),
             "members": len(members), "frames": loaded, "expected_frames": expected,
             "cycle_fallbacks": fallbacks, "priority": source.priority, "kind": source.kind}
-    if capped_until is not None and capped_until < t_end:   # said, like an ended forecast
+    if capped_until is not None:      # #401: the cap is a forecast time; say it in route time
+        capped_until = corr_mod.route_epoch(corr, capped_until, r0)
+    if capped_until is not None and capped_until < r1:   # said, like an ended forecast
         meta["capped_until"] = capped_until
         meta["cap_note"] = (f"{str(source.name).upper()}: only {MAX_FRAMES_PER_MEMBER} forecast "
-                            f"hours loaded, so it stops at "
-                            f"{dt.datetime.fromtimestamp(capped_until, dt.timezone.utc):%d %b %H:%MZ}")
+                            f"hours loaded, so it stops at {_hm(capped_until)}")
         if on_progress:
             on_progress(meta["cap_note"])
+    # #401: a + shift reads the model before its run time (no frames there). Said in route time
+    # from the faded sampling, so a shift that has faded out by the route start says nothing.
+    starts = corr_mod.route_epoch(corr, cycle.timestamp(), r0) if shift > 0 else r0
+    if starts > r0:
+        meta["shift_note"] = (f"{str(source.name).upper()}: its forecast run doesn't cover the "
+                              f"{shift:g} h shift, so " + (f"it starts at {_hm(starts)}" if starts < r1
+                                              else "no wind on this route"))
+        if on_progress:
+            on_progress(meta["shift_note"])
     if on_progress:
         tail = f" (after {fallbacks} cycle-fallback)" if fallbacks else ""
         on_progress(f"{source.name}: {loaded}/{expected} frames @ {cycle:%Y-%m-%d %HZ}{tail}")
     return series, meta
+
+
+def _hm(epoch):
+    return f"{dt.datetime.fromtimestamp(epoch, dt.timezone.utc):%d %b %H:%MZ}"
 
 
 def not_here_meta(source):
@@ -141,8 +160,9 @@ def coverage_notes(meta):
     Empty when every model asked for covers the race."""
     return ([m["note"] + "." for m in (meta or [])
              if isinstance(m, dict) and m.get("skipped") == NOT_HERE and m.get("note")]
-            + [m["cap_note"] + "." for m in (meta or [])     # a model cut short by the frame cap
-               if isinstance(m, dict) and m.get("cap_note")])
+            + [m[k] + "." for m in (meta or [])     # a model cut short by the frame cap, or
+               for k in ("cap_note", "shift_note")    # a + time shift its run doesn't cover (#401)
+               if isinstance(m, dict) and m.get(k)])
 
 
 def build_windfield(bbox, t_start: float, t_end: float, models=DEFAULT_MODELS,
@@ -183,7 +203,9 @@ def build_windfield(bbox, t_start: float, t_end: float, models=DEFAULT_MODELS,
                 continue
             members = _members_for(source, ensemble_members)
             m_series, m_meta = _load_model(source, bbox, w0, w1, members, on_progress,
-                                           parser=parser, fallback_tries=fallback_tries)
+                                           parser=parser, fallback_tries=fallback_tries,
+                                           corr=corrections.get(str(source.name).lower()),
+                                           route=(t_start, t_end))
             series.update(m_series)
             meta.append(m_meta)
     finally:

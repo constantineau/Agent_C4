@@ -77,6 +77,7 @@ RESCORE = "Old scores cleared. Score the fleet again."
 BUSY = "Scoring is running. Upload after it ends."
 STALE_POLARS = "The fleet was imported again while matching. Nothing more saved. Find ORC polars again."
 STALE = "The fleet was imported again while scoring. Nothing more saved. Score the fleet again."
+BATCH_BUSY = "A fleet batch or the router check is running. Try after it ends."
 
 
 def ingest_file(race_id: str, files, definition=None) -> dict:
@@ -176,6 +177,8 @@ def start_fleet_job(race_id, def_race_id, course_id, teams, limit, resolution) -
     from . import store
     if not store.get_race(def_race_id):
         return {"ok": False, "note": f"Race {def_race_id!r} isn't in the library."}
+    if rs.batch_busy():
+        return {"ok": False, "note": BATCH_BUSY}
     return jobs.start(
         "retro_fleet",
         lambda progress: run_fleet(race_id, def_race_id, course_id, teams, limit, resolution,
@@ -189,6 +192,17 @@ def fleet_job_status() -> dict:
 
 def run_fleet(race_id: str, def_race_id: str = None, course_id: str = None, teams=None,
               limit=None, resolution: str = "auto", on_progress=None) -> dict:
+    """`run_fleet_held` under the retro batch lock (`retrostore.batch_lock`, shared with the
+    router check across processes); refused with BATCH_BUSY while another batch holds it."""
+    with rs.batch_lock() as ok:
+        if not ok:
+            return {"ok": False, "note": BATCH_BUSY}
+        return run_fleet_held(race_id, def_race_id, course_id, teams, limit, resolution,
+                              on_progress)
+
+
+def run_fleet_held(race_id: str, def_race_id: str = None, course_id: str = None, teams=None,
+                   limit=None, resolution: str = "auto", on_progress=None) -> dict:
     """R4: optimize the course for EVERY archived boat on ITS ORC polar through the forecast that
     was knowable at ITS division's gun, then score its actual track against its own optimal route.
 
@@ -197,7 +211,10 @@ def run_fleet(race_id: str, def_race_id: str = None, course_id: str = None, team
     path/legs — the archive is for analysis, not repaint. `teams`/`limit` scope a pilot subset.
 
     `def_race_id` is required: the Lab race definition whose course the fleet is routed on. No
-    course given → our division's course, else the race's first (`default_course`)."""
+    course given → our division's course, else the race's first (`default_course`).
+
+    The caller holds the batch lock (`run_fleet` takes it; the router check holds it for its
+    whole run)."""
     from . import optimizer, store
     from .wind import build_windfield
     from .wind.archive import gun_sources

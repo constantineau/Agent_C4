@@ -128,8 +128,10 @@ cheap.
   and blend weight), start offsets, boat speed %, wind speed %, wind shift °. 1 + the values on
   each axis, capped (default 24, hard 40). Weather, current, sea state and chart load once; each
   run is `routerun.run_course` on a view of that field. Table: finish, time vs baseline, side;
-  rows within `study.TIE_MIN` (5 min, rough until #407 measures it) are a tie. The runs draw as
-  a fan on the Gameplan map.
+  rows within the tie threshold are a tie: the router check's spread on our own races applied to
+  the baseline's time, capped at 3% and never under `study.TIE_MIN` (`valsuite.tie_for`, #418);
+  5 min until 3 of our races are checked. The runs
+  draw as a fan on the Gameplan map.
 - **Degraded-field honesty:** a coverage gate + route-sanity guard flag `degraded` + warnings when
   the field is thin. There is no made-up wind (#203, #220): where no forecast reaches, the router
   borrows the nearest covered point's wind within `C4_FORECAST_FILL_NM` (10 nm) and says so ("Forecast
@@ -679,6 +681,30 @@ polar), `app/wind/archive.py` (`ArchiveGFS`/`ArchiveHRRR` — `.idx` byte-range 
 frozen to "posted by the gun"). Endpoints `POST/GET /api/retro/*`; Debrief-tab "Fleet retro"
 card. 2025 headline: **execution beat geometry** — the Playbook-v2 threshold source.
 
+## Router check (#418)
+
+Past races routed blind on the forecast known at the gun, against the elapsed times sailed
+(`app/valsuite.py`, `web/valsuite.js`, Debrief-phase tab **Router check**). Fleet cases are the
+retro batch's own `gun_forecast` runs vs the tracker's elapsed times; a run re-routes up to
+`VALSUITE_FLEET_LIMIT` (6) finished boats per archived race through `retro.run_fleet` first (only
+races scored once in Retro, which ties them to a library course). Only routes on the course of
+the race's newest run are compared; a boat routed on another course is left out. Own cases are our recordings
+of a library race, routed with `routerun.run_course` on the active boat; the sailed time is gun
+to the first fix within 0.5 nm of the finish (the recording must have a fix by the gun, 2 min
+slack), once the track has passed every mark in order
+(each within 0.5 nm) and covered 80% of the course's length. One case per race: of several
+recordings of one race, the most complete counts. Only our boat's recordings count (a boat-log
+session sailed on the routed boat, or a tracker track named for it); a race with a mark that has
+no position is left out. Reports each
+case's error and the spread (stdev of the % error), over all cases and over our own recordings.
+The Study tie uses OUR spread only (the fleet's holds crew speed) from 3 of our races up, capped
+at 3% of the baseline time and never under 5 min; the note says which. The retro fleet batch
+and the check share one file lock on the retro volume (`retrostore.batch_lock`), across the Lab
+jobs and the nightly CLI, so their routes never mix. Results: `last.json` + `history.json` under the retro volume's `valsuite/`.
+`GET /api/valsuite`, `POST /api/valsuite/run` (background job). Nightly: the systemd timer in
+`tools/valsuite/systemd/` runs `python -m app.valsuite run` in the Lab container (not enabled by
+default; install steps in the unit file).
+
 ## Venue weather-model skill weighting (built + deployed 2026-07-03)
 
 Weight each model in the wind blend by how accurately it has **actually forecast the wind at this
@@ -711,6 +737,11 @@ and sent with every route run (`corrections` in `POST /api/optimize`). Applied i
 (`app/wind/corrections.py`, shared with the Orin re-route). A route that used one says so: the
 route rail ("Corrected forecast: GFS: 10° right"), the PDF route summary, and the run log; the
 Deploy plume says its lines are the raw forecasts. The playbook routes the raw blend for now.
+
+A "later" shift reads the model before the route starts. When its forecast run starts after that
+time, the model has no wind for that stretch and the route notes say so ("GFS: its forecast run
+doesn't cover the 24 h shift, so it starts at …") (#401). Times in the route notes (frame cap,
+shift) are route times, allowing for the fade.
 
 ## Race documents (found 2026-06-17)
 
