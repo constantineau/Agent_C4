@@ -557,3 +557,99 @@ def test_strong_drift_passes_every_cell_it_crosses():
     fw = CRIT._forward(edges, env, speed, src, T0, T0 + 12 * 3600, 30.0, 1350.0, drift=drift)
     got = fw.get((mark, 0))
     assert got is not None and got < T0 + 1350, "drifted across the mark's cell without reaching it"
+
+
+# --- #455: calm-drift edge cases --------------------------------------------------------------
+
+class _BriefSet:
+    """Calm (no wind over the water) for 2 h, then 10 kn from the east. For the first minute only
+    the water (and the air with it) sets south, away from the mark, at 3 kn; then it stops."""
+    loaded = True
+
+    def wind_at(self, lat, lon, t):
+        if t < T0 + 60:
+            return (3.0, 0.0)
+        return (0.0, 0.0) if t < T0 + 7200 else (10.0, 90.0)
+
+    def current_at(self, lat, lon, t):
+        return (180.0, 3.0) if t < T0 + 60 else (0.0, 0.0)
+
+
+def test_becalmed_boat_can_wait_for_a_better_current():
+    """The set stops a minute after the start. Drifting at once carries the boat 1.6 cells south
+    (a 1350 s step); waiting a minute keeps it at the start, and it sails north when the breeze
+    comes. The old run only drifted."""
+    g = CRIT._Grid(*S, *M)
+    tide = _BriefSet()
+    at_, speed = CRIT._physics(tide, P, tide, None, 1.0, None, None)
+    env = CRIT._cached(g, at_)
+    edges = CRIT._edges(g, None)
+    drift = CRIT._Drift(g, None, env, speed, edges, 1350.0)
+    src = g.snap(*S)
+    north = (src[0], src[1] + 1)
+    fw = CRIT._forward(edges, env, speed, src, T0, T0 + 12 * 3600, 30.0, 1350.0, drift=drift)
+    got = min(t for (n, _s), t in fw.items() if n == north)
+    one_cell = g.cell / 5.0 * 3600.0                   # well under a reach at 10 kn
+    assert got <= T0 + 7200 + one_cell, (got - T0 - 7200) / 60
+
+
+def test_drift_step_past_the_mark_then_onto_land_keeps_the_mark():
+    """One 1350 s step at 3 kn carries the boat 1.6 cells east: over the mark's cell, then onto
+    land at 1.4 cells. The old drift dropped the whole step before recording the mark."""
+    g = CRIT._Grid(*S, *M)
+    tide = StrongTide()
+    at_, speed = CRIT._physics(tide, P, tide, None, 1.0, None, None)
+    env = CRIT._cached(g, at_)
+    src = g.snap(*S)
+    mark = (src[0] + 1, src[1])
+    lon0 = g.ll(*src)[1]
+    land = _land_field(S[0] + 0.05, S[0] - 0.05, lon0 + 1.4 * g.dlon_deg, lon0 + 3.0 * g.dlon_deg)
+    edges = CRIT._edges(g, land)
+    assert mark in edges, "the mark is on open water"
+    drift = CRIT._Drift(g, land, env, speed, edges, 1350.0)
+    end, passed = drift.forward(src, T0, T0 + 12 * 3600)
+    assert end is None, "the drift ends on the land"
+    assert [n for n, _t in passed] == [mark]
+    fw = CRIT._forward(edges, env, speed, src, T0, T0 + 12 * 3600, 30.0, 1350.0, drift=drift)
+    assert fw.get((mark, 0)) is not None and fw[(mark, 0)] < T0 + 1350
+
+
+class _Stream:
+    """Calm for 2 h. West of `edge` (a longitude) the water and the air with it set east at
+    3 kn; from `edge` on there is no current."""
+    loaded = True
+
+    def __init__(self, edge):
+        self.edge = edge
+
+    def wind_at(self, lat, lon, t):
+        if t >= T0 + 7200:
+            return (10.0, 0.0)
+        return (3.0, 270.0) if lon < self.edge else (0.0, 0.0)
+
+    def current_at(self, lat, lon, t):
+        return (90.0, 3.0) if lon < self.edge else (0.0, 0.0)
+
+
+def test_reverse_drift_finds_an_upstream_cell_into_still_water():
+    """The mark's cell has no current; two cells west the stream sets east 1.6 cells a step, so a
+    boat becalmed there drifts onto the mark. Inverting from the mark (no current there) found
+    nothing; searching upstream cells and drifting each forward finds it."""
+    g = CRIT._Grid(*S, *M)
+    src = g.snap(*S)
+    dst = (src[0] + 3, src[1])
+    edge = g.ll(*dst)[1] - 0.5 * g.dlon_deg
+    tide = _Stream(edge)
+    at_, speed = CRIT._physics(tide, P, tide, None, 1.0, None, None)
+    env = CRIT._cached(g, at_)
+    edges = CRIT._edges(g, None)
+    drift = CRIT._Drift(g, None, env, speed, edges, 1350.0)
+    up = (dst[0] - 2, dst[1])
+    # forward: a boat becalmed two cells west drifts over the mark
+    _end, passed = drift.forward(up, T0, T0 + 12 * 3600)
+    assert dst in [n for n, _t in passed] or (_end and _end[0] == dst)
+    eta = T0 + 5400.0
+    back = dict(drift.backward(dst, eta, eta - 6 * 3600))
+    assert back.get(up) == eta - 1350.0, back
+    bw = CRIT._reverse(edges, env, speed, dst, eta, eta - 6 * 3600, 30.0, drift=drift)
+    assert bw.get((up, 0)) == eta - 1350.0
