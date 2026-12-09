@@ -40,7 +40,13 @@ if [[ -z $remote && -z $help ]]; then
   pass+=(--timeline "$timeline")
 fi
 
+# node_modules is reinstalled whenever its playwright is not the pinned one (= the image's).
 exec docker run --rm --init --ipc=host --network host "${mounts[@]}" \
-  -w "$here" "$image" \
-  bash -c '[ -f node_modules/playwright/package.json ] || npm ci --no-audit --no-fund --loglevel=error >/dev/null; exec node src/cli.mjs "$@"' \
+  -w "$here" -e PW_PINNED="$pw" "$image" \
+  bash -c 'have=$(node -p "require(\"./node_modules/playwright/package.json\").version" 2>/dev/null || true)
+    if [ "$have" != "$PW_PINNED" ]; then
+      echo "installing playwright $PW_PINNED (had: ${have:-none})" >&2
+      npm ci --no-audit --no-fund --no-update-notifier --loglevel=error >/dev/null
+    fi
+    exec node src/cli.mjs "$@"' \
   ipad-check "${args[@]}" "${pass[@]}"

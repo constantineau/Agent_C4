@@ -12,7 +12,7 @@ bash tools/ipad-check/run.sh --replay-url http://127.0.0.1:PORT   # a replay ser
 
 It runs inside the official Playwright docker image (`mcr.microsoft.com/playwright:v<version>-noble`,
 version from `package.json`), so the host needs no WebKit libraries. The first run installs
-`node_modules/` (gitignored). The repo and the timeline are mounted read only; the page may not
+`node_modules/` (gitignored), and reinstalls it whenever its playwright is not the pinned version. The repo and the timeline are mounted read only; the page may not
 send anything but GET. Each run takes about 4 minutes.
 
 **What it walks:** 4 iPad profiles (Pro 11 and Air 10.9", portrait and landscape, touch) ×
@@ -22,6 +22,7 @@ detail slide-over of WIND, DATA and ETA) = 48 screenshots.
 **What fails a shot:**
 
 - a page JS error or a console error
+- a tile tap that does not open that tile's detail (then the shot is not measured)
 - a failed request, other than the replay's known gaps (`/copilot/*`: never archived)
 - the page wider than the screen
 - a key control missing, off screen, covered, or under 44 px (LOG, theme, alert, Brief me,

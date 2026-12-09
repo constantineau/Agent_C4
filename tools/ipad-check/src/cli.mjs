@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { devices, webkit } from "playwright";
 import { pushFrame, startReplay } from "../../replay/rig.mjs";
-import { checkTimes, clipProblems, errorProblems, overflowProblems, pickMoments, requestProblems, staleProblems, tapProblems } from "./checks.mjs";
+import { checkTimes, clipProblems, detailProblems, errorProblems, overflowProblems, pickMoments, requestProblems, staleProblems, tapProblems } from "./checks.mjs";
 import { reportHtml, reportMd } from "./report.mjs";
 
 const DEFAULT_TIMELINE = "/home/constantineau/backups/replay-jul18/timeline-fullrace";
@@ -126,6 +126,14 @@ async function tapCenter(page, sel) {
   await page.touchscreen.tap(r.x, r.y);
 }
 
+/** What the detail slide-over shows right now. Runs in the browser: self-contained. */
+function readDetail() {
+  const d = document.getElementById("detail");
+  const r = d ? d.getBoundingClientRect() : null;
+  const visible = !!d && !d.hidden && r.width > 0 && r.height > 0 && getComputedStyle(d).visibility !== "hidden";
+  return { visible, name: document.getElementById("detName")?.textContent ?? "" };
+}
+
 function judge(state, m) {
   const problems = [...overflowProblems(m)];
   if (state.id === "grid") {
@@ -202,18 +210,30 @@ async function main() {
             const file = `shots/${devId}__${mo.id}__${state.id}.png`;
             const row = { label, device: devId, moment: mo.id, state: state.id, frame: mo.index, frame_t: mo.t, file, problems: [] };
             try {
+              let opened = null;
               if (state.tile) {
-                await tapCenter(page, `#grid .tile[data-tile="${state.tile}"]`);
+                const sel = `#grid .tile[data-tile="${state.tile}"]`;
+                const want = await page.evaluate((s) => document.querySelector(`${s} .t-name`)?.textContent ?? "", sel);
+                await tapCenter(page, sel);
                 await page.waitForTimeout(1200);
+                opened = detailProblems(await page.evaluate(readDetail), { tile: state.tile, name: want });
               }
-              const m = await page.evaluate(probe, state.tile
-                ? { controls: DETAIL_CONTROLS, tileSel: null, texts: [["detail title", "#detName"], ["detail status", "#detStatus"]], tileTexts: [], innerControls: "" }
-                : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: [["commentary line", "#commFocus"]], tileTexts: TILE_TEXTS, innerControls: ".rt-btn" });
-              row.problems = judge(state, m);
-              writeFileSync(join(dir, file), await page.screenshot({ type: "png" }));
-              if (state.tile) {
-                await tapCenter(page, "#detBack");
+              if (opened?.length) {
+                // the tap did not open this tile's detail: measuring would judge the wrong screen
+                row.problems.push(...opened);
+                writeFileSync(join(dir, file), await page.screenshot({ type: "png" }));
+                await page.evaluate(() => document.getElementById("detBack")?.click()).catch(() => {});
                 await page.waitForTimeout(500);
+              } else {
+                const m = await page.evaluate(probe, state.tile
+                  ? { controls: DETAIL_CONTROLS, tileSel: null, texts: [["detail title", "#detName"], ["detail status", "#detStatus"]], tileTexts: [], innerControls: "" }
+                  : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: [["commentary line", "#commFocus"]], tileTexts: TILE_TEXTS, innerControls: ".rt-btn" });
+                row.problems = judge(state, m);
+                writeFileSync(join(dir, file), await page.screenshot({ type: "png" }));
+                if (state.tile) {
+                  await tapCenter(page, "#detBack");
+                  await page.waitForTimeout(500);
+                }
               }
             } catch (e) {
               row.problems.push({ check: "broke", what: `could not walk this screen: ${e.message.split("\n")[0].slice(0, 200)}` });

@@ -132,6 +132,20 @@ export function staleProblems({ link, focus, aged = [] }) {
   return out;
 }
 
+/**
+ * After tapping a tile: the detail slide-over must be open and be that tile's. The tile face's
+ * name (read before the tap) and the detail title are the same label, compared ignoring case
+ * and spacing (the face is upper-cased by CSS only).
+ * `detail`: { visible, name }; `want`: { tile, name }.
+ */
+export function detailProblems(detail, want) {
+  const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!detail.visible) return [{ check: "detail", what: `${want.tile} tile: detail didn't open` }];
+  if (!norm(want.name) || norm(detail.name) !== norm(want.name))
+    return [{ check: "detail", what: `${want.tile} tile: detail didn't open (shows "${short(detail.name)}", wanted "${short(want.name)}")` }];
+  return [];
+}
+
 /** The timeline's frame times, or a plain error: an empty or broken index must not "pass". */
 export function checkTimes(times) {
   if (!Array.isArray(times) || !times.length) throw new Error("the timeline has no frames (replay /replay/index gave no times)");

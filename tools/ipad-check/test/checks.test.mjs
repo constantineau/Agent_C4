@@ -1,7 +1,7 @@
 // Unit tests for the pure iPad-check rules (no browser): node --test tools/ipad-check/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkTimes, clipProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, spill, staleProblems, tapProblems } from "../src/checks.mjs";
+import { checkTimes, clipProblems, detailProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, spill, staleProblems, tapProblems } from "../src/checks.mjs";
 import { groupProblems, reportMd } from "../src/report.mjs";
 
 test("overflow: wider than the screen fails, sub-pixel rounding does not", () => {
@@ -120,4 +120,14 @@ test("checkTimes: an empty or broken timeline index is an error, a good one pass
   assert.throws(() => checkTimes({ t: 1 }), /no frames/);
   assert.throws(() => checkTimes(["2026-07-18T17:03:31Z", "soon"]), /#1 is not a time/);
   assert.throws(() => checkTimes([null]), /#0/);
+});
+
+test("detailProblems: the tapped tile's detail must be open; closed or another tile is a problem", () => {
+  assert.deepEqual(detailProblems({ visible: true, name: "Data" }, { tile: "data", name: "Data" }), []);
+  assert.deepEqual(detailProblems({ visible: true, name: "TWS  Trend " }, { tile: "wind", name: "TWS Trend" }), []);
+  assert.deepEqual(detailProblems({ visible: false, name: "Data" }, { tile: "data", name: "Data" }).map((p) => p.what), ["data tile: detail didn't open"]);
+  const [p] = detailProblems({ visible: true, name: "Fleet" }, { tile: "eta", name: "Time to Mark" });
+  assert.equal(p.check, "detail");
+  assert.match(p.what, /eta tile: detail didn't open \(shows "Fleet", wanted "Time to Mark"\)/);
+  assert.equal(detailProblems({ visible: true, name: "" }, { tile: "eta", name: "" }).length, 1);
 });
