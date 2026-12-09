@@ -677,6 +677,9 @@ def _measured_current(now=None):
     if len(pts) < 10 or staleness.coverage([t for t, _, _ in pts], CURRENT_WINDOW_MIN * 60.0,
                                            end) < staleness.MIN_WINDOW_COVERAGE:
         return None, "Current unknown: not enough readings."
+    # each channel fresh on its own is not enough: the newest moment with all four must be (#467)
+    if end - max(t for t, _, _ in pts) > staleness.consumer_s("laylines"):
+        return None, "Current unknown: readings too old."
     stw = sum(v for _, _, v in pts) / len(pts)
     if stw < CURRENT_MIN_STW:
         return None, "Current unknown: boat too slow to measure it."

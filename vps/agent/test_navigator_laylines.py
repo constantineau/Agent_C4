@@ -151,6 +151,22 @@ def test_gps_and_water_speed_from_different_parts_of_the_window_are_not_a_curren
     assert "not enough readings" in out["current_note"]
 
 
+def test_paired_readings_that_are_all_old_are_not_a_live_current(src):
+    # A 1 kn current, all four channels together for the first 55% of the window. After that each
+    # channel stays fresh but on its own seconds (never all four within 1 s): the newest paired
+    # reading is over 2 min old, so no current lines (Codex round 2 on #467).
+    def part(k, fn):
+        return lambda i, n: fn(i, n) if i / n < 0.55 or i % 4 == k else None
+    fns = boat()
+    for k, path in enumerate(["navigation.headingTrue", "navigation.speedThroughWater",
+                              "navigation.courseOverGroundTrue", "navigation.speedOverGround"]):
+        fns[path] = part(k, fns[path])
+    src(fns)
+    out = NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None and out["ground"] is None, out
+    assert out["current_note"] == "Current unknown: readings too old."
+
+
 def test_current_is_averaged_per_paired_reading(monkeypatch):
     # a known current with the GPS a fraction of a second behind the compass: still paired
     class Late(FakeSource):
