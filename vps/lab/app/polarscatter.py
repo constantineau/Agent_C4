@@ -116,10 +116,14 @@ def _sample(points, tws_step, per_group, total, views):
             keep.append(p)
     n_cells = sum(len(b) for b in by_cell)
     per_cell = min(RESERVE, max(1, total // max(1, n_cells)))
-    reserved = {}
+    reserved, per_grp = {}, {}
     for bucket in by_cell:
         for k in sorted(bucket, key=lambda k: tuple(str(x) for x in k)):
             for p in _thin(sorted(bucket[k], key=lambda p: p["t"]), per_cell):
+                g = (_band(p, tws_step), p.get("recording"))   # decimate's group: keep its cap
+                if id(p) in reserved or per_grp.get(g, 0) >= per_group:
+                    continue
+                per_grp[g] = per_grp.get(g, 0) + 1
                 reserved[id(p)] = p
     reserved = list(reserved.values())[:total]
     return decimate(keep, tws_step, per_group, total, reserved)

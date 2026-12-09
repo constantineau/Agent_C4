@@ -187,3 +187,17 @@ def test_build_thins_only_accepted_cells(monkeypatch):
     rows = [dict(zip(art["scatter"]["fields"], r)) for r in art["scatter"]["rows"]]
     assert rows and {r["twa_bin"] for r in rows} == {90.0}
     assert art["scatter"]["total"] == 100
+
+
+def test_reserved_dots_keep_the_per_group_cap():
+    # 30 accepted cells in one (band, race) group, 3 dots promised each = 90, but the group's cap
+    # is 20: the promise yields to the cap (Codex on #449).
+    pts, cells = [], []
+    for i in range(30):
+        pts += _cellpts(10, float(i * 5), "J1", t0=i * 10)
+        cells.append({"tws": 10.0, "twa": float(i * 5), "config": "J1"})
+    rc = [dict(c, recording=1) for c in cells]
+    out = PS.pack(pts, 2.0, per_group=20, total=250, cells=cells, race_cells=rc, race_curves=[])
+    rows = _rows_of(out)
+    assert sum(r["pooled"] for r in rows) <= 20
+    assert sum(r["race"] for r in rows) <= 20
