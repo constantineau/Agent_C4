@@ -100,10 +100,11 @@ def sample_epoch(c, epoch, t_start=None):
 
 
 def route_epoch(c, model_epoch, t_start=None):
-    """#401: the inverse of `sample_epoch` — the first real (route) time at which the model is read
-    at `model_epoch` or later. A +6 h shift reads forecast 12:00Z at 18:00Z route time; the fade
-    brings that earlier. Each piece of the shift (full, fading, none) is linear in time, so the
-    first crossing is solved piece by piece."""
+    """#401: the inverse of `sample_epoch` — the real (route) time from which the model is read at
+    `model_epoch` or later for good. A +6 h shift reads forecast 12:00Z at 18:00Z route time; the
+    fade brings that earlier. Each piece of the shift (full, fading, none) is linear in time, so
+    it is solved piece by piece. A − shift that fades faster than its size runs model time
+    backward during the fade, so a time can be crossed twice: the last crossing is the one."""
     m = float(model_epoch)
     s = ((c or {}).get("shift_h") or 0.0) * 3600.0
     if not s:
@@ -114,8 +115,8 @@ def route_epoch(c, model_epoch, t_start=None):
     if not c.get("fade_min") or t0 is None:
         return m + s
     t0, f = float(t0), float(c["fade_min"]) * 60.0
-    if m + s <= t0:                    # still on the full shift
-        return m + s
+    if m + s <= t0 and (1.0 + s / f > 0 or m <= t0 + f):   # still on the full shift (and
+        return m + s                   # never dips back under during a backward-running fade)
     if m <= t0 + f and 1.0 + s / f > 0:   # while fading: t - s * (1 - (t - t0) / f) = m
         return max(t0, (m + s + s * t0 / f) / (1.0 + s / f))
     return max(m, t0 + f)              # after the fade the model is read at route time

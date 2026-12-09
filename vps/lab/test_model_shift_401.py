@@ -131,3 +131,24 @@ def test_route_epoch_undoes_sample_epoch(corr):
         t = C.route_epoch(c, m, T0)
         assert abs(C.sample_epoch(c, t, T0) - m) < 1.0
         assert C.sample_epoch(c, t - 60, T0) < m              # the first time, not a later one
+
+
+def test_route_epoch_is_the_last_crossing_when_a_fast_fade_runs_model_time_backward():
+    # −6 h fading over 1 h: model time jumps back 5 h during the fade. Forecast start+3 h is read
+    # at start−3 h, then not again until route start+3 h: that is when it stays read for good.
+    c = C.normalize({"gfs": {"shift_h": -6, "fade_min": 60}})["gfs"]
+    m = T0 + 3 * H
+    t = C.route_epoch(c, m, T0)
+    assert abs(t - (T0 + 3 * H)) < 1.0
+    assert all(C.sample_epoch(c, t + k * 300, T0) >= m - 1.0 for k in range(0, 200))
+
+
+def test_the_cap_note_uses_the_last_crossing(monkeypatch):
+    monkeypatch.setattr(WF, "MAX_FRAMES_PER_MEMBER", 5)
+    src = _Src(_at(T0 - 12 * H))
+    corr = {"gfs": {"shift_h": -6, "fade_min": 60}}
+    m = _meta(src, corr, t1=T0 + 30 * H, tries=0)
+    _f, capped = WF._pick_fhrs(src, src.newest, T0, T0 + 36 * H)
+    assert capped == T0 + 3 * H                         # the 5 frames run out at forecast +3 h
+    assert m["capped_until"] == T0 + 3 * H              # not start−3 h, its first crossing
+    assert m["cap_note"].endswith(f"stops at {_at(T0 + 3 * H):%d %b %H:%MZ}")
