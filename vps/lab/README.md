@@ -712,6 +712,11 @@ and sent with every route run (`corrections` in `POST /api/optimize`). Applied i
 route rail ("Corrected forecast: GFS: 10° right"), the PDF route summary, and the run log; the
 Deploy plume says its lines are the raw forecasts. The playbook routes the raw blend for now.
 
+A "later" shift reads the model before the route starts. When the newest run starts after that
+time, an older run that covers it is used (and still reaches as far); when none can, the route
+notes say so ("GFS: no forecast run covers the 24 h shift, so it starts at …") (#401). Times in
+the route notes (frame cap, shift) are route times, allowing for the fade.
+
 ## Race documents (found 2026-06-17)
 
 **2026 Bayview Mackinac** (static — auto-fetch works):

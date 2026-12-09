@@ -119,6 +119,18 @@ check("offline picks the cycle the cache covers best", off.best_cached_cycle() =
 for f in windfield._fhrs_for_cycle(GFS, CYCLE, NOW, T1):
     write_grib(GFS._cache_path(CYCLE, f, "det", BOX), 4.2, 4.2)
 check("a newer cycle with as many frames wins", off.best_cached_cycle() == CYCLE)
+# #401: a +6 h shift reads the model from 6 h before the run. The old cycle is cached over that
+# shifted window, the new one over the run only: offline, the shifted model picks the old one.
+BOX_S = (46.5, 43.0, -84.0, -81.0)
+for f in windfield._fhrs_for_cycle(GFS, OLD, NOW - 6 * 3600, T1):
+    write_grib(GFS._cache_path(OLD, f, "det", BOX_S), 4.2, 4.2)
+for f in windfield._fhrs_for_cycle(GFS, CYCLE, NOW, T1):
+    write_grib(GFS._cache_path(CYCLE, f, "det", BOX_S), 4.2, 4.2)
+raw_s = W.sources_for(["gfs"], W.Budget(False), BOX_S, NOW, T1)[0]
+shift_s = W.sources_for(["gfs"], W.Budget(False), BOX_S, NOW, T1,
+                        corrections={"gfs": {"shift_h": 6}})[0]
+check("a time-shifted model counts frames in its shifted window (#401)",
+      raw_s.pick_cycle() == CYCLE and shift_s.pick_cycle() == OLD)
 api = W.ApiSource(models.MODELS["icon"], W.Budget(False))
 series, meta = api.load_series(BOX, NOW, T1)
 check("ICON/GEM offline → skipped, no call", series == {} and meta["skipped"] == "offline")

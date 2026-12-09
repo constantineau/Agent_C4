@@ -99,6 +99,28 @@ def sample_epoch(c, epoch, t_start=None):
     return epoch - c["shift_h"] * 3600.0 * weight(c, epoch, t_start)
 
 
+def route_epoch(c, model_epoch, t_start=None):
+    """#401: the inverse of `sample_epoch` — the first real (route) time at which the model is read
+    at `model_epoch` or later. A +6 h shift reads forecast 12:00Z at 18:00Z route time; the fade
+    brings that earlier. Each piece of the shift (full, fading, none) is linear in time, so the
+    first crossing is solved piece by piece."""
+    m = float(model_epoch)
+    s = ((c or {}).get("shift_h") or 0.0) * 3600.0
+    if not s:
+        return m
+    t0 = c.get("fade_from")
+    if t0 is None:
+        t0 = t_start
+    if not c.get("fade_min") or t0 is None:
+        return m + s
+    t0, f = float(t0), float(c["fade_min"]) * 60.0
+    if m + s <= t0:                    # still on the full shift
+        return m + s
+    if m <= t0 + f and 1.0 + s / f > 0:   # while fading: t - s * (1 - (t - t0) / f) = m
+        return max(t0, (m + s + s * t0 / f) / (1.0 + s / f))
+    return max(m, t0 + f)              # after the fade the model is read at route time
+
+
 def apply_uv(c, u, v, epoch, t_start=None):
     """Rotate + scale one model's (u, v) m/s at real time `epoch` (faded). → (u, v)."""
     if not c:

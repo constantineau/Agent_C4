@@ -114,7 +114,8 @@ sends (`vps/lab/app/wind/corrections.py`). `rotate_deg` + = wind shifted right, 
 as % of the forecast, `shift_h` + = the weather comes that many hours later, optional `fade_min`
 back to the raw forecast from `fade_from` (epoch s; null = now). They are applied in the shared wind
 field before the blend. The result's `corrections` names them in words, and the route warns
-"Corrected forecast: …". The Pi doesn't send any yet (iPad controls are a follow-up).
+"Corrected forecast: …". Offline, a time-shifted model picks its saved cycle by the frames in its
+shifted window (#401). The Pi doesn't send any yet (iPad controls are a follow-up).
 
 Result (`c4.reroute/v1`):
 

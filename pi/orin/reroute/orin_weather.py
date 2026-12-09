@@ -98,11 +98,14 @@ class GribSource:
     """A live GRIB model source behind the cache-first, budgeted rules (see the module doc).
     `alt_boxes`: other cached download boxes that hold this run's box. Their files serve too (the
     loader crops every frame to the course), so the plume's files count even when the run
-    downloads for its own box."""
+    downloads for its own box. `window`: the forecast times the loader will read (#401: a
+    time-shifted model reads before or after the run, `corrections.fetch_window`); default the run's.
+    The cached cycle is picked by the frames in that window; `now` stays the run's start."""
 
-    def __init__(self, src, budget, bbox, t_start, t_end, alt_boxes=()):
+    def __init__(self, src, budget, bbox, t_start, t_end, alt_boxes=(), window=None):
         self._src, self._budget = src, budget
         self._bbox, self._t0, self._t1 = bbox, t_start, t_end
+        self._w0, self._w1 = window or (t_start, t_end)
         self._alt = [tuple(b) for b in alt_boxes if tuple(b) != tuple(bbox) and _contains(b, bbox)]
         self.fell_back_to = None      # the cached cycle used after a live download came out short
 
@@ -118,7 +121,7 @@ class GribSource:
         return out
 
     def cached_count(self, cyc):
-        return len(set(WFM._fhrs_for_cycle(self._src, cyc, self._t0, self._t1))
+        return len(set(WFM._fhrs_for_cycle(self._src, cyc, self._w0, self._w1))
                    & self.cached().get(cyc, set()))
 
     def best_cached_cycle(self):
@@ -218,16 +221,21 @@ class ApiSource:
         return series, meta
 
 
-def sources_for(names, budget, bbox, t_start, t_end, known=()):
+def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None):
     """Wrapped sources for the model names (unknown names and ensembles are dropped). `known`:
-    the other cached boxes; those that hold `bbox` serve files too."""
+    the other cached boxes; those that hold `bbox` serve files too. `corrections`: the run's
+    manual model corrections (#401: a time-shifted model picks its cached cycle by the frames in
+    its shifted window, the one the loader reads)."""
+    corr = WFM.corr_mod.normalize(corrections)
     out = []
     for n in names:
         src = M.MODELS.get(n)
         if src is None or src.kind != "deterministic":
             continue
         out.append(ApiSource(src, budget) if hasattr(src, "load_series")
-                   else GribSource(src, budget, bbox, t_start, t_end, alt_boxes=known))
+                   else GribSource(src, budget, bbox, t_start, t_end, alt_boxes=known,
+                                   window=WFM.corr_mod.fetch_window(corr.get(n.lower()),
+                                                                    t_start, t_end)))
     return out
 
 
