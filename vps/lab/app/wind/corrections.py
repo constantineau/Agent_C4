@@ -84,14 +84,6 @@ def weight(c, epoch, t_start=None):
     return max(0.0, min(1.0, 1.0 - f))
 
 
-def fetch_window(c, t_start, t_end):
-    """The forecast valid times a model must be loaded over so its time shift has frames: a +6 h
-    shift reads the model 6 h before the route start, a −6 h one 6 h past the end. The fade only
-    ever shrinks the shift, so the full shift bounds it."""
-    sh = (c or {}).get("shift_h") or 0.0
-    return t_start - max(0.0, sh) * 3600.0, t_end + max(0.0, -sh) * 3600.0
-
-
 def sampled_window(c, t_start, t_end):
     """#401: the model times the route actually reads over [t_start, t_end], fade applied: a
     shift that has faded out by the start reads the route's own times. `sample_epoch` is linear
@@ -103,6 +95,37 @@ def sampled_window(c, t_start, t_end):
         ts += [t for t in (t0, t0 + c["fade_min"] * 60.0) if t_start < t < t_end]
     vals = [sample_epoch(c, t, t_start) for t in ts]
     return min(vals), max(vals)
+
+
+def gaps_past(c, model_epoch, t_start, t_end):
+    """#453: the route-time stretches of [t_start, t_end] that read the model past `model_epoch`
+    (e.g. the last frame the cap left), as [(lost, back)], `back` None when it never comes back.
+    A − shift that fades faster than its size can be past it at the start, back under it during
+    the fade and past it again later: both stretches are listed. `sample_epoch` is linear between
+    the fade's ends, so each piece is solved on its own."""
+    ts = [t_start, t_end]
+    if c and c.get("fade_min") and c.get("shift_h"):
+        t0 = c.get("fade_from")
+        t0 = t_start if t0 is None else t0
+        ts += [t for t in (t0, t0 + c["fade_min"] * 60.0) if t_start < t < t_end]
+    ts = sorted(set(ts))
+    m = float(model_epoch)
+    out = []
+    for a, b in zip(ts, ts[1:]):
+        ma, mb = sample_epoch(c, a, t_start), sample_epoch(c, b, t_start)
+        if ma <= m and mb <= m:
+            continue
+        if ma > m and mb > m:
+            lo, hi = a, b
+        elif ma > m:                       # falls back under during this piece
+            lo, hi = a, a + (b - a) * (ma - m) / (ma - mb)
+        else:                              # passes it during this piece
+            lo, hi = a + (b - a) * (m - ma) / (mb - ma), b
+        if out and abs(out[-1][1] - lo) < 1e-6:
+            out[-1] = (out[-1][0], hi)
+        else:
+            out.append((lo, hi))
+    return [(lo, None if hi >= t_end else hi) for lo, hi in out]
 
 
 def sample_epoch(c, epoch, t_start=None):
