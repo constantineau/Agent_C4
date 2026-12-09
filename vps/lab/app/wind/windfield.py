@@ -102,14 +102,8 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
     cycle = source.pick_cycle(min_horizon_h=need_h)
     r0, r1 = route or (t_start, t_end)
     shift = (corr or {}).get("shift_h") or 0.0
-    if shift > 0 and tries > 0 and cycle.timestamp() > t_start:
-        older = _cycle_covering(source, cycle, t_start, t_end)   # #401: the shift reads before
-        if older is not None:                                   # the newest run: use one older
-            if on_progress:
-                on_progress(f"{source.name}: {older:%HZ} run, so the {shift:g} h shift has wind")
-            cycle = older
-    series, loaded, expected, fallbacks = {}, 0, 0, 0
-    for attempt in range(tries + 1):
+
+    def load(cycle):
         fhrs, capped_until = _pick_fhrs(source, cycle, t_start, t_end)
         expected = len(fhrs) * max(1, len(members))
         series, loaded = {}, 0
@@ -129,11 +123,33 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
                 frames.sort(key=lambda fr: fr.valid_time)
                 series[(source.name, member)] = frames
                 loaded += len(frames)
-        if expected == 0 or loaded >= MIN_FRAME_FRAC * expected or attempt == tries:
+        return series, loaded, expected, capped_until
+
+    def enough(loaded, expected):
+        return expected == 0 or loaded >= MIN_FRAME_FRAC * expected
+
+    older = None
+    if shift > 0 and tries > 0 and cycle.timestamp() > t_start:
+        older = _cycle_covering(source, cycle, t_start, t_end)   # #401: the shift reads before
+    got = load(older) if older is not None else None             # the newest run: try one older
+    if got is not None and enough(got[1], got[2]):
+        cycle = older
+        if on_progress:
+            on_progress(f"{source.name}: {older:%HZ} run, so the {shift:g} h shift has wind")
+    elif got is not None:                     # its files aren't there: back to the newest run
+        got = None
+        if on_progress:
+            on_progress(f"{source.name}: {older:%HZ} run not there; newest run, without the early hours")
+    fallbacks = 0
+    for attempt in range(tries + 1):
+        if got is None:
+            got = load(cycle)
+        series, loaded, expected, capped_until = got
+        if enough(loaded, expected) or attempt == tries:
             break
         if on_progress:
             on_progress(f"{source.name}: sparse ({loaded}/{expected}) — retrying previous cycle")
-        cycle = source.prev_cycle(cycle)
+        cycle, got = source.prev_cycle(cycle), None
         fallbacks += 1
     meta = {"model": source.name, "cycle": cycle.strftime("%Y-%m-%d %HZ"),
             "members": len(members), "frames": loaded, "expected_frames": expected,
@@ -149,7 +165,8 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
     starts = corr_mod.route_epoch(corr, cycle.timestamp(), r0) if shift > 0 else r0
     if starts > r0:                   # #401: no run reaches back far enough for the shift
         meta["shift_note"] = (f"{str(source.name).upper()}: no forecast run covers the {shift:g} h "
-                              f"shift, so it starts at {_hm(min(starts, r1))}")
+                              "shift, so " + (f"it starts at {_hm(starts)}" if starts < r1
+                                              else "no wind on this route"))
         if on_progress:
             on_progress(meta["shift_note"])
     if on_progress:

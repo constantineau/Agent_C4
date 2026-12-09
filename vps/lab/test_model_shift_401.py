@@ -48,6 +48,16 @@ class _Src:
         return None
 
 
+class _Frame:
+    """A loaded frame stand-in (only its valid time is read here)."""
+
+    def __init__(self, vt):
+        self.valid_time = vt
+
+    def crop(self, bbox):
+        return self
+
+
 NEWEST = _at(T0 - 2 * H)       # the 06Z run, two hours before the route starts
 
 
@@ -56,8 +66,19 @@ def _meta(src, corr, t1=T0 + 24 * H, tries=1):
     return wf.meta[0]
 
 
-def test_a_big_shift_near_now_uses_an_older_run_that_covers_it():
-    m = _meta(_Src(NEWEST), {"gfs": {"shift_h": 24}})
+def _frames_load(monkeypatch):
+    monkeypatch.setattr(WF.grib.GribFrame, "from_file",
+                        staticmethod(lambda path, name, member, vt, parser=None: _Frame(vt)))
+
+
+class _AllFiles(_Src):
+    def fetch(self, *a, **k):
+        return "frame.grib2"
+
+
+def test_a_big_shift_near_now_uses_an_older_run_that_covers_it(monkeypatch):
+    _frames_load(monkeypatch)
+    m = _meta(_AllFiles(NEWEST), {"gfs": {"shift_h": 24}})
     # +24 h reads the model from 08Z yesterday: the newest run starts at 06Z today, so it has
     # nothing there. Yesterday's 06Z run does, and reaches past the route's end.
     assert m["cycle"] == f"{_at(T0 - 26 * H):%Y-%m-%d %HZ}"
@@ -152,3 +173,22 @@ def test_the_cap_note_uses_the_last_crossing(monkeypatch):
     assert capped == T0 + 3 * H                         # the 5 frames run out at forecast +3 h
     assert m["capped_until"] == T0 + 3 * H              # not start−3 h, its first crossing
     assert m["cap_note"].endswith(f"stops at {_at(T0 + 3 * H):%d %b %H:%MZ}")
+
+
+def test_an_older_run_with_no_files_falls_back_to_the_newest(monkeypatch):
+    # the older run covers the shift on paper, but its files aren't there: the newest run's
+    # forecast must not vanish from the route; it is used, and the gap is said
+    _frames_load(monkeypatch)
+
+    class _OnlyNewest(_Src):
+        def fetch(self, cycle, *a, **k):
+            return "frame.grib2" if cycle == self.newest else None
+
+    m = _meta(_OnlyNewest(NEWEST), {"gfs": {"shift_h": 24}})
+    assert m["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}" and m["frames"] > 0
+    assert m["shift_note"].startswith("GFS: no forecast run covers the 24 h shift")
+
+
+def test_a_shift_that_leaves_no_wind_on_the_whole_route_says_so():
+    m = _meta(_Src(NEWEST, horizon=30), {"gfs": {"shift_h": 24}}, t1=T0 + 6 * H)
+    assert m["shift_note"] == "GFS: no forecast run covers the 24 h shift, so no wind on this route"
