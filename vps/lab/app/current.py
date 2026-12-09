@@ -54,6 +54,10 @@ class CurrentField:
     def current_at(self, lat, lon, epoch):
         return (0.0, 0.0)
 
+    def max_drift_kn(self):
+        """The strongest current anywhere in the field at any time (kn): a proven bound."""
+        return 0.0
+
     def sample_grid(self, epoch, step_deg, bbox):
         """Set/drift on a lat/lon grid at one time → [{lat,lon,set,drift}]. Mirrors
         WindField.sample_grid (SAME lattice, so current arrows overlay the wind arrows) — for the
@@ -92,6 +96,9 @@ class ConstantCurrent(CurrentField):
 
     def current_at(self, lat, lon, epoch):
         return (self.set_deg, self.drift_kn)
+
+    def max_drift_kn(self):
+        return abs(self.drift_kn)
 
     def status(self):
         return {"loaded": True, "source": "constant", "set_deg": self.set_deg, "drift_kn": self.drift_kn}
@@ -134,6 +141,19 @@ class GLOFSCurrent(CurrentField):
                 return None
             out.append((c00 * (1 - fx) + c10 * fx) * (1 - fy) + (c01 * (1 - fx) + c11 * fx) * fy)
         return out[0], out[1]
+
+    def max_drift_kn(self):
+        """The strongest grid value over every slice (kn). `current_at` blends grid values
+        (bilinear in space, linear in time), and a blend is never stronger than its corners."""
+        if getattr(self, "_max_drift", None) is None:
+            m = 0.0
+            for _ep, u2d, v2d in self.slices:
+                for ur, vr in zip(u2d, v2d):
+                    for u, v in zip(ur, vr):
+                        if u > FILL and v > FILL and math.isfinite(u) and math.isfinite(v):
+                            m = max(m, math.hypot(u, v))
+            self._max_drift = m * 1.94384
+        return self._max_drift
 
     def current_at(self, lat, lon, epoch):
         sl = self.slices
