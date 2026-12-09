@@ -11,6 +11,7 @@ Made-up wind (no network, no shoreline data), sr33's polar via polar_fixture:
   4) #399: waiting for wind that fills in, the latest reverse departure, a narrow window far
      back, and a becalmed boat drifting with the current (both runs).
 """
+import math
 import os
 import tempfile
 
@@ -491,3 +492,68 @@ def test_current_fields_bound_their_strongest_drift():
     assert abs(f.max_drift_kn() - 0.5 * 1.94384) < 1e-9          # land cells left out
     assert all(f.current_at(la / 10, lo / 10, t)[1] <= f.max_drift_kn() + 1e-9
                for la in range(11) for lo in range(11) for t in (0, 1800, 3600))
+
+
+def test_retry_prices_the_departure_after_a_tack():
+    """A -> B on one tack, arriving at B at a bucket start b; B -> C is on the other tack, so it
+    leaves after a 120 s tack. B's wind is the same at b and b+60 but much better from b+180:
+    the retry at b+60 leaves (after the tack) at b+180. A retry that compared only the wind at
+    B's own time skipped it and left at b+300."""
+    b = math.floor(T0 / 60) * 60 + 600
+
+    def env(v, x):
+        if v == (0, 0):
+            return (60.0, 90.0, 0.0, 0.0, 0.0)            # the step north on tack -1
+        return ((40.0 if x >= b + 180 else 4.0), 270.0, 0.0, 0.0, 0.0)   # tack +1 from B
+
+    edges = {(0, 0): [((0, 1), 1.0, 0.0)], (0, 1): [((0, 2), 2.0, 0.0)], (0, 2): []}
+    fw = CRIT._forward(edges, env, _boat, (0, 0), b - 60, b + 4 * 3600, 120.0)
+    assert fw[((0, 1), -1)] == b
+    got = min(t for (n, _s), t in fw.items() if n == (0, 2))
+    assert got <= b + 60 + 120 + 180 + 1, (got - b)
+
+
+def test_reverse_keeps_an_earlier_departure_on_the_other_tack():
+    """v -> u -> mark, the boat leaving u on tack -1. Late, the wind at v puts the step on +1
+    (a tack at u, 300 s); earlier it is on -1 (no tack). The latest departure is on +1, but the
+    earlier one on -1 is still worth keeping: it saves the tack."""
+    eta = T0 + 20000.0
+
+    def env(v, x):
+        if v == (0, 0):
+            return (6.0, (270.0 if x >= eta - 600 - 960 else 90.0), 0.0, 0.0, 0.0)
+        return (6.0, 90.0, 0.0, 0.0, 0.0)
+
+    edges = {(0, 0): [((0, 1), 1.0, 0.0)], (0, 1): [((0, 0), 1.0, 180.0), ((0, 2), 1.0, 0.0)],
+             (0, 2): [((0, 1), 1.0, 180.0)]}
+    bw = CRIT._reverse(edges, env, lambda e, trk: (6.0, trk), (0, 2), eta, eta - 6 * 3600, 300.0)
+    tu = bw[((0, 1), -1)]
+    assert abs(tu - (eta - 600)) < 1.0
+    assert abs(bw[((0, 0), 1)] - (tu - 900)) < 1.0        # the latest, with a tack at u
+    assert ((0, 0), -1) in bw, "the earlier departure that saves the tack was dropped"
+    assert bw[((0, 0), -1)] > tu - 900 - 300
+
+
+class StrongTide(SlackTide):
+    """As SlackTide, but the water and the calm air both move east at 3 kn: one drift step
+    (1350 s) carries the boat about 1.6 cells, across the next cell."""
+
+    def wind_at(self, lat, lon, t):
+        return (3.0, 270.0) if t < T0 + 7200 else (10.0, 0.0)
+
+    def current_at(self, lat, lon, t):
+        return 90.0, 3.0
+
+
+def test_strong_drift_passes_every_cell_it_crosses():
+    g = CRIT._Grid(*S, *M)
+    tide = StrongTide()
+    at_, speed = CRIT._physics(tide, P, tide, None, 1.0, None, None)
+    env = CRIT._cached(g, at_)
+    edges = CRIT._edges(g, None)
+    drift = CRIT._Drift(g, None, env, speed, edges, 1350.0)
+    src = g.snap(*S)
+    mark = (src[0] + 1, src[1])
+    fw = CRIT._forward(edges, env, speed, src, T0, T0 + 12 * 3600, 30.0, 1350.0, drift=drift)
+    got = fw.get((mark, 0))
+    assert got is not None and got < T0 + 1350, "drifted across the mark's cell without reaching it"

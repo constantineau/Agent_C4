@@ -291,14 +291,15 @@ def _forward(edges, env, speed, src, t0, horizon, tack_s, wait_s=None, vmax=None
         if e is None or not out:
             continue
         nxt = (math.floor(t / bucket_s) + 1) * bucket_s
-        if rt is not None and t == rt[0] and e == rt[1]:
-            # the same wind as the last try: leaving later just arrives later. Try again next
-            # bucket while some step could still pay (the wind may change)
+        ek = (e, env(u, t + tack_s)) if s and tack_s else (e, None)
+        if rt is not None and t == rt[0] and ek == rt[1]:
+            # the same wind as the last try, now and after a tack: leaving later just arrives
+            # later. Try again next bucket while some step could still pay (the wind may change)
             vm = vmax() if vmax else 0.0
             until = max(_fwd_bound(best, v, None, tack_s) - (nm / vm * 3600.0 if vm > 0 else 0.0)
                         for v, nm, _b in out)
             if nxt < until:
-                retry[(u, s)] = (nxt, e, until)
+                retry[(u, s)] = (nxt, ek, until)
                 heapq.heappush(pq, (nxt, u, s))
             continue
         vm = vmax() if vmax else 0.0
@@ -348,7 +349,7 @@ def _forward(edges, env, speed, src, t0, horizon, tack_s, wait_s=None, vmax=None
                 heapq.heappush(pq, (tw, w, s))
             continue
         if nxt < until:                                   # leaving a bucket later might still pay
-            retry[(u, s)] = (nxt, e, until)
+            retry[(u, s)] = (nxt, ek, until)
             heapq.heappush(pq, (nxt, u, s))
     return best
 
@@ -439,8 +440,10 @@ def _reverse(edges, env, speed, dst, eta, horizon, tack_s, vmax=None, drift=None
                 return                                    # nothing left that could help v
             got = _probe_bucket(env, speed, v, track, nm, t, s, tack_s, k, hi, floor, bucket_s)
             if got:
+                # the latest on this tack; an earlier one on the other tack can still pay (it may
+                # save a tack at u), so go on until neither tack can improve
                 relax(v, got[1] or s, got[0])
-                return
+                stop = max(floor, _bwd_bound(best, v, None, tack_s))
             k -= 1
         hi = min((k + 1) * bucket_s - _EPS, t - lb)
         if hi > stop:
@@ -495,6 +498,25 @@ class _Drift:
         a = math.radians(e[2])
         return lat + d * math.cos(a) / 60.0, lon + d * math.sin(a) / self.g.kx
 
+    def _trace(self, la, lo, lb, lob, ta, tb):
+        """Every grid node the drift from (la, lo) at ta to (lb, lob) at tb passes over, in order,
+        with when it gets there: [(node, t)] (the start's own node left out; a strong current can
+        cross several cells in one step). Second value False if it leaves the grid or water."""
+        g = self.g
+        dist = math.hypot((lb - la) * 60.0, (lob - lo) * g.kx)
+        n = max(1, int(math.ceil(dist / (g.cell / 4.0))))
+        first = self._node(la, lo)
+        last, out = first, []
+        for k in range(1, n + 1):
+            f = k / n
+            node = self._node(la + (lb - la) * f, lo + (lob - lo) * f)
+            if node is None:
+                return out, False
+            if node != last:
+                out.append((node, ta + (tb - ta) * f))
+                last = node
+        return out, True
+
     def _crosses(self, la, lo, lb, lob):
         return bool(self.obstacles) and self.obstacles.crosses(la, lo, lb, lob)
 
@@ -511,12 +533,15 @@ class _Drift:
             nlat, nlon = self._moved(lat, lon, e, 1.0)
             if self._crosses(lat, lon, nlat, nlon):
                 return None, passed
+            if t + self.wait_s > horizon:
+                return None, passed
+            cells, ok = self._trace(lat, lon, nlat, nlon, t, t + self.wait_s)
+            if not ok:
+                passed.extend(cells)
+                return None, passed
+            passed.extend(cells[:-1])                     # crossed on the way
             lat, lon, t = nlat, nlon, t + self.wait_s
-            if t > horizon:
-                return None, passed
-            w = self._node(lat, lon)
-            if w is None:
-                return None, passed
+            w = cells[-1][0] if cells else node
             calm = self._calm(w, t)
             if calm is None:
                 return None, passed
@@ -547,6 +572,8 @@ class _Drift:
                     return out
             if self._crosses(plat, plon, lat, lon) or not self._calm(p, tp):
                 return out            # a boat there sails; it doesn't drift
+            cells, _ok = self._trace(plat, plon, lat, lon, tp, t)
+            out.extend(cells[:-1])    # crossed on the way down to here
             out.append((p, tp))
             lat, lon, t = plat, plon, tp
 
