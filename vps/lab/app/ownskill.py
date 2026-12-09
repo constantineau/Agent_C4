@@ -259,8 +259,10 @@ def score(bins, forecasts, t0, t1, bin_s=BIN_S):
                                        sum(math.cos(math.radians(x)) for x in dirs))) if dirs else 0.0)
         common = {"tws_kn": round(spd, 2), "twd_deg": round(dro, 1), "models": len(over)}
     for m in scored_m:
+        rel = common is not None and m in over
         out[m]["vector_rmse_rel_kn"] = (_stats(over[m], common["tws_kn"], common["twd_deg"])
-                                        ["vector_rmse_kn"] if common and m in over else None)
+                                        ["vector_rmse_kn"] if rel else None)
+        out[m]["n_rel"] = len(over[m]) if rel else 0     # the shared samples behind that score
     return out, common
 
 
@@ -354,10 +356,14 @@ def save_run(area_key, report, race_id=None, recording=None, boat_id=None, label
                            AND recording IS ? AND boat_id IS ? ORDER BY id""",
                         (area_key, race_id, recording, boat_id)).fetchall()
         trusted = 1 if report.get("trusted") else 0
+        kept = []
         if old:
             # updated in place: an archived debrief's buttons hold this id (Codex on #459), and
             # `use` (left out or not) is the navigator's call, so it stays
             rid = old[0][0]
+            prev = c.execute("SELECT report_json, created_at FROM own_skill_runs WHERE id=?",
+                             (rid,)).fetchone()
+            report, kept = _merge_kept(json.loads(prev[0] or "{}"), prev[1], report)
             c.execute("""UPDATE own_skill_runs SET label=?, created_at=?, trusted=?, report_json=?
                          WHERE id=?""", (label, time.time(), trusted, json.dumps(report), rid))
             if len(old) > 1:          # duplicates from before this rule: keep the first
@@ -370,8 +376,32 @@ def save_run(area_key, report, race_id=None, recording=None, boat_id=None, label
                              json.dumps(report))).lastrowid
         _log(c, area_key, "replaced" if old else "added",
              f"{label or race_id or 'sail'}: " + ", ".join(
-                 f"{r['model']} {r['vector_rmse_kn']} kn" for r in report.get("models") or []))
+                 f"{r['model']} {r['vector_rmse_kn']} kn" for r in report.get("models") or [])
+             + (f"; kept {', '.join(m.upper() for m in kept)} from the earlier run (not fetched "
+                "this time)" if kept else ""))
         return rid
+
+
+def _merge_kept(prev, prev_at, new):
+    """A re-run that couldn't fetch a model (the forecast archive partly down) keeps that model's
+    scores and samples from the earlier run; refreshed models replace theirs (Codex on #459).
+    → (merged report, [kept model names])."""
+    have = {r["model"] for r in new.get("models") or []}
+    kept_rows = [dict(r, kept_from=r.get("kept_from") or prev_at)
+                 for r in prev.get("models") or [] if r.get("model") not in have]
+    if not kept_rows:
+        return new, []
+    names = [r["model"] for r in kept_rows]
+    out = dict(new, models=list(new.get("models") or []) + kept_rows)
+    # their raw samples ride along: {model: [[t, log tws, log twd, [fc tws, fc twd]]]}
+    kb = dict(prev.get("kept_bins") or {})
+    for m in names:
+        if m not in kb:
+            kb[m] = [[b.get("t"), b.get("tws"), b.get("twd"), (b.get("fc") or {}).get(m)]
+                     for b in prev.get("bins") or [] if (b.get("fc") or {}).get(m)]
+    out["kept_bins"] = {m: v for m, v in kb.items() if m in names}
+    out["missing"] = [m for m in (new.get("missing") or []) if m not in names]
+    return out, names
 
 
 def set_enabled(area_key, enabled):
@@ -408,11 +438,13 @@ def area_state(area_key, with_log=True):
     for r in rows:
         rep = json.loads(r[7] or "{}")
         runs.append({"id": r[0], "label": r[1], "race_id": r[2], "recording": r[3],
+                     "race_t": (rep.get("window") or [None])[0] or r[3],   # when it was sailed
                      "created_at": r[4], "trusted": bool(r[5]), "use": bool(r[6]),
                      "hours": rep.get("hours"),
                      "models": [{k: m.get(k) for k in ("model", "n", "coverage", "tws_bias_kn",
                                                        "tws_rms_kn", "twd_bias_deg", "twd_rms_deg",
-                                                       "vector_rmse_kn", "vector_rmse_rel_kn")}
+                                                       "vector_rmse_kn", "vector_rmse_rel_kn",
+                                                       "n_rel", "kept_from")}
                                 for m in rep.get("models") or []]})
     return {"area_key": area_key, "enabled": bool(en and en[0]), "changed_at": en[1] if en else None,
             "runs": runs, "log": [{"at": a, "action": b, "detail": d} for a, b, d in lg]}
@@ -434,32 +466,45 @@ def run_for(area_key, race_id, recording, boat_id=None):
 
 
 # ------------------------------------------------------------------------------------- pooling
-def pooled(area_key):
+def _counts(run, before):
+    """Does this run count toward weights for a route on `before` (epoch; None = any time)? Only
+    races sailed before it: a backtest must not learn from later debriefs (Codex on #459)."""
+    if not (run["use"] and run["trusted"]):
+        return False
+    if before is None:
+        return True
+    return run.get("race_t") is not None and run["race_t"] < before
+
+
+def pooled(area_key, before=None):
     """Our log's evidence for the blend, per model, over the area's runs that count (trusted, not
-    left out) — or {} when the area is switched off. → {model: {w, vector_rmse_kn, races, hours,
-    newest}}; `w` is in shore-match units (hours × OWN_HOUR_WEIGHT, each race capped)."""
+    left out, sailed before `before` when given) — or {} when the area is switched off. →
+    {model: {w, vector_rmse_kn, races, hours, newest}}; `w` is in shore-match units (hours of
+    shared samples × OWN_HOUR_WEIGHT, each race capped)."""
     st = area_state(area_key, with_log=False)
     if not st["enabled"]:
         return {}
     acc = {}
     for run in st["runs"]:
-        if not (run["use"] and run["trusted"]):
+        if not _counts(run, before):
             continue
         for m in run["models"]:
             # a relative error of 0 is real (every model shared the same offset): keep it. None:
             # no second model on the same samples, so nothing to compare against — not counted
             # (the absolute error would carry the sensor's offset into the weights)
             rm = m.get("vector_rmse_rel_kn")
-            if rm is None or not m.get("n"):
+            # weighed by the shared samples the relative score is built on, not every match
+            n = m.get("n_rel") if m.get("n_rel") is not None else m.get("n")
+            if rm is None or not n:
                 continue
-            h = min(RACE_CAP_H, m["n"] * BIN_S / 3600.0)
+            h = min(RACE_CAP_H, n * BIN_S / 3600.0)
             a = acc.setdefault(m["model"], {"w": 0.0, "sse": 0.0, "races": 0, "hours": 0.0,
                                             "newest": 0.0})
             w = h * OWN_HOUR_WEIGHT
             a["w"] += w
             a["sse"] += w * rm * rm
             a["races"] += 1
-            a["hours"] += m["n"] * BIN_S / 3600.0
+            a["hours"] += n * BIN_S / 3600.0
             a["newest"] = max(a["newest"], run["created_at"] or 0.0)
     return {m: {"w": round(a["w"], 2), "vector_rmse_kn": round(math.sqrt(a["sse"] / a["w"]), 2),
                 "races": a["races"], "hours": round(a["hours"], 1), "newest": a["newest"]}
@@ -492,15 +537,17 @@ def combine(shore, own):
     return out
 
 
-def for_blend(area_key, models):
-    """(pooled evidence for `models`, info for the blend notes). Never raises: any trouble is
-    'not used'. info = {enabled, used, races, hours, newest, counted_runs, note}."""
+def for_blend(area_key, models, before=None):
+    """(pooled evidence for `models`, info for the blend notes). `before`: the route's start
+    (epoch); only races sailed before it count. Never raises: any trouble is 'not used'.
+    info = {enabled, used, races, hours, newest, counted_runs, note}."""
     try:
         st = area_state(area_key, with_log=False)
-        own = {m: o for m, o in pooled(area_key).items() if m in set(models)} if st["enabled"] else {}
+        own = ({m: o for m, o in pooled(area_key, before).items() if m in set(models)}
+               if st["enabled"] else {})
     except Exception:                              # noqa: BLE001
         return {}, {"enabled": False, "used": False, "note": None}
-    counted = [r for r in st["runs"] if r["use"] and r["trusted"]]
+    counted = [r for r in st["runs"] if _counts(r, before)]
     info = {"enabled": st["enabled"], "used": bool(own), "runs": len(st["runs"]),
             "counted_runs": len(counted),
             "hours": round(sum(r.get("hours") or 0 for r in counted), 1),

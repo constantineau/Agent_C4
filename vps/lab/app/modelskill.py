@@ -652,7 +652,10 @@ def venue_weights(venue, models=DEFAULT_MODELS, race_date=None, refresh=True):
     build_windfield; `table` is the sorted per-model scorecard for the UI. enabled=False => identity."""
     # #383: our own logged wind, pooled in when the area's switch is on (ownskill.combine)
     from . import ownskill
-    own, own_info = ownskill.for_blend(venue["key"], models) if venue else ({}, None)
+    # a route on a past date (a backtest) only learns from races sailed before that date
+    before = (dt.datetime(race_date.year, race_date.month, race_date.day,
+                          tzinfo=dt.timezone.utc).timestamp() if race_date else None)
+    own, own_info = ownskill.for_blend(venue["key"], models, before) if venue else ({}, None)
     if not WEIGHTING_ON or not venue or not (venue.get("station") or own):
         return {"enabled": False, "reason": ("disabled" if not WEIGHTING_ON else "no obs station"),
                 "venue_key": (venue or {}).get("key"), "model_weights": {}, "model_bias": {}, "table": [],

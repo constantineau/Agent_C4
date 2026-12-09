@@ -326,3 +326,67 @@ def test_two_boats_same_race_and_recording_are_separate():
     assert ownskill.run_for(key, "r1", T0, "boat-b")["use"] is True
     assert ownskill.save_run(key, rep, race_id="r1", recording=T0, boat_id="boat-b") == b
     assert len(ownskill.area_state(key)["runs"]) == 2
+
+
+def test_pooling_weighs_by_shared_samples():
+    """The relative score uses only the shared samples: pooling weighs it by those (Codex round 3)."""
+    tr = make_track(hours=6)
+    bins = ownskill.log_bins(tr, T0, T0 + 6 * 3600)["bins"]
+    n = len(bins)
+    fcs = {"gfs": [(14.0, 200.0)] * n,                                   # everywhere
+           "hrrr": [(13.0, 200.0) if i < 12 else None for i in range(n)]}  # first 2 h only
+    out, _common = ownskill.score(bins, fcs, T0, T0 + 6 * 3600)
+    assert out["gfs"]["n"] == n and out["gfs"]["n_rel"] == 12
+    key = "vtest10"
+    ownskill.set_enabled(key, True)
+    ownskill.save_run(key, {"available": True, "trusted": True, "hours": 6,
+                            "window": [T0, T0 + 6 * 3600],
+                            "models": [{"model": m, **st} for m, st in out.items()]},
+                      race_id="r1", recording=T0)
+    p = ownskill.pooled(key)
+    assert p["gfs"]["w"] == pytest.approx(2.0 * ownskill.OWN_HOUR_WEIGHT)
+    assert p["gfs"]["hours"] == pytest.approx(2.0)
+
+
+def test_rerun_keeps_models_it_could_not_fetch():
+    key = "vtest11"
+    full = ownskill.score_race(make_track(), T0, T0 + H * 3600, ["gfs", "ecmwf", "icon"],
+                               fetch=stub_fetch({**FC, "icon": (12.5, 205.0)}))
+    rid = ownskill.save_run(key, full, race_id="r1", recording=T0)
+    part = ownskill.score_race(make_track(), T0, T0 + H * 3600, ["gfs", "ecmwf", "icon"],
+                               fetch=stub_fetch({"gfs": (11.0, 195.0), "ecmwf": (13.0, 205.0)}))
+    assert "icon" in part["missing"]
+    assert ownskill.save_run(key, part, race_id="r1", recording=T0) == rid
+    run = ownskill.area_state(key)["runs"][0]
+    by = {m["model"]: m for m in run["models"]}
+    assert set(by) == {"gfs", "ecmwf", "icon"}
+    assert by["gfs"]["tws_bias_kn"] == pytest.approx(-1.0, abs=0.01)       # refreshed
+    assert by["icon"]["kept_from"] and by["icon"]["tws_bias_kn"] == pytest.approx(0.5, abs=0.01)
+    assert by["gfs"].get("kept_from") is None
+    import json as _json
+    import sqlite3 as _sq
+    with _sq.connect(modelskill.SKILL_DB) as c:
+        rep = _json.loads(c.execute("SELECT report_json FROM own_skill_runs WHERE id=?",
+                                    (rid,)).fetchone()[0])
+    assert rep["kept_bins"]["icon"] and rep["kept_bins"]["icon"][0][3] == [12.5, 205.0]
+    assert "icon" not in rep["missing"]
+    assert any("kept ICON" in x["detail"] for x in ownskill.area_state(key)["log"])
+
+
+def test_backtest_only_learns_from_earlier_races():
+    key = "vtest12"
+    ownskill.set_enabled(key, True)
+    later = T0 + 30 * 86400
+    rep = {"available": True, "trusted": True, "hours": 6, "window": [later, later + 6 * 3600],
+           "models": [{"model": "gfs", "n": 36, "n_rel": 36, "vector_rmse_kn": 1.0,
+                       "vector_rmse_rel_kn": 1.0},
+                      {"model": "ecmwf", "n": 36, "n_rel": 36, "vector_rmse_kn": 3.0,
+                       "vector_rmse_rel_kn": 3.0}]}
+    ownskill.save_run(key, rep, race_id="r2", recording=later)
+    v = {"key": key, "label": key, "station": None, "stations": []}
+    route_day = dt.datetime.fromtimestamp(T0, dt.timezone.utc).date()      # before the debriefed race
+    w = modelskill.venue_weights(v, models=("gfs", "ecmwf"), race_date=route_day, refresh=False)
+    assert not w["enabled"] and not (w["own_skill"] or {}).get("used")
+    after = (dt.datetime.fromtimestamp(later, dt.timezone.utc) + dt.timedelta(days=1)).date()
+    w2 = modelskill.venue_weights(v, models=("gfs", "ecmwf"), race_date=after, refresh=False)
+    assert w2["own_skill"]["used"]
