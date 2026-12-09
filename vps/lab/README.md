@@ -128,8 +128,9 @@ cheap.
   and blend weight), start offsets, boat speed %, wind speed %, wind shift °. 1 + the values on
   each axis, capped (default 24, hard 40). Weather, current, sea state and chart load once; each
   run is `routerun.run_course` on a view of that field. Table: finish, time vs baseline, side;
-  rows within the tie threshold are a tie: the router check's measured spread on the baseline's
-  time (`valsuite.tie_for`, #418), else `study.TIE_MIN` (5 min) while it has no results. The runs
+  rows within the tie threshold are a tie: the router check's spread on our own races applied to
+  the baseline's time, capped at 3% and never under `study.TIE_MIN` (`valsuite.tie_for`, #418);
+  5 min until 3 of our races are checked. The runs
   draw as a fan on the Gameplan map.
 - **Degraded-field honesty:** a coverage gate + route-sanity guard flag `degraded` + warnings when
   the field is thin. There is no made-up wind (#203, #220): where no forecast reaches, the router
@@ -689,8 +690,11 @@ retro batch's own `gun_forecast` runs vs the tracker's elapsed times; a run re-r
 races scored once in Retro, which ties them to a library course). Own cases are our recordings
 of a library race, routed with `routerun.run_course` on the active boat; the sailed time is gun
 to the first fix within 0.5 nm of the finish after 80% of the course's length. Reports each
-case's error and the spread (stdev of the % error); the Study tie uses the spread from 3 cases
-up. Results: `last.json` + `history.json` under the retro volume's `valsuite/`.
+case's error and the spread (stdev of the % error), over all cases and over our own recordings.
+The Study tie uses OUR spread only (the fleet's holds crew speed) from 3 of our races up, capped
+at 3% of the baseline time and never under 5 min; the note says which. The retro fleet batch
+and the check share one file lock on the retro volume (`retrostore.batch_lock`), across the Lab
+jobs and the nightly CLI, so their routes never mix. Results: `last.json` + `history.json` under the retro volume's `valsuite/`.
 `GET /api/valsuite`, `POST /api/valsuite/run` (background job). Nightly: the systemd timer in
 `tools/valsuite/systemd/` runs `python -m app.valsuite run` in the Lab container (not enabled by
 default; install steps in the unit file).

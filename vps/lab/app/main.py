@@ -1682,12 +1682,10 @@ async def valsuite_get(job_id: str = ""):
 @app.post("/api/valsuite/run")
 async def valsuite_run(body: dict = None):
     """Start the router check as a background job (re-routing the fleets takes a while). Refused
-    while a retro fleet batch runs (both write the fleet routes) or another check runs (the
-    nightly)."""
+    while a retro fleet batch or another check (the nightly) holds the shared batch lock; the run
+    itself takes that lock, so neither can start under it."""
     from . import jobs, valsuite
     b = body or {}
-    if jobs.status("retro_fleet").get("state") == "running":
-        return {"ok": False, "note": "A retro fleet batch is running. Try after it ends."}
     if valsuite.running():
         return {"ok": False, "note": valsuite.BUSY}
     refresh = bool(b.get("refresh", True))

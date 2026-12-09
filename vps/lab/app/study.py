@@ -27,8 +27,8 @@ from . import optimizer, routerun
 MAX_RUNS = 40                 # hard ceiling, whatever the caller asks
 DEFAULT_CAP = 24
 # Two routes closer than this many minutes count as a tie. The router check (#418, valsuite.py)
-# measures the router's spread on past races; with its results the tie is that spread on this
-# route's time (`valsuite.tie_for`). This rough constant is the fallback until it has results.
+# measures the router's spread on our own past races; with enough of them the tie is that spread
+# on this route's time, capped (`valsuite.tie_for`). This rough constant is the default and floor.
 TIE_MIN = 5.0
 TIE_NOTE = ("Within about {m:g} min counts as a tie. Rough: the router can't yet tell close "
             "routes apart on some boats and shifty beats.")
@@ -382,14 +382,14 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
 
 
 def tie_threshold(hours):
-    """(tie_min, note) for a baseline of `hours`: the router check's measured spread on that time
-    (#418), or (TIE_MIN, None) — the rough default and its note — while it has no results."""
+    """(tie_min, note) for a baseline of `hours`: the router check's measured spread on our own
+    races, capped and floored (`valsuite.tie_for`, #418), or the default TIE_MIN with its note
+    while it has too few. An unreadable results file falls back to TIE_MIN and the old note."""
     try:
         from . import valsuite
-        m, note = valsuite.tie_for(hours)
+        return valsuite.tie_for(hours)
     except Exception:  # noqa: BLE001 — an unreadable results file must not sink a study
-        m, note = None, None
-    return (m, note) if m is not None else (TIE_MIN, None)
+        return TIE_MIN, None
 
 
 def fan(rows):

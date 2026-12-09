@@ -23,7 +23,7 @@ check("none yet", V.summaryText(null) === "No races compared yet.");
 const s = { n: 5, spread_pct: 7.9, bias_pct: -4.2, p10_pct: -10, p90_pct: 6 };
 check("spread and bias in words", V.summaryText(s).includes("5 races compared") &&
   V.summaryText(s).includes("Spread ±7.9%") && V.summaryText(s).includes("4.2% faster"));
-check("too few for the Study tie", V.summaryText({ n: 2, spread_pct: 3, bias_pct: 1 }).includes("Too few"));
+check("overall line doesn't claim the tie", !V.summaryText({ n: 2, spread_pct: 3, bias_pct: 1 }).includes("tie"));
 
 console.log("table");
 const last = { ran_at: 1793560000, summary: s,
@@ -39,6 +39,20 @@ check("names escaped", h.includes("Alpha &lt;b") && !h.includes("Alpha <b>"));
 check("spread range and when it ran", h.includes("between −10.0% and +6.0%") && h.includes("Ran "));
 check("left-out cases say why", h.includes("Left out (1)") && h.includes("Never reached the finish."));
 check("no results: says so", V.resultsHtml(null, esc).includes("No results yet"));
+
+console.log("our spread sets the tie; refresh failures show (#454)");
+const l2 = Object.assign({}, last, {
+  summary_own: { n: 4, spread_pct: 1.3, bias_pct: -0.5 },
+  refreshed: [{ race: "yb1", ran: 1, failed: [{ boat: "Golf", note: "route incomplete" }], note: null },
+    { race: "yb2", ran: 0, failed: [], note: "gun wind field failed" },
+    { race: "yb3", ran: 3, failed: [], note: null }] });
+const h2 = V.resultsHtml(l2, esc);
+check("our races line with the tie", h2.includes("Our races: 4") && h2.includes("±1.3%") && h2.includes("sets the Study tie"));
+check("fleet doesn't set the tie", h2.includes("Fleet spread includes crew speed"));
+check("too few of ours: says the default", V.resultsHtml(Object.assign({}, last, { summary_own: { n: 1 } }), esc).includes("default 5 min"));
+check("failed re-route boats listed", h2.includes("Golf") && h2.includes("route incomplete"));
+check("failed race listed", h2.includes("yb2") && h2.includes("gun wind field failed"));
+check("clean race not listed as a problem", !h2.includes("yb3"));
 
 console.log("wiring");
 const html = fs.readFileSync(path.join(__dirname, "web", "index.html"), "utf8");

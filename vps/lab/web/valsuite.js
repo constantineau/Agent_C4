@@ -36,8 +36,25 @@ const Valsuite = (function () {
     if (s.bias_pct != null) parts.push(s.bias_pct < 0
       ? `Routes are ${Math.abs(s.bias_pct).toFixed(1)}% faster than boats sail (typical).`
       : `Routes are ${s.bias_pct.toFixed(1)}% slower than boats sail (typical).`);
-    if (s.n < 3) parts.push("Too few to set the Study tie.");
     return parts.join(" ");
+  }
+
+  // our own races: the only spread that sets the Study tie (the fleet's holds crew speed)
+  function ownText(o) {
+    if (!o || (o.n || 0) < 3 || o.spread_pct == null)
+      return `Our races: ${(o && o.n) || 0}. The Study tie stays at the default 5 min until 3 are checked.`;
+    return `Our races: ${o.n}, spread ±${o.spread_pct.toFixed(1)}%. This sets the Study tie (at most 3% of the route).`;
+  }
+
+  // re-routes that didn't go through, so stale routes aren't mistaken for today's router
+  function refreshHtml(refreshed, esc) {
+    const items = [];
+    (refreshed || []).forEach((r) => {
+      if (r.note) items.push(`<li>${esc(r.race)}: ${esc(r.note)}</li>`);
+      (r.failed || []).forEach((f) => items.push(`<li>${esc(r.race)} · ${esc(f.boat || "")}: ${esc(f.note || "")}</li>`));
+    });
+    return items.length ? `<details class="vc-skip" open><summary>Re-route problems (${items.length})</summary>
+      <div class="muted">These keep their older route.</div><ul>${items.join("")}</ul></details>` : "";
   }
 
   function resultsHtml(last, esc) {
@@ -51,7 +68,10 @@ const Valsuite = (function () {
       `<li>${esc(SOURCE[k.source] || k.source)} · ${esc(k.race)}${k.boat ? " · " + esc(k.boat) : ""}: ${esc(k.note || "")}</li>`).join("");
     return `<div class="vc-sum"><b>${esc(summaryText(s))}</b>
         ${s.p10_pct != null ? `<span class="muted">Most fall between ${fmtPct(s.p10_pct)} and ${fmtPct(s.p90_pct)}.</span>` : ""}
+        <span>${esc(ownText(last.summary_own))}</span>
+        <span class="muted">Fleet spread includes crew speed, so it doesn't set the tie.</span>
         <span class="muted">Ran ${esc(fmtWhen(last.ran_at))}.</span></div>
+      ${refreshHtml(last.refreshed, esc)}
       ${rows ? `<div class="vc-scroll"><table class="vc-table">
         <thead><tr><th>From</th><th>Race</th><th>Boat</th><th class="num">Sailed</th><th class="num">Routed</th>
         <th class="num">Error</th><th class="num">%</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
@@ -62,7 +82,7 @@ const Valsuite = (function () {
     const d = V.data || {};
     return `<div class="card vc"><h3>Router check</h3>
       <div class="muted" style="font-size:13px">Past races routed on the forecast known at the gun, against the times sailed.
-        ${qhelp("The router never sees the track. Fleet boats use their ORC polar; our own recordings use the active boat. The spread sets the Study's tie: two routes closer than that can't be told apart. Runs nightly.")}</div>
+        ${qhelp("The router never sees the track. Fleet boats use their ORC polar; our own recordings use the active boat. Our races' spread sets the Study's tie: two routes closer than that can't be told apart. Runs nightly.")}</div>
       <div style="margin:8px 0"><button class="primary" ${V.running ? "disabled" : ""} onclick="Valsuite.run()">${V.running ? "Running…" : "Run now"}</button>
         <span class="muted vc-msg">${esc(V.msg || "")}</span></div>
       ${resultsHtml(d.last, esc)}
@@ -115,7 +135,7 @@ const Valsuite = (function () {
     }
   }
 
-  return { render, run, resultsHtml, summaryText, fmtH, fmtMin, fmtPct, V };
+  return { render, run, resultsHtml, summaryText, ownText, refreshHtml, fmtH, fmtMin, fmtPct, V };
 })();
 
 function renderValsuite() { return Valsuite.render(); }

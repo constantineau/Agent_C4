@@ -54,34 +54,63 @@ def test_summarize_bias_and_spread():
 
 
 # ---- the Study's tie threshold (#414's hook) ----------------------------------------------------
-def test_tie_for_needs_enough_results():
-    assert valsuite.tie_for(10.0, results=None) == (None, None)     # no file yet
-    few = {"summary": {"n": 2, "spread_pct": 4.0}}
-    assert valsuite.tie_for(10.0, results=few) == (None, None)
-    ok = {"summary": {"n": 8, "spread_pct": 4.0}}
-    m, note = valsuite.tie_for(10.0, results=ok)
-    assert m == 24.0                                                # 4% of 10 h
-    assert "24 min" in note and "8 past races" in note and "4%" in note
-    assert valsuite.tie_for(None, results=ok) == (None, None)
+def _res(own, fleet=()):
+    cases = ([valsuite.case_row("own", "r", str(i), 10.0, 10.0 * (1 + p / 100), basis="g")
+              for i, p in enumerate(own)]
+             + [valsuite.case_row("fleet", "f", str(i), 10.0, 10.0 * (1 + p / 100), basis="g")
+                for i, p in enumerate(fleet)])
+    return {"summary": valsuite.summarize(cases),
+            "summary_own": valsuite.summarize([c for c in cases if c["source"] == "own"])}
+
+
+def test_tie_comes_from_our_recordings_only():
+    # crew speed is in the fleet spread: a wide fleet doesn't drive the tie (#454)
+    wide_fleet = _res(own=[-1, 0], fleet=[-15, -8, 0, 8, 15])
+    m, note = valsuite.tie_for(10.0, results=wide_fleet)
+    assert m == valsuite.TIE_FLOOR_MIN and "default 5 min" in note
+    m, note = valsuite.tie_for(10.0, results=None)
+    assert m == valsuite.TIE_FLOOR_MIN and "default 5 min" in note
+
+
+def test_tie_measured_capped_and_floored():
+    own = _res(own=[-1, 0, 1, 2])                                  # stdev 1.29%
+    m, note = valsuite.tie_for(10.0, results=own)
+    assert m == pytest.approx(7.7) and "±7.7 min" in note and "4 of our races" in note
+    assert "capped" not in note
+    wide = _res(own=[-10, -5, 0, 5, 10])                           # 7.9%: capped at 3%
+    m, note = valsuite.tie_for(10.0, results=wide)
+    assert m == pytest.approx(18.0) and "capped" in note
+    m, note = valsuite.tie_for(1.0, results=own)                   # 0.8 min: the 5 min floor
+    assert m == valsuite.TIE_FLOOR_MIN and "5 min" in note
+    assert valsuite.tie_for(None, results=own)[0] == valsuite.TIE_FLOOR_MIN
 
 
 def test_study_uses_measured_tie_or_falls_back(tmp_store):
-    assert study.tie_threshold(10.0) == (study.TIE_MIN, None)      # no results: the rough 5 min
-    cases = [valsuite.case_row("fleet", "r", str(i), 10.0, h, basis="g")
-             for i, h in enumerate([9.0, 9.5, 10.0, 10.5])]
+    m, note = study.tie_threshold(10.0)
+    assert m == study.TIE_MIN and "default 5 min" in note           # no results yet
+    cases = [valsuite.case_row("own", "r", str(i), 10.0, h, basis="g")
+             for i, h in enumerate([9.9, 10.0, 10.1, 10.2])]
     valsuite.save({"ok": True, "ran_at": time.time(), "summary": valsuite.summarize(cases),
-                   "cases": cases})
-    m, note = study.tie_threshold(2.0)
-    assert m == pytest.approx(round(valsuite.summarize(cases)["spread_pct"] / 100 * 120, 1))
-    assert "past races" in note
-    rows = [{"id": "base", "ok": True, "finish_epoch": 1, "minutes": 120.0},
-            {"id": "x", "ok": True, "finish_epoch": 2, "minutes": 120.0 + m - 0.5},
-            {"id": "y", "ok": True, "finish_epoch": 3, "minutes": 120.0 + m + 0.5}]
+                   "summary_own": valsuite.summarize(cases), "cases": cases})
+    m, note = study.tie_threshold(10.0)
+    assert m == pytest.approx(7.7) and "our races" in note
+    rows = [{"id": "base", "ok": True, "finish_epoch": 1, "minutes": 600.0},
+            {"id": "x", "ok": True, "finish_epoch": 2, "minutes": 600.0 + m - 0.5},
+            {"id": "y", "ok": True, "finish_epoch": 3, "minutes": 600.0 + m + 0.5}]
     out = study.summarize(rows, tie_min=m, tie_note=note)
     assert out["tie_note"] == note and out["tie_min"] == m
     assert rows[1]["tie"] and not rows[2]["tie"]
-    # no note given: the old rough one
-    assert "Rough" in study.summarize(rows)["tie_note"]
+    assert "Rough" in study.summarize(rows)["tie_note"]             # no note given: the old one
+
+
+def test_run_keeps_our_spread_apart(tmp_store, monkeypatch):
+    monkeypatch.setattr(valsuite, "refresh_fleet", lambda limit, say: [])
+    monkeypatch.setattr(valsuite, "fleet_cases", lambda: (
+        [valsuite.case_row("fleet", "f", "A", 10, 8, basis="g")], []))
+    monkeypatch.setattr(valsuite, "own_cases", lambda say=None: (
+        [valsuite.case_row("own", "r", "Us", 10, 10.1, basis="g")], []))
+    out = valsuite.run()
+    assert out["summary"]["n"] == 2 and out["summary_own"]["n"] == 1
 
 
 def test_study_falls_back_on_a_broken_results_file(tmp_store):
@@ -89,7 +118,7 @@ def test_study_falls_back_on_a_broken_results_file(tmp_store):
     os.makedirs(valsuite.OUT_DIR, exist_ok=True)
     with open(os.path.join(valsuite.OUT_DIR, "last.json"), "w") as fh:
         fh.write("{not json")
-    assert study.tie_threshold(5.0) == (study.TIE_MIN, None)
+    assert study.tie_threshold(5.0)[0] == study.TIE_MIN
 
 
 # ---- sailed time on our own recordings ----------------------------------------------------------
@@ -139,21 +168,64 @@ def test_fleet_cases_newest_route_vs_elapsed(tmp_store):
     assert skipped == [{"source": "fleet", "race": "yb1", "boat": "Charlie", "note": "No finish time."}]
 
 
+def _eligible(race_id, team_ids):
+    """Give these teams a track and a matched polar (what the retro batch needs to route them)."""
+    with rs._conn() as c:
+        for tid in team_ids:
+            c.execute("INSERT INTO tracks (race_id, team_id, n_fixes, fixes_json) VALUES (?,?,?,?)",
+                      (race_id, tid, 2, "[]"))
+            c.execute("INSERT INTO polars (race_id, team_id, polar_json) VALUES (?,?,?)",
+                      (race_id, tid, "[]"))
+
+
 def test_refresh_reroutes_finished_boats_on_the_last_course(tmp_store, monkeypatch):
     from app import retro
     calls = []
-    monkeypatch.setattr(retro, "run_fleet", lambda *a, **k: calls.append((a, k)) or {"ran": 2})
+    monkeypatch.setattr(retro, "run_fleet_held", lambda *a, **k: calls.append((a, k)) or {"ran": 2})
     cfg = {"def_race_id": "lib-race", "course_id": "c1"}
     _fleet("yb1", [(1, "Alpha", 36000), (2, "Bravo", 40000), (3, "Charlie", None), (4, "Delta", 30000)],
            [(1, 9.0, cfg)])
+    _eligible("yb1", [1, 2, 3, 4])
     _fleet("yb2", [(1, "Echo", 36000)], [])                        # never scored: no course to use
     notes = valsuite.refresh_fleet(limit=2)
     assert len(calls) == 1
     a, k = calls[0]
     assert a == ("yb1", "lib-race", "c1")
     assert k["teams"] == ["Alpha", "Bravo"]                        # finished only, up to the limit
-    assert notes == [{"race": "yb1", "ran": 2, "note": None}]
+    assert notes == [{"race": "yb1", "ran": 2, "failed": [], "note": None}]
     assert valsuite.refresh_fleet(limit=0) == []
+
+
+def test_refresh_caps_after_the_retro_checks(tmp_store, monkeypatch):
+    # Codex on #454: the first boats finished but have no track or no polar; capping before
+    # that check re-routed nobody while later boats qualified, and stale routes set the spread
+    from app import retro
+    calls = []
+    monkeypatch.setattr(retro, "run_fleet_held", lambda *a, **k: calls.append(k["teams"]) or {
+        "ran": 1, "failed": [{"boat": "Golf", "note": "route incomplete"}]})
+    cfg = {"def_race_id": "lib-race", "course_id": "c1"}
+    _fleet("yb1", [(i, n, 36000) for i, n in enumerate(
+        ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"], start=1)], [(7, 9.0, cfg)])
+    with rs._conn() as c:                                           # 1-3: no polar, 4-6: no track
+        for tid in (1, 2, 3):
+            c.execute("INSERT INTO tracks (race_id, team_id, n_fixes, fixes_json) VALUES ('yb1',?,2,'[]')", (tid,))
+        for tid in (4, 5, 6):
+            c.execute("INSERT INTO polars (race_id, team_id, polar_json) VALUES ('yb1',?,'[]')", (tid,))
+    _eligible("yb1", [7])
+    notes = valsuite.refresh_fleet(limit=6)
+    assert calls == [["Golf"]]
+    # what didn't route is in the results, not lost
+    assert notes[0]["failed"] == [{"boat": "Golf", "note": "route incomplete"}]
+
+
+def test_refresh_failure_is_reported(tmp_store, monkeypatch):
+    from app import retro
+    monkeypatch.setattr(retro, "run_fleet_held", lambda *a, **k: {"ok": False, "note": "gun wind field failed"})
+    cfg = {"def_race_id": "lib-race", "course_id": "c1"}
+    _fleet("yb1", [(1, "Alpha", 36000)], [(1, 9.0, cfg)])
+    _eligible("yb1", [1])
+    assert valsuite.refresh_fleet(limit=6) == [
+        {"race": "yb1", "ran": 0, "failed": [], "note": "gun wind field failed"}]
 
 
 # ---- our own recordings (blind) -----------------------------------------------------------------
@@ -213,11 +285,34 @@ def test_run_saves_last_and_history(tmp_store, monkeypatch):
 
 
 def test_one_run_at_a_time(tmp_store):
-    with valsuite._single_flight() as ok:
+    with rs.batch_lock() as ok:
         assert ok
         assert valsuite.running()
         assert valsuite.run() == {"ok": False, "note": valsuite.BUSY}
     assert not valsuite.running()
+
+
+def test_retro_batch_and_router_check_share_one_lock(tmp_store, monkeypatch):
+    # Codex on #454: the check refused only a Retro job already running; one could start right
+    # after, and the nightly CLI skipped the check. Both now take the same file lock.
+    from app import retro, store
+    monkeypatch.setattr(store, "get_race", lambda rid: {"race_id": rid})
+    with rs.batch_lock() as ok:                                     # the router check holds it
+        assert ok
+        r = retro.run_fleet("yb1", "lib-race")
+        assert r["ok"] is False and r["note"] == retro.BATCH_BUSY
+        assert retro.start_fleet_job("yb1", "lib-race", None, None, None, "auto")["note"] == retro.BATCH_BUSY
+    seen = []
+    monkeypatch.setattr(valsuite, "fleet_cases", lambda: ([], []))
+    monkeypatch.setattr(valsuite, "own_cases", lambda say=None: ([], []))
+
+    def refresh(limit, say):
+        seen.append(retro.run_fleet("yb1", "lib-race")["note"])     # a Retro batch mid-check
+        return []
+    monkeypatch.setattr(valsuite, "refresh_fleet", refresh)
+    assert valsuite.run()["ok"]
+    assert seen == [retro.BATCH_BUSY]
+    assert not rs.batch_busy()
 
 
 def test_cli_show_without_results(tmp_store, capsys):

@@ -16,19 +16,21 @@ Blind: the router never sees a track or a result. The only thing a sailed time t
 routing is the length of the weather window for our own recordings (so a slow race doesn't run
 out of weather), the same thing the debrief does (#404).
 
-The suite reports each case's error (routed minus sailed) and the overall spread: the standard
-deviation of the % error. A constant bias (routes faster than real boats sail) cancels when two
-routes are compared, so the spread, not the bias, is what says how far apart two routes must be
-to mean anything. `tie_for` turns it into the Study card's tie threshold (#414's hook).
+The suite reports each case's error (routed minus sailed) and the spread: the standard deviation
+of the % error, over all cases and over our own recordings alone. A constant bias (routes faster
+than real boats sail) cancels when two routes are compared, so the spread, not the bias, is what
+says how far apart two routes must be to mean anything. `tie_for` turns OUR spread into the
+Study card's tie threshold (#414's hook): the fleet spread also holds every crew's speed against
+its rating, which is not the router's error, so it shows on the page but doesn't set the tie.
 
-Results are one JSON file on the retro volume (the last run) plus a short history. A file lock
-keeps one run at a time across the Lab job and the nightly CLI:
+Results are one JSON file on the retro volume (the last run) plus a short history. The retro
+batch lock (`retrostore.batch_lock`) keeps one run at a time, and no retro fleet batch during a
+run, across the Lab jobs and the nightly CLI:
     python -m app.valsuite run [--fleet-limit N] [--no-refresh] [--no-own]
 """
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import math
 import os
@@ -38,7 +40,9 @@ import time
 from . import atomicio
 from . import retrostore as rs
 
-MIN_CASES = 3          # fewer finished cases than this: no measured spread, the Study keeps its rough tie
+MIN_CASES = 3          # fewer of OUR races than this: no measured tie, the Study keeps the default
+TIE_FLOOR_MIN = 5.0    # the Study tie is never under this (the old rough constant, study.TIE_MIN)...
+TIE_CAP_PCT = 3.0      # ...and never over this share of the baseline's time
 FINISH_NM = 0.5        # a fix this close to the finish mark counts as finishing...
 SAILED_SHARE = 0.8     # ...once the track has covered this share of the course's mark-to-mark length
 LATE_START_S = 1800    # a recording whose first fix is this long after the gun missed the start
@@ -46,10 +50,12 @@ FLEET_LIMIT = int(os.environ.get("VALSUITE_FLEET_LIMIT", "6"))   # boats re-rout
 HISTORY_N = 30
 OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETRO_DB), "valsuite")
 
-BUSY = "The router check is already running."
+BUSY = "The router check or a fleet batch is already running."
 NO_RESULTS = "No results yet. Run the check."
-TIE_MEASURED = ("Within about {m:g} min counts as a tie: the router's spread on {n} past races "
-                "(±{s:g}%).")
+TIE_MEASURED = "Tie: ±{m:g} min, from {n} of our races (spread ±{s:g}%)."
+TIE_CAPPED = "Tie: ±{m:g} min, capped at {c:g}% of the route. Our {n} races spread ±{s:g}%."
+TIE_FLOORED = "Tie: ±{m:g} min, the least. Our {n} races put it lower."
+TIE_DEFAULT = "Tie: default {m:g} min. Fewer than {k} of our races checked."
 
 
 def _path(name):
@@ -98,21 +104,28 @@ def _pct(q, p):
 
 
 def tie_for(hours, results=None):
-    """(tie_min, note) for a route of `hours`: the measured spread as minutes on this route, or
-    (None, None) when there are fewer than MIN_CASES results (the caller keeps its own rough
-    threshold and note)."""
+    """(tie_min, note) for a route of `hours`, always a number and a plain note: the spread of OUR
+    recordings (router vs our own boat; never the fleet's, which holds crew speed) as minutes on
+    this route, capped at TIE_CAP_PCT of it and never under TIE_FLOOR_MIN; the floor itself while
+    fewer than MIN_CASES of our races have been checked."""
     res = load() if results is None else results
-    s = (res or {}).get("summary") or {}
-    if not s.get("spread_pct") or (s.get("n") or 0) < MIN_CASES:
-        return None, None
+    s = (res or {}).get("summary_own") or {}
+    n, spread = s.get("n") or 0, s.get("spread_pct")
     try:
         h = float(hours)
     except (TypeError, ValueError):
-        return None, None
-    if not h > 0:
-        return None, None
-    m = round(s["spread_pct"] / 100.0 * h * 60.0, 1)
-    return m, TIE_MEASURED.format(m=m, n=s["n"], s=s["spread_pct"])
+        h = 0.0
+    if n < MIN_CASES or not spread or not h > 0:
+        return TIE_FLOOR_MIN, TIE_DEFAULT.format(m=TIE_FLOOR_MIN, k=MIN_CASES)
+    m = spread / 100.0 * h * 60.0
+    cap = TIE_CAP_PCT / 100.0 * h * 60.0
+    if m > cap:
+        m = round(max(cap, TIE_FLOOR_MIN), 1)
+        return m, TIE_CAPPED.format(m=m, c=TIE_CAP_PCT, n=n, s=spread)
+    if m < TIE_FLOOR_MIN:
+        return TIE_FLOOR_MIN, TIE_FLOORED.format(m=TIE_FLOOR_MIN, n=n)
+    m = round(m, 1)
+    return m, TIE_MEASURED.format(m=m, n=n, s=spread)
 
 
 # ---- sailed time for our own recordings ---------------------------------------------------------
@@ -177,8 +190,10 @@ def fleet_cases():
 
 
 def refresh_fleet(limit=FLEET_LIMIT, say=None):
-    """Re-route up to `limit` finished boats per archived race through the retro fleet batch (the
-    course its last run used), so the fleet cases reflect today's router. → per-race notes."""
+    """Re-route up to `limit` boats per archived race through the retro fleet batch (the course
+    its last run used), so the fleet cases reflect today's router. Only boats the batch can route
+    and the check can compare count toward the limit: finished with an elapsed time, a track and
+    a matched polar. The caller holds the batch lock. → per-race {race, ran, failed, note}."""
     from . import retro
     say = say or (lambda *_: None)
     notes = []
@@ -198,14 +213,16 @@ def refresh_fleet(limit=FLEET_LIMIT, say=None):
         if not cfg.get("def_race_id"):
             continue                       # never scored in Retro: no course to route it on
         finished = {r["team_id"] for r in rs.get_results(rid) if r.get("finished") and r.get("elapsed_s")}
-        teams = [e["boat"] for e in rs.get_entries(rid) if e["team_id"] in finished and e.get("boat")]
+        ok = finished & rs.teams_with_tracks(rid) & {p["team_id"] for p in rs.get_polars(rid)}
+        teams = [e["boat"] for e in rs.get_entries(rid) if e["team_id"] in ok and e.get("boat")]
         teams = teams[:int(limit)]
         if not teams:
             continue
         say(f"fleet {rid}: routing {len(teams)} boats")
-        r = retro.run_fleet(rid, cfg["def_race_id"], cfg.get("course_id"), teams=teams,
-                            on_progress=say)
-        notes.append({"race": rid, "ran": r.get("ran", 0), "note": r.get("note")})
+        r = retro.run_fleet_held(rid, cfg["def_race_id"], cfg.get("course_id"), teams=teams,
+                                 on_progress=say)
+        notes.append({"race": rid, "ran": r.get("ran", 0), "failed": r.get("failed") or [],
+                      "note": r.get("note")})
     return notes
 
 
@@ -257,33 +274,15 @@ def own_cases(route=True, say=None, boat=None):
 
 
 # ---- run, store, load ---------------------------------------------------------------------------
-@contextlib.contextmanager
-def _single_flight():
-    """One run at a time across processes (the Lab job and the nightly CLI). Yields False when
-    another run holds the lock."""
-    import fcntl
-    os.makedirs(OUT_DIR, exist_ok=True)
-    fh = open(_path(".lock"), "w")
-    try:
-        try:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            yield False
-            return
-        yield True
-    finally:
-        fh.close()
-
-
 def running():
-    with _single_flight() as ok:
-        return not ok
+    """True while the router check or a retro fleet batch holds the batch lock."""
+    return rs.batch_busy()
 
 
 def run(*, refresh=True, own=True, fleet_limit=FLEET_LIMIT, on_progress=None):
     """Blocking: (optionally) re-route the fleets, route our recordings, compare, save."""
     say = on_progress or (lambda *_: None)
-    with _single_flight() as ok:
+    with rs.batch_lock() as ok:
         if not ok:
             return {"ok": False, "note": BUSY}
         t0 = time.time()
@@ -296,7 +295,9 @@ def run(*, refresh=True, own=True, fleet_limit=FLEET_LIMIT, on_progress=None):
             skipped += osk
         cases.sort(key=lambda c: (c["source"], str(c["race"]), str(c["boat"])))
         out = {"ok": True, "ran_at": time.time(), "seconds": round(time.time() - t0),
-               "summary": summarize(cases), "cases": cases, "skipped": skipped[:50],
+               "summary": summarize(cases),
+               "summary_own": summarize([c for c in cases if c["source"] == "own"]),
+               "cases": cases, "skipped": skipped[:50],
                "refreshed": refreshed}
         save(out)
         say(f"done: {out['summary']['n']} races compared")
@@ -308,7 +309,8 @@ def save(out):
     with atomicio.atomic_open(_path("last.json"), "w") as fh:
         json.dump(out, fh)
     hist = history()
-    hist.append({"ran_at": out.get("ran_at"), **(out.get("summary") or {})})
+    hist.append({"ran_at": out.get("ran_at"), **(out.get("summary") or {}),
+                 "own": out.get("summary_own")})
     with atomicio.atomic_open(_path("history.json"), "w") as fh:
         json.dump(hist[-HISTORY_N:], fh)
 
