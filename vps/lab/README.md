@@ -691,7 +691,9 @@ races scored once in Retro, which ties them to a library course). Own cases are 
 of a library race, routed with `routerun.run_course` on the active boat; the sailed time is gun
 to the first fix within 0.5 nm of the finish, once the track has passed every mark in order
 (each within 0.5 nm) and covered 80% of the course's length. One case per race: of several
-recordings of one race, the most complete counts. Reports each
+recordings of one race, the most complete counts. Only our boat's recordings count (a boat-log
+session sailed on the routed boat, or a tracker track named for it); a race with a mark that has
+no position is left out. Reports each
 case's error and the spread (stdev of the % error), over all cases and over our own recordings.
 The Study tie uses OUR spread only (the fleet's holds crew speed) from 3 of our races up, capped
 at 3% of the baseline time and never under 5 min; the note says which. The retro fleet batch

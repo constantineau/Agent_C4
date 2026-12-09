@@ -54,6 +54,7 @@ OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETR
 
 BUSY = "The router check or a fleet batch is already running."
 ONE_PER_RACE = "Another recording of this race was used."
+NO_BOATLOG = "Boat log not reachable, so whose boat sailed this is unknown."
 NO_RESULTS = "No results yet. Run the check."
 TIE_MEASURED = "Tie: ±{m:g} min, from {n} of our races (spread ±{s:g}%)."
 TIE_CAPPED = "Tie: ±{m:g} min, capped at {c:g}% of the route. Our {n} races spread ±{s:g}%."
@@ -184,6 +185,48 @@ def _finish(fixes, gun, marks):
     return None, 0, "Never reached the finish."
 
 
+# ---- whose recording ----------------------------------------------------------------------------
+def _sessions():
+    """The boat log's recorded sessions (the agent's /racelog/sessions, with the Lab's boat
+    edits), or None when the boat log can't be reached."""
+    from . import monitor, sessionboat
+    try:
+        return (monitor.agent_json(sessionboat.sessions_path(), timeout=30) or {}).get(
+            "sessions") or []
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def whose(t, recording, boat, sessions):
+    """None when this stored recording is OUR boat's (the one routed), else why not (Codex on
+    #454). A boat-log recording is matched to its session and the session's boat decides it, the
+    rule the debrief's recordings list uses (`sessionboat.effective`); a tracker track carries the
+    boat it was fetched for; an uploaded GPX names no boat, so it is left out."""
+    from . import replay, sessionboat
+    boat = boat or {}
+    src = t.get("source")
+    if src == "boatlog":
+        if sessions is None:
+            return NO_BOATLOG
+        ses = next((x for x in sessions
+                    if any(v is not None and recording is not None
+                           and abs(float(v) - float(recording)) < 1.0
+                           for v in ((x.get("window") or {}).get("start_ts"), x.get("start_ts")))),
+                   None)
+        if ses is None:
+            return "No boat log session for this recording."
+        eb = sessionboat.effective(ses)
+        if eb["source"] == "active" or (eb["boat_id"] and eb["boat_id"] == boat.get("boat_id")):
+            return None
+        return "Another boat's session."
+    if t.get("boat"):
+        if replay._same_boat(t.get("boat"), boat.get("name")):
+            return None
+        return f"Another boat's track ({t.get('boat')})."
+    return "Can't tell whose boat this GPX is." if src == "gpx" else \
+        "Can't tell whose boat this track is."
+
+
 # ---- collect ------------------------------------------------------------------------------------
 def fleet_cases():
     """→ (cases, skipped): the newest blind gun-forecast route of every archived fleet boat vs the
@@ -258,6 +301,7 @@ def own_cases(route=True, say=None, boat=None):
     say = say or (lambda *_: None)
     boat = boat if boat is not None else boats_mod.active_boat()
     cases, skipped = [], []
+    sessions, fetched = None, False        # fetched once, on the first boat-log recording
     for meta in store.list_races():
         rid = meta["race_id"]
         tracks = track.list_tracks(rid)
@@ -266,13 +310,23 @@ def own_cases(route=True, say=None, boat=None):
         d = store.get_race(rid) or {}
         gun = (racestart.race_start(d) or {}).get("epoch")
         cid = retro.default_course(d)
-        marks = race_def.course_to_marks(d, cid)[0] if cid else []
+        marks, unplaced = (race_def.course_to_marks(d, cid)[:2]) if cid else ([], [])
         label = d.get("name") or rid
+        if unplaced:                       # a mark we can't prove was passed (Codex on #454)
+            skipped.append({"source": "own", "race": label, "boat": None,
+                            "note": f"Mark {unplaced[0]} has no position."})
+            continue
         # one race, one case (Codex on #454): every valid recording of this race is a candidate,
         # and only the most complete (most fixes from the gun to the finish) is routed and counted
         cands = []
         for tm in tracks:
             t = track.load_track(rid, tm.get("recording")) or {}
+            if t.get("source") == "boatlog" and not fetched:
+                sessions, fetched = _sessions(), True
+            why = whose(t, tm.get("recording"), boat, sessions)
+            if why:
+                skipped.append({"source": "own", "race": label, "boat": t.get("boat"), "note": why})
+                continue
             sailed, n, why = _finish(t.get("fixes"), gun, marks)
             if sailed is None:
                 skipped.append({"source": "own", "race": label, "boat": t.get("boat"), "note": why})

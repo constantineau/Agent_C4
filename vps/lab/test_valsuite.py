@@ -190,19 +190,93 @@ def test_one_recording_per_race(tmp_store, monkeypatch):
     monkeypatch.setattr(racestart, "race_start", lambda dd: {"epoch": GUN})
     monkeypatch.setattr(track, "list_tracks", lambda rid: [{"recording": k} for k in recs[rid]])
     monkeypatch.setattr(track, "load_track", lambda rid, rec: {"fixes": recs[rid][rec], "boat": "Us",
+                                                               "source": "boatlog",
                                                                "window": {"start_ts": rec}})
+    _our_sessions(monkeypatch, [10, 20, 30, 40])
     monkeypatch.setattr(race_def, "course_to_marks", lambda dd, cid=None: (MARKS, [], "c1"))
     monkeypatch.setattr(archive, "gun_sources", lambda gun, context=None: [])
     routed = []
     monkeypatch.setattr(routerun, "run_course", lambda d, *a, **k: routed.append(d["race_id"]) or {
         "available": True, "total_hours": 0.9,
         "path": [{"lat": 45.0, "lon": -83.0}, {"lat": 45.0, "lon": -83.0}]})
-    cases, skipped = valsuite.own_cases(boat={"name": "Us"})
+    cases, skipped = valsuite.own_cases(boat={"name": "Us", "boat_id": "us"})
     assert sorted(c["race"] for c in cases) == ["lib", "lib2"]       # one per race
     assert sorted(routed) == ["lib", "lib2"]                          # the others aren't routed
     assert [k["note"] for k in skipped] == ["Another recording of this race was used."] * 2
     lib = next(c for c in cases if c["race"] == "lib")
     assert lib["recording"] == 20                                     # the most complete one
+
+
+def _our_sessions(monkeypatch, starts, boat_id="us"):
+    """The boat log's sessions for these recording starts, sailed on `boat_id`."""
+    from app import labstate
+    monkeypatch.setattr(labstate, "get", lambda key, default=None: default)
+    monkeypatch.setattr(valsuite, "_sessions", lambda: [
+        {"kit": "kit1", "start_ts": st - 30, "window": {"start_ts": st}, "boat_id": boat_id}
+        for st in starts])
+
+
+def _own_setup(monkeypatch, tracks, marks=MARKS, skipped_marks=()):
+    """One library race with these stored tracks {recording: track}; every route finishes."""
+    from app import store, track, routerun, racestart
+    from app.wind import archive
+    from shared import race_def
+    monkeypatch.setattr(store, "list_races", lambda: [{"race_id": "lib"}])
+    monkeypatch.setattr(store, "get_race", lambda rid: {"race_id": rid, "name": "lib",
+                                                         "courses": [{"id": "c1"}]})
+    monkeypatch.setattr(racestart, "race_start", lambda dd: {"epoch": GUN})
+    monkeypatch.setattr(track, "list_tracks", lambda rid: [{"recording": k} for k in tracks])
+    monkeypatch.setattr(track, "load_track", lambda rid, rec: tracks[rec])
+    monkeypatch.setattr(race_def, "course_to_marks",
+                        lambda dd, cid=None: (marks, list(skipped_marks), "c1"))
+    monkeypatch.setattr(archive, "gun_sources", lambda gun, context=None: [])
+    monkeypatch.setattr(routerun, "run_course", lambda *a, **k: {
+        "available": True, "total_hours": 0.9,
+        "path": [{"lat": 45.0, "lon": -83.0}, {"lat": 45.0, "lon": -83.0}]})
+
+
+US = {"name": "Us", "boat_id": "us"}
+FULL = _track([(45.0, -83.0)] * 3 + _up_and_back(30) + [(45.0, -83.0)] * 5)
+
+
+def test_race_with_an_unplaced_mark_is_left_out(tmp_store, monkeypatch):
+    # Codex round 3 on #454: an ungeocoded mark is dropped from the course, so a track could
+    # "pass every mark" without going near it
+    _own_setup(monkeypatch, {10: {"fixes": FULL, "source": "boatlog", "window": {"start_ts": 10}}},
+               skipped_marks=["Wing"])
+    _our_sessions(monkeypatch, [10])
+    cases, skipped = valsuite.own_cases(boat=US)
+    assert not cases
+    assert skipped == [{"source": "own", "race": "lib", "boat": None, "note": "Mark Wing has no position."}]
+
+
+def test_only_our_own_boat_counts(tmp_store, monkeypatch):
+    # Codex round 3 on #454: a tracker track of another boat (longer, so it would win the pick)
+    # or another boat's session must not stand in for ours
+    longer = _track([(45.0, -83.0)] * 3 + _up_and_back(60) + [(45.0, -83.0)] * 5, dt=30)
+    tracks = {
+        10: {"fixes": FULL, "source": "boatlog", "window": {"start_ts": 10}},        # ours
+        20: {"fixes": longer, "source": "yb", "boat": "Rival"},                       # their YB track
+        30: {"fixes": longer, "source": "boatlog", "window": {"start_ts": 30}},       # their session
+        40: {"fixes": longer, "source": "gpx"},                                       # nobody's
+        50: {"fixes": longer, "source": "boatlog", "window": {"start_ts": 50}},       # no session
+    }
+    _own_setup(monkeypatch, tracks)
+    from app import labstate
+    monkeypatch.setattr(labstate, "get", lambda key, default=None: default)
+    monkeypatch.setattr(valsuite, "_sessions", lambda: [
+        {"kit": "k", "start_ts": 9, "window": {"start_ts": 10}, "boat_id": "us"},
+        {"kit": "k", "start_ts": 29, "window": {"start_ts": 30}, "boat_id": "rival"}])
+    cases, skipped = valsuite.own_cases(boat=US)
+    assert [c["recording"] for c in cases] == [10]
+    notes = sorted(k["note"] for k in skipped)
+    assert notes == sorted(["Another boat's track (Rival).", "Another boat's session.",
+                            "Can't tell whose boat this GPX is.",
+                            "No boat log session for this recording."])
+    # our own boat's YB track counts
+    tracks[20]["boat"] = "US"
+    cases, _s = valsuite.own_cases(boat=US)
+    assert [c["recording"] for c in cases] == [20]                     # the longer one wins now
 
 
 # ---- fleet cases --------------------------------------------------------------------------------
@@ -290,8 +364,8 @@ def test_own_cases_route_blind_on_the_gun_forecast(tmp_store, monkeypatch):
     monkeypatch.setattr(racestart, "race_start", lambda dd: {"epoch": GUN})
     monkeypatch.setattr(track, "list_tracks", lambda rid: [{"recording": GUN - 600}, {"recording": 1}])
     monkeypatch.setattr(track, "load_track", lambda rid, rec: (
-        {"fixes": fixes, "boat": "Us", "window": {"start_ts": rec}} if rec != 1 else
-        {"fixes": _track(_up_and_back()[:20]), "boat": "Us"}))
+        {"fixes": fixes, "boat": "Us", "source": "boatlog", "window": {"start_ts": rec}} if rec != 1 else
+        {"fixes": _track(_up_and_back()[:20]), "boat": "Us", "source": "yb"}))
     from shared import race_def
     monkeypatch.setattr(race_def, "course_to_marks", lambda dd, cid=None: (MARKS, [], "c1"))
     monkeypatch.setattr(archive, "gun_sources", lambda gun, context=None: ["archived-gfs"])
@@ -302,20 +376,21 @@ def test_own_cases_route_blind_on_the_gun_forecast(tmp_store, monkeypatch):
         return {"available": True, "total_hours": 0.9,
                 "path": [{"lat": 45.0, "lon": -83.0}, {"lat": 45.0, "lon": -83.0}]}
     monkeypatch.setattr(routerun, "run_course", fake_run)
-    cases, skipped = valsuite.own_cases(boat={"name": "Us"})
+    _our_sessions(monkeypatch, [GUN - 600])
+    cases, skipped = valsuite.own_cases(boat={"name": "Us", "boat_id": "us"})
     assert len(cases) == 1 and cases[0]["routed_h"] == 0.9 and cases[0]["source"] == "own"
     assert skipped and skipped[0]["note"] == "Didn't pass Top."       # stopped short of the mark
     # blind: routed from the gun on the gun-time forecast, nothing from the track goes in
     assert seen["start"] == GUN and seen["models"] == ["archived-gfs"]
     assert not any(isinstance(v, list) and v and isinstance(v[0], dict) and "t" in v[0]
                    for v in seen.values())
-    assert seen["boat"] == {"name": "Us"} and seen["t_end"] > GUN
+    assert seen["boat"] == {"name": "Us", "boat_id": "us"} and seen["t_end"] > GUN
 
     # a route that stops short isn't compared
     monkeypatch.setattr(routerun, "run_course", lambda *a, **k: {
         "available": True, "total_hours": 0.5, "path": [{"lat": 45.0, "lon": -83.0}],
         "incomplete": {"short_nm": 2, "to": "Top", "reason": "stalled"}})
-    cases, skipped = valsuite.own_cases(boat={"name": "Us"})
+    cases, skipped = valsuite.own_cases(boat={"name": "Us", "boat_id": "us"})
     assert not cases and any(s["note"].startswith("Route failed") for s in skipped)
 
 
