@@ -300,9 +300,12 @@ const MapView = (function () {
     }
     if (show.laylines && R.laylines && R.laylines.length) {
       ctx.save();
-      ctx.setLineDash([6, 5]); ctx.lineWidth = 1.5; ctx.globalAlpha = 0.75; ctx.strokeStyle = "#0b5bd3";
+      ctx.lineWidth = 1.5; ctx.globalAlpha = 0.75;
       for (const ll of R.laylines) {
         if (!ll.pts || ll.pts.length < 2) continue;
+        // #390: blue dashed = through the water; orange solid = over the ground, with the current
+        const ground = ll.frame === "ground";
+        ctx.setLineDash(ground ? [] : [6, 5]); ctx.strokeStyle = ground ? "#c04018" : "#0b5bd3";
         const a = project(ll.pts[0][0], ll.pts[0][1]), b = project(ll.pts[1][0], ll.pts[1][1]);
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       }
@@ -440,7 +443,9 @@ const MapView = (function () {
     const layers = `<div class="cc-grp cc-layers"><span class="cc-lbl">Layers</span>
         ${chk("wind", "Wind")}${hasCurrent ? chk("current", "Current") : ""}${hasWaves ? chk("waves", "Waves") : ""}${chk("shoals", "Shoals")}${chk("rocks", "Rocks")}${chk("land", "Chart land")}${chk("sea", "Seamarks")}${chk("scrim", "Dim chart")}` +
         (hasModels ? chk("models", R.fan_label || "Model routes") : "") +
-        (hasIso ? chk("iso", "Isochrones") : "") + (hasLay ? chk("laylines", "Laylines") : "") +
+        (hasIso ? chk("iso", "Isochrones") : "") + (hasLay ? chk("laylines", R.laylines.some((l) => l.frame === "ground")
+          ? "Laylines <span class=\"mv-lay\" title=\"Dashed: no current. Solid: with the current.\">(solid = with current)</span>"
+          : "Laylines") : "") +
         (hasCrit ? chk("crit", "Time lost") : "") +
         ((ST || []).length ? chk("stations", "Stations") : "") +
         windSel + followChk + `</div>`;

@@ -71,6 +71,7 @@ CONSUMER_S = {
     "trend": (30, 120),       # wind trend: newest TWS/TWD ("No live wind")
     "fatigue": (30, 120),     # helm fatigue: newest heading, heel, STW
     "eta_wind": (30, 120),    # navigator ETA: newest TWS/TWD of its 20-min wind window
+    "laylines": (30, 120),    # layline bounds + measured current: newest TWD / HDG, STW, COG, SOG (#390)
 }
 
 # A windowed read needs at least this share of its window holding data, counted in 30 s buckets
