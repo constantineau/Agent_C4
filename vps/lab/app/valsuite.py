@@ -47,7 +47,7 @@ TIE_CAP_PCT = 3.0      # ...and never over this share of the baseline's time
 MARK_NM = 0.5          # a fix this close to a mark counts as passing it (a gate is its midpoint)
 FINISH_NM = 0.5        # a fix this close to the finish mark counts as finishing...
 SAILED_SHARE = 0.8     # ...once the track has covered this share of the course's mark-to-mark length
-START_GAP_S = 120      # a recording must have a fix at the gun or before; this much slack for a gap
+START_GAP_S = 120      # the fixes either side of the gun must each be this close to it (#457)
 FLEET_LIMIT = int(os.environ.get("VALSUITE_FLEET_LIMIT", "6"))   # boats re-routed per race nightly
 HISTORY_N = 30
 OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETRO_DB), "valsuite")
@@ -138,20 +138,87 @@ def _hav_nm(a, b):
     return hav(a, b)
 
 
-def sailed_hours(fixes, gun, marks):
+def sailed_hours(fixes, gun, marks, islands=()):
     """Hours from the gun to the finish on a recording, or (None, why). See `_finish`."""
-    h, _n, why = _finish(fixes, gun, marks)
+    h, _n, why = _finish(fixes, gun, marks, islands)
     return h, why
 
 
-def _finish(fixes, gun, marks):
+def course_islands(definition, course_id=None):
+    """#457: (islands, unplaced). `islands` = the course's islands to leave on a set hand, in
+    course order: [(after, name, lat, lon, side)]. `after` = how many of `course_to_marks`' marks
+    come before it (the start is 1), so it lies on the leg from mark after-1 to mark after; it is
+    counted by `course_to_marks` itself on the marks before the island, so a gate or a mark it
+    keeps or drops is counted the same way. An island with no side is an obstacle only and isn't
+    listed. `unplaced` = names of islands missing a coordinate (the race can't be checked)."""
+    from shared import race_def
+    courses = (definition or {}).get("courses") or []
+    course = next((c for c in courses if c.get("id") == course_id), None) or \
+        (courses[0] if courses else None)
+    if not course:
+        return [], []
+    out, unplaced = [], []
+    marks = course.get("marks") or []
+    for k, m in enumerate(marks):
+        if m.get("type") != "island":
+            continue
+        name = m.get("name") or "island"
+        if m.get("lat") is None or m.get("lon") is None:
+            unplaced.append(name)
+            continue
+        if m.get("rounding") not in ("port", "starboard"):
+            continue
+        head = {"courses": [{"id": course.get("id"), "start": course.get("start"),
+                             "marks": marks[:k]}]}
+        n = len(race_def.course_to_marks(head, course.get("id"))[0])
+        out.append((max(n, 1), name, m["lat"], m["lon"], m["rounding"]))
+    return out, unplaced
+
+
+ISLAND_SWEEP_DEG = 90.0   # the track must swing at least this far round an island to say a side
+
+
+def _left_on(track, lo, hi, island):
+    """Which hand the track leaves `island` (lat, lon) on between fixes lo..hi: 'port' or
+    'starboard', or None when it can't tell. Judged on the whole passage, not one fix's heading
+    (a tack abeam the island could point either way): from the last fix well before the closest
+    approach to the first fix well after it (twice the closest distance, at least MARK_NM), the
+    bearing from the island to the boat is summed step by step. Leaving it to port turns that
+    bearing anticlockwise, to starboard clockwise; less than ISLAND_SWEEP_DEG either way is not
+    a clear passage."""
+    seg = track[lo:hi + 1]
+    if len(seg) < 2:
+        return None
+    d = [_hav_nm((f["lat"], f["lon"]), island) for f in seg]
+    i = min(range(len(seg)), key=d.__getitem__)
+    far = max(2.0 * d[i], MARK_NM)
+    a = next((k for k in range(i, -1, -1) if d[k] >= far), 0)
+    b = next((k for k in range(i, len(seg)) if d[k] >= far), len(seg) - 1)
+    kx = math.cos(math.radians(island[0]))
+
+    def ang(f):
+        return math.atan2(f["lat"] - island[0], (f["lon"] - island[1]) * kx)
+
+    sweep = 0.0
+    for k in range(a, b):
+        x = ang(seg[k + 1]) - ang(seg[k])
+        sweep += (x + math.pi) % (2 * math.pi) - math.pi
+    sweep = math.degrees(sweep)
+    if abs(sweep) < ISLAND_SWEEP_DEG:
+        return None
+    return "port" if sweep > 0 else "starboard"
+
+
+def _finish(fixes, gun, marks, islands=()):
     """(hours from the gun to the finish, fixes sailed in that time, None) or (None, 0, why).
 
     The finish counts only once the track has passed every mark between start and finish, IN
     ORDER, each within MARK_NM, and has covered SAILED_SHARE of the course's mark-to-mark length;
     then it is the first fix within FINISH_NM of the last mark. So a boat that sails off and back
-    near a start/finish line hasn't finished (Codex on #454). Needs a wall clock on the fixes and
-    a recording that was running at the gun. (The onboard navigator's mark ratchet lives in the
+    near a start/finish line hasn't finished (Codex on #454). Each island in `islands`
+    (`course_islands`) must be left on its hand on its leg, judged on the passage (#457).
+    Needs a wall clock on the fixes and a recording that was running at the gun: the fixes either
+    side of it each within START_GAP_S (one at or after the gun if it started just after). (The onboard navigator's mark ratchet lives in the
     Pi engine, not in the Lab, and is a live line-crossing state machine; this is the offline
     closest-approach version.)"""
     from .track import absolute_clock
@@ -167,11 +234,17 @@ def _finish(fixes, gun, marks):
         return None, 0, "Recording ended before the gun."
     if pts[0]["t"] > gun + START_GAP_S:
         return None, 0, "Recording starts after the gun."
+    before = [f for f in pts if f["t"] < gun]
+    # #457: one fix before the gun and the next hours later doesn't show the boat at the start
+    if after[0]["t"] > gun + START_GAP_S or (before and before[-1]["t"] < gun - START_GAP_S
+                                             and after[0]["t"] > gun):
+        return None, 0, "Recording has a gap at the gun."
     course_nm = sum(_hav_nm((marks[i][2], marks[i][3]), (marks[i + 1][2], marks[i + 1][3]))
                     for i in range(len(marks) - 1))
     need = marks[1:-1]                     # the marks to pass, in order
     finish = (marks[-1][2], marks[-1][3])
     k, sailed, prev = 0, 0.0, after[0]
+    passed = [0]                           # index in `after` where each mark was passed
     for n, f in enumerate(after[1:], start=2):
         here = (f["lat"], f["lon"])
         sailed += _hav_nm((prev["lat"], prev["lon"]), here)
@@ -179,8 +252,17 @@ def _finish(fixes, gun, marks):
         if k < len(need):
             if _hav_nm(here, (need[k][2], need[k][3])) <= MARK_NM:
                 k += 1
+                passed.append(n - 1)
             continue
         if sailed >= SAILED_SHARE * course_nm and _hav_nm(here, finish) <= FINISH_NM:
+            passed.append(n - 1)
+            for at, name, la, lo, side in islands or ():
+                a = min(max(at, 1), len(passed) - 1)
+                got = _left_on(after, passed[a - 1], passed[a], (la, lo))
+                if got is None:
+                    return None, 0, f"Can't tell which side of {name} it passed."
+                if got != side:
+                    return None, 0, f"Didn't leave {name} to {side}."
             return (f["t"] - gun) / 3600.0, n, None
     if k < len(need):
         return None, 0, f"Didn't pass {need[k][1] or f'mark {k + 1}'}."
@@ -333,10 +415,15 @@ def own_cases(route=True, say=None, boat=None):
         gun = (racestart.race_start(d) or {}).get("epoch")
         cid = retro.default_course(d)
         marks, unplaced = (race_def.course_to_marks(d, cid)[:2]) if cid else ([], [])
+        islands, lost = course_islands(d, cid) if cid else ([], [])
         label = d.get("name") or rid
         if unplaced:                       # a mark we can't prove was passed (Codex on #454)
             skipped.append({"source": "own", "race": label, "boat": None,
                             "note": f"Mark {unplaced[0]} has no position."})
+            continue
+        if lost:                           # an island we can't check the side of (#457)
+            skipped.append({"source": "own", "race": label, "boat": None,
+                            "note": f"Island {lost[0]} has no position."})
             continue
         # one race, one case (Codex on #454): every valid recording of this race is a candidate,
         # and only the most complete (most fixes from the gun to the finish) is routed and counted
@@ -349,7 +436,7 @@ def own_cases(route=True, say=None, boat=None):
             if why:
                 skipped.append({"source": "own", "race": label, "boat": t.get("boat"), "note": why})
                 continue
-            sailed, n, why = _finish(t.get("fixes"), gun, marks)
+            sailed, n, why = _finish(t.get("fixes"), gun, marks, islands)
             if sailed is None:
                 skipped.append({"source": "own", "race": label, "boat": t.get("boat"), "note": why})
                 continue
