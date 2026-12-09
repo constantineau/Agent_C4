@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { devices, webkit } from "playwright";
 import { pushFrame, startReplay } from "../../replay/rig.mjs";
-import { clipProblems, errorProblems, overflowProblems, pickMoments, requestProblems, staleProblems, tapProblems } from "./checks.mjs";
+import { checkTimes, clipProblems, errorProblems, overflowProblems, pickMoments, requestProblems, staleProblems, tapProblems } from "./checks.mjs";
 import { reportHtml, reportMd } from "./report.mjs";
 
 const DEFAULT_TIMELINE = "/home/constantineau/backups/replay-jul18/timeline-fullrace";
@@ -160,10 +160,13 @@ async function main() {
     console.log(`replay server ${replay.url} (${o.timeline})`);
   }
   const rows = [];
-  const browser = await webkit.launch({ headless: true });
-  const meta = { started_at: startedAt, webkit: browser.version(), timeline: o["replay-url"] ?? o.timeline };
+  const meta = { started_at: startedAt, webkit: "?", timeline: o["replay-url"] ?? o.timeline };
+  let browser;
   try {
-    const times = (await (await fetch(`${replay.url}/replay/index`)).json()).t;
+    // inside the try: a failed launch must still stop the replay server
+    browser = await webkit.launch({ headless: true });
+    meta.webkit = browser.version();
+    const times = checkTimes((await (await fetch(`${replay.url}/replay/index`)).json()).t);
     const moments = pickMoments(times);
     console.log(`WebKit ${meta.webkit}; ${Object.keys(DEVICES).length} devices x ${moments.length} moments x ${STATES.length} screens`);
     for (const [devId, dev] of Object.entries(DEVICES)) {
@@ -229,10 +232,11 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
+    if (browser) await browser.close();
     replay.stop();
   }
 
+  if (!rows.length) throw new Error("0 screenshots taken: nothing was checked");
   writeFileSync(join(dir, "results.json"), JSON.stringify({ meta, rows }, null, 2));
   const md = reportMd({ rows, meta });
   writeFileSync(join(dir, "index.md"), md);
@@ -243,6 +247,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`ipad-check broke: ${e.stack || e.message}`);
+  console.error(`ipad-check broke: ${process.env.DEBUG ? e.stack : e.message}`);
   process.exitCode = 2;
 });

@@ -7,7 +7,7 @@ WebKit, on iPad profiles, and fails with a plain list of what is wrong.
 ```bash
 bash tools/ipad-check/run.sh                      # default timeline, output under /mnt/data/c4-wt/ipad-check-out
 bash tools/ipad-check/run.sh --out DIR --timeline DIR
-bash tools/ipad-check/run.sh --replay-url http://127.0.0.1:PORT   # a replay server already running
+bash tools/ipad-check/run.sh --replay-url http://127.0.0.1:PORT   # a replay server already running (no timeline needed)
 ```
 
 It runs inside the official Playwright docker image (`mcr.microsoft.com/playwright:v<version>-noble`,
@@ -30,7 +30,8 @@ detail slide-over of WIND, DATA and ETA) = 48 screenshots.
 - a "Reconnecting" / "No live data" line or a held-value age on a tile while frames flow
 
 **Output:** `<out>/<time>/index.html` (shots with their problems), `index.md`, `results.json`,
-`shots/*.png`. Exit 0 = pass, 1 = problems, 2 = the check broke.
+`shots/*.png`. Exit 0 = pass, 1 = problems, 2 = the check broke (including an empty or broken
+timeline, or a run that took no screenshots).
 
 Exit 1 is expected while the console has open problems: read the list, not the exit code alone.
 
@@ -43,4 +44,5 @@ Unit tests for the pure rules (`src/checks.mjs`, `src/report.mjs`), no browser n
 docker run --rm -v $PWD:/repo -w /repo node:22-alpine sh -c 'node --test tools/ipad-check/test/*.test.mjs'
 ```
 
-Dev tooling: not run in CI (listed in `tools/ci/run.sh` EXCLUDED, like grill-ui-gemini).
+These unit tests run in CI (plain node, no npm deps). The browser run itself is dev tooling and
+not run in CI.

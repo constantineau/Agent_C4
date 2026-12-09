@@ -408,7 +408,8 @@ Checklists, Fleet, Learnings, Gameplan, Lock-in & Deploy) · RACE (Monitor) · D
   never settles).
 - iPad check (Safari engine): `bash tools/ipad-check/run.sh` runs the real console in Playwright
   WebKit on iPad profiles against a `tools/replay/` (Race Rewind) timeline, in the Playwright
-  docker image; fails on JS errors, overflow, small tap targets, clipped tile text. Not in CI.
+  docker image; fails on JS errors, overflow, small tap targets, clipped tile text. The browser run is not in
+  CI; its unit tests are.
 
 ## Gotchas
 

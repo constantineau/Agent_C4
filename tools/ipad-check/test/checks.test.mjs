@@ -1,7 +1,7 @@
 // Unit tests for the pure iPad-check rules (no browser): node --test tools/ipad-check/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clipProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, spill, staleProblems, tapProblems } from "../src/checks.mjs";
+import { checkTimes, clipProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, spill, staleProblems, tapProblems } from "../src/checks.mjs";
 import { groupProblems, reportMd } from "../src/report.mjs";
 
 test("overflow: wider than the screen fails, sub-pixel rounding does not", () => {
@@ -110,4 +110,14 @@ test("report: problems grouped across shots, PASS when none", () => {
   const meta = { started_at: "S", webkit: "1", timeline: "TL" };
   assert.match(reportMd({ rows, meta }), /\*\*FAIL\*\*: 2 problem/);
   assert.match(reportMd({ rows: [{ ...rows[0], problems: [] }], meta }), /\*\*PASS\*\*/);
+});
+
+test("checkTimes: an empty or broken timeline index is an error, a good one passes through", () => {
+  const ok = ["2026-07-18T17:03:31Z", "2026-07-18T17:04:01Z"];
+  assert.equal(checkTimes(ok), ok);
+  assert.throws(() => checkTimes([]), /no frames/);
+  assert.throws(() => checkTimes(undefined), /no frames/);
+  assert.throws(() => checkTimes({ t: 1 }), /no frames/);
+  assert.throws(() => checkTimes(["2026-07-18T17:03:31Z", "soon"]), /#1 is not a time/);
+  assert.throws(() => checkTimes([null]), /#0/);
 });

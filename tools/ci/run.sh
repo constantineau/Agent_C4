@@ -25,8 +25,6 @@ declare -A wired=()
 declare -A EXCLUDED=(
   # needs `npm install` (playwright + @google/genai) and network; it is dev tooling, not boat code.
   [tools/grill-ui-gemini/test/grill.test.mjs]="grill tooling: needs npm deps (playwright) + network"
-  # the iPad check is a browser run against a replay timeline (tools/ipad-check/run.sh), dev tooling.
-  [tools/ipad-check/test/checks.test.mjs]="iPad check tooling: run with the tool (bash tools/ipad-check/run.sh), not in CI"
 )
 
 # build <svc> <dockerfile>: the service image, plus pytest/freezegun on top for the test layer.

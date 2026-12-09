@@ -132,6 +132,14 @@ export function staleProblems({ link, focus, aged = [] }) {
   return out;
 }
 
+/** The timeline's frame times, or a plain error: an empty or broken index must not "pass". */
+export function checkTimes(times) {
+  if (!Array.isArray(times) || !times.length) throw new Error("the timeline has no frames (replay /replay/index gave no times)");
+  const bad = times.findIndex((t) => typeof t !== "string" || Number.isNaN(Date.parse(t)));
+  if (bad >= 0) throw new Error(`the timeline's frame time #${bad} is not a time: ${JSON.stringify(times[bad])}`);
+  return times;
+}
+
 /**
  * Three race moments from the timeline's frame times: just after the start, mid-race, and near
  * the end (the run-in to a mark or the finish). Fractions, not clock times, so any recorded race works.
