@@ -147,7 +147,7 @@ const Replay = (function () {
   const TEST_MIN = 120, TEST_MAX = 300;
   const FLEET_TAIL_S = 1800;                      // fleet trails: the last 30 min
   const S = { open: false, raceId: null, recording: null, boatId: null, name: "", data: null,
-    ch: null, chBusy: false, chSeq: 0, t: 0, playing: false, speed: 60, last: 0, follow: true, showFleet: true,
+    ch: null, chBusy: false, chSeq: 0, sess: 0, t: 0, playing: false, speed: 60, last: 0, follow: true, showFleet: true,
     showWind: true, chans: null, markers: [], view: null, msg: "", windBusy: false, windMsg: "",
     saveMsg: "", dragging: null };
   let node = null, map = null, overlay = null, ownLine = null, markGroup = null, raf = 0, drawQ = 0;
@@ -165,16 +165,19 @@ const Replay = (function () {
 
   async function open(raceId, recording, boatId, name) {
     stop();
-    Object.assign(S, { open: true, raceId, recording, boatId, name, data: null, ch: null,
+    // a new session: no request from an earlier one (even of the same recording) may land (#403)
+    S.sess++; S.chSeq++;
+    const sess = S.sess;
+    Object.assign(S, { open: true, raceId, recording, boatId, name, data: null, ch: null, chBusy: false,
       markers: [], view: null, msg: "Loading…", saveMsg: "", windMsg: "", windBusy: false });
     ensureNode(); attach(); paint();
     try {
       const d = await api("/api/debrief/replay?" + q(key()));
-      if (!S.open || S.recording !== recording || S.raceId !== raceId) return;
+      if (!S.open || S.sess !== sess) return;
       S.data = d; S.msg = d.available ? "" : (d.note || "Can't replay this recording.");
       if (d.available) S.t = d.own.t0;
     } catch (e) {
-      if (!S.open || S.recording !== recording || S.raceId !== raceId) return;
+      if (!S.open || S.sess !== sess) return;
       S.msg = "Couldn't load the replay.";
     }
     paint();
@@ -183,7 +186,7 @@ const Replay = (function () {
   }
 
   function close() {
-    stop(); S.open = false; S.data = null; S.ch = null;
+    stop(); S.open = false; S.data = null; S.ch = null; S.chBusy = false; S.sess++; S.chSeq++;
     if (map) { map.remove(); map = null; }
     if (node && node.parentNode) node.parentNode.removeChild(node);
   }
@@ -341,8 +344,8 @@ const Replay = (function () {
     S.chBusy = true; paintChans();
     // only the newest request for the recording still open may land (a slow zoom must not
     // overwrite "Whole race", nor one race's answer another race's with the same timestamp)
-    const seq = ++S.chSeq, race = S.raceId, rec = S.recording;
-    const current = () => S.open && seq === S.chSeq && S.raceId === race && S.recording === rec;
+    const seq = ++S.chSeq, sess = S.sess, race = S.raceId, rec = S.recording;
+    const current = () => S.open && seq === S.chSeq && S.sess === sess && S.raceId === race && S.recording === rec;
     try {
       const r = await api("/api/debrief/replay/channels?" + q({ ...key(), start: a, end: b, max_points: 4000, boat_id: S.boatId }));
       if (!current()) return;
@@ -377,7 +380,8 @@ const Replay = (function () {
     if (!S.ch || !S.ch.samples || !S.view || S.t < S.view[0] || S.t > S.view[1]) { el.textContent = ""; return; }
     const i = C.idxAt(S.ch.samples, S.t, (s) => s.t);
     const s = i >= 0 ? S.ch.samples[i] : null;
-    if (!s) { el.textContent = ""; return; }
+    // a sample stands for [t, t + step): inside a gap in the log, show nothing (Codex on #397)
+    if (!s || (S.ch.step_s && S.t >= s.t + S.ch.step_s)) { el.textContent = ""; return; }
     el.textContent = ["bsp", "sog", "tws", "twa"].filter((c) => s[c] != null).map((c) => C.LABELS[c] + " " + fmtVal(c, s[c])).join(" · ");
   }
 
@@ -699,18 +703,25 @@ const Replay = (function () {
 
   async function loadWind() {
     S.windBusy = true; S.windMsg = ""; paintBar();
-    const rec = S.recording, race = S.raceId;
+    // the session this load belongs to: once another opens (even the same recording again), no
+    // answer from this one may touch its wind status or grid (#403)
+    const sess = S.sess, race = S.raceId, rec = S.recording;
+    const same = () => S.open && S.sess === sess && S.raceId === race && S.recording === rec;
     let jobId = "";
     try {
       const r = await (await apiPost("/api/debrief/replay/wind", { ...key(), recording: S.recording })).json();
+      if (!same()) return;
       if (r.ok === false) { S.windBusy = false; S.windMsg = r.note || "Couldn't start."; paintBar(); return; }
       jobId = r.job_id || "";
-    } catch (e) { S.windBusy = false; S.windMsg = "Couldn't start."; paintBar(); return; }
+    } catch (e) {
+      if (same()) { S.windBusy = false; S.windMsg = "Couldn't start."; paintBar(); }
+      return;
+    }
     const poll = async () => {
-      if (!S.open || S.recording !== rec || S.raceId !== race) return;
+      if (!same()) return;
       let j;
       try { j = await api("/api/debrief/replay/wind/status?" + q({ job_id: jobId })); } catch (e) { j = null; }
-      if (!S.open || S.recording !== rec || S.raceId !== race) return;
+      if (!same()) return;
       if (j && j.state === "running") { S.windMsg = (j.progress || []).slice(-1)[0] || ""; paintBar(); setTimeout(poll, 4000); return; }
       S.windBusy = false;
       const res = (j && j.result) || {};
@@ -718,7 +729,7 @@ const Replay = (function () {
         S.windMsg = "";
         try {
           const d = await api("/api/debrief/replay?" + q(key()));
-          if (d.available && S.data && S.recording === rec && S.raceId === race) S.data.wind_grid = d.wind_grid;
+          if (d.available && S.data && same()) S.data.wind_grid = d.wind_grid;
         } catch (e) { /* keep going without */ }
       } else S.windMsg = res.note || (j && j.error) || "No wind.";
       paintBar(); queueDraw();

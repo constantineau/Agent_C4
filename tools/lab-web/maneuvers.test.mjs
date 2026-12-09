@@ -169,3 +169,21 @@ test("measured but unchecked turns say why none are averaged", () => {
   const none = ctx.manBody({ ...ANSWER, maneuvers: [M2], summary: { found: 1, counted: 0, tack: { n: 0 }, gybe: { n: 0 }, groups: [] } });
   assert.match(none, /None of these turns could be measured/);
 });
+
+test("an answer still in flight when the cache is cleared does not refill it (#400)", async () => {
+  const { ctx, calls, events, el } = load();
+  vm.runInContext("this.manForget = manForget;", ctx);
+  let release;
+  ctx.apiGet = (url) => { calls.push(url); return new Promise((r) => { release = r; }); };
+  const deb = { raceId: "r1", track: { available: true, source: "gpx", n: 2, fixes: [[26.1, -80]], revision: "aaa" } };
+  const key = ctx.keyOf(ctx.manCard(null, deb));
+  el.dataset.key = key;
+  ctx.manForget();                                         // track replaced while the request is out
+  release({ json: async () => ANSWER });                   // the old answer arrives late
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(ctx.ManData.byKey[key], undefined);
+  assert.equal(events.length, 0);
+  assert.doesNotMatch(el.innerHTML, /Tacks/);
+  ctx.manCard(null, deb);                                  // the next paint asks again
+  assert.equal(calls.length, 2);
+});

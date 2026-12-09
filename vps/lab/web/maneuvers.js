@@ -9,7 +9,8 @@
    lat, lon, loss_s, loss_m, counted. */
 "use strict";
 
-const ManData = { byKey: {}, pending: {}, ids: new WeakMap(), nextId: 1 };
+// `gen` goes up on every manForget: an answer to a request sent before it is dropped (#400).
+const ManData = { byKey: {}, pending: {}, ids: new WeakMap(), nextId: 1, gen: 0 };
 
 // A new debrief report object (a run finished, a debrief opened) is a new version of the answer.
 function manReportId(r) {
@@ -45,8 +46,9 @@ function manFixHash(fixes) {
   return h.toString(36);
 }
 // Drop every kept answer. The Debrief tab calls this after any track upload, fetch or removal,
-// on top of the revision in the key.
-function manForget() { ManData.byKey = {}; }
+// on top of the revision in the key. Requests still in flight are disowned: their answers are
+// for the old track and must not refill the cache (#400).
+function manForget() { ManData.byKey = {}; ManData.pending = {}; ManData.gen++; }
 
 function manTarget(r, deb) {
   const t = (deb || {}).track;
@@ -81,6 +83,7 @@ function manCard(r, deb) {
 
 async function manLoad(tg, key) {
   ManData.pending[key] = true;
+  const gen = ManData.gen;
   let d, failed = false;
   try {
     const res = await apiGet(manUrl(tg));
@@ -90,6 +93,7 @@ async function manLoad(tg, key) {
     failed = true;
     d = { available: false, note: "Could not load tacks and gybes.", maneuvers: [] };
   }
+  if (gen !== ManData.gen) return;     // forgotten while in flight: the next paint asks again
   delete ManData.pending[key];
   // a failure is shown but not kept, so the next paint asks again
   if (!failed) ManData.byKey[key] = d;
