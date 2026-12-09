@@ -73,6 +73,7 @@
   const RT = window.C4Reroute;
   const CE = window.C4CourseEdit;   // course changes aboard (#406), coursedit.js
   const LONAXIS = window.C4LonAxis; // one longitude axis for the course map across 180° (#444)
+  const LAYLINES = window.C4Laylines; // laylines, their wind-range fan and current lines on the course map (#390)
   const SHED = window.C4Shed;     // the Orin's load shed (#295): one plain line while it sheds
   // the re-route status poll: ~every 10 s, every 3 s while one runs (RT.pollEvery)
   const boatName = (r) => { const n = r.boat || r.name || ("MMSI " + (r.mmsi || "?")); return n.length > 14 ? n.slice(0, 13) + "…" : n; };
@@ -568,6 +569,12 @@
       svg += '<line x1="' + bp[0].toFixed(1) + '" y1="' + bp[1].toFixed(1) + '" x2="' + t[0].toFixed(1) +
         '" y2="' + t[1].toFixed(1) + '" style="stroke:var(--text);stroke-width:1.5;stroke-dasharray:5 4;opacity:.7" />';
     }
+    // #390: laylines into the next mark (fan = wind range, dashed = plain, solid = with current)
+    const lay = nav.leg && nav.leg.laylines && ni >= 0 ? nav.leg.laylines : null;
+    if (lay) {
+      const len = Math.min(W, Math.max(60, (1.2 * ((nav.next_mark && nav.next_mark.distance_nm) || 1) + 0.3) * s));
+      svg += LAYLINES.svg(lay, P(marks[ni].lat, marks[ni].lon), len);
+    }
     marks.forEach((m, i) => {
       const p = P(m.lat, m.lon);
       const name = m.name.length > 14 ? m.name.slice(0, 13) + "…" : m.name;
@@ -600,7 +607,8 @@
       esc2(App.pbTrack.variant_label || App.pbTrack.variant) + ")";
     return '<div class="rc-title" style="margin-top:10px">Course and plan</div>' +
       '<svg viewBox="0 0 ' + W + " " + H + '" style="width:100%;height:auto;display:block;background:var(--panel2);border-radius:8px">' + svg + "</svg>" +
-      (foot ? '<div class="dc-foot">' + foot + "</div>" : "");
+      (foot ? '<div class="dc-foot">' + foot + "</div>" : "") +
+      (lay && LAYLINES.legend(lay) ? '<div class="dc-foot ll-legend">' + esc2(LAYLINES.legend(lay)) + "</div>" : "");
   }
   /* ============ NAVIGATOR CONTROLS (Time-to-Mark detail, #246) ============
      Start = a new run from the first mark (tap twice: a stray tap mid-race costs nothing, and

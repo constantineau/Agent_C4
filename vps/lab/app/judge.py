@@ -400,6 +400,7 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
         "caveat": tac.get("caveat") or "",
         "data": _sea_data(cur, wv, d, tac.get("course_id") or (pb or {}).get("course_id"), t),
     }
+    report["own_skill"], own_area = _own_skill(t, d, tac, pb, start, _span, boat, no_race, log)
     # #309: the weather models left out because the race is outside their area, said plainly
     report["data"]["notes"] = ((report["data"].get("notes") or [])
                                + optimizer.wind_notes(tac.get("wf")))
@@ -412,13 +413,64 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
     with guard() as (file_ok, why):
         if not file_ok:
             report["archive_note"] = why
+            (report.get("own_skill") or {}).pop("bins", None)
             return report
+        _save_own_skill(report, own_area, race_id, t, boat)   # #383 (drops the raw samples)
         try:                               # archive to the ongoing learning DB (best-effort)
             bid = boat.get("boat_id")
             report["archived_id"] = learning.archive_debrief(report, bid)
         except Exception:
             pass
     return report
+
+
+def _own_skill(t, d, tac, pb, start, span, boat, no_race, log):
+    """Every model vs our own logged wind over the race (#383) → (card block, area key). The area
+    is the venue key the route's model skill uses (venue_tag / venue study / 0.5° cell); a
+    practice sail is keyed by its own track. Never fails the debrief."""
+    from . import modelskill, ownskill, venue as venue_mod
+    try:
+        if not t:
+            return {"available": False, "note": "No track."}, None
+        sp = span or _track_span(t, start)
+        if not sp:
+            return {"available": False, "note": "This track has no clock."}, None
+        t0 = max(sp[0], start) if (start and not no_race) else sp[0]
+        t1 = sp[1]
+        if not no_race and pb is not None and (tac.get("oracle_summary") or {}).get("total_hours"):
+            t1 = min(t1, start + tac["oracle_summary"]["total_hours"] * 3600 * 1.5)
+        pv = [m for m in ((pb or {}).get("provenance") or {}).get("models") or [] if isinstance(m, str)]
+        models = [m for m in (pv or modelskill.DEFAULT_MODELS) if m not in modelskill.REFERENCE_ONLY]
+        log("scoring each model against our wind log…")
+        block = ownskill.score_race(t, t0, t1, models, height_m=boats.masthead_height_m(boat),
+                                    log=log)
+        if no_race:
+            bb = _track_bbox(t, 0.0)
+            v = venue_mod.resolve_from_bbox(bb) if bb else None
+        else:
+            v = venue_mod.resolve(d, tac.get("course_id") or (pb or {}).get("course_id"))
+        area = (v or {}).get("key")
+        block["area_key"] = area
+        return block, area
+    except Exception as exc:  # noqa: BLE001
+        return {"available": False, "note": f"Couldn't score the models ({type(exc).__name__})."}, None
+
+
+def _save_own_skill(report, area, race_id, t, boat):
+    """Keep the scores (and their raw samples) for the area (#383); the card then says whether
+    they count toward the weights. The stored report keeps the card, not the samples."""
+    from . import ownskill
+    blk = report.get("own_skill") or {}
+    try:
+        rec = ((t or {}).get("window") or {}).get("start_ts")
+        bid = (boat or {}).get("boat_id")
+        rid = ownskill.save_run(area, blk, race_id=race_id, recording=rec, boat_id=bid,
+                                label=report.get("race_name"))
+        if rid:
+            blk["run"] = ownskill.run_for(area, race_id, rec, bid)
+    except Exception:
+        pass
+    blk.pop("bins", None)
 
 
 def _with_vs_log(weather, t, wf, start, route_hours=None, boat=None):

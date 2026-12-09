@@ -119,12 +119,13 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
     meta = {"model": source.name, "cycle": cycle.strftime("%Y-%m-%d %HZ"),
             "members": len(members), "frames": loaded, "expected_frames": expected,
             "cycle_fallbacks": fallbacks, "priority": source.priority, "kind": source.kind}
-    if capped_until is not None:      # #401: the cap is a forecast time; say it in route time
-        capped_until = corr_mod.route_epoch(corr, capped_until, r0)
-    if capped_until is not None and capped_until < r1:   # said, like an ended forecast
-        meta["capped_until"] = capped_until
+    # #401: the cap is a forecast time; say it in route time. #453: a fast − fade can read past
+    # it at the start, come back under it and pass it again: the first loss and any return said.
+    gaps = corr_mod.gaps_past(corr, capped_until, r0, r1) if capped_until is not None else []
+    if gaps:                          # said, like an ended forecast
+        meta["capped_until"] = gaps[0][0]
         meta["cap_note"] = (f"{str(source.name).upper()}: only {MAX_FRAMES_PER_MEMBER} forecast "
-                            f"hours loaded, so it stops at {_hm(capped_until)}")
+                            f"hours loaded, so " + _gaps_said(gaps))
         if on_progress:
             on_progress(meta["cap_note"])
     # #401: a + shift reads the model before its run time (no frames there). Said in route time
@@ -140,6 +141,13 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
         tail = f" (after {fallbacks} cycle-fallback)" if fallbacks else ""
         on_progress(f"{source.name}: {loaded}/{expected} frames @ {cycle:%Y-%m-%d %HZ}{tail}")
     return series, meta
+
+
+def _gaps_said(gaps):
+    """'no wind 08:00Z to 08:36Z, then it stops at 11:00Z' from gaps_past's stretches."""
+    parts = [f"no wind {_hm(a)} to {_hm(b)}" if b is not None else f"it stops at {_hm(a)}"
+             for a, b in gaps]
+    return ", then ".join(parts)
 
 
 def _hm(epoch):
@@ -194,8 +202,10 @@ def build_windfield(bbox, t_start: float, t_end: float, models=DEFAULT_MODELS,
                     on_progress(source.not_here_note())
                 continue
             # #384: a time-shifted model is read earlier/later than the route window, so load it
-            # over the window widened by its shift (the field keeps the route start for the fade)
-            w0, w1 = corr_mod.fetch_window(corrections.get(str(source.name).lower()), t_start, t_end)
+            # over the model times the route reads (#453: fade applied, so a shift that has faded
+            # out doesn't spend the frame cap before the route; the field keeps the route start)
+            w0, w1 = corr_mod.sampled_window(corrections.get(str(source.name).lower()),
+                                             t_start, t_end)
             if hasattr(source, "load_series"):        # API-grid source (ICON via Open-Meteo) —
                 m_series, m_meta = source.load_series(bbox, w0, w1, on_progress)
                 series.update(m_series)               # whole-series ingest, no per-frame GRIB fetch

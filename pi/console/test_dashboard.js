@@ -68,7 +68,7 @@ function load(local) {
   vm.createContext(ctx);
   ctx.__clock = () => nowMs;
   vm.runInContext("Date.now = function () { return __clock(); };", ctx);
-  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "reroute.js", "reclog.js"])
+  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "laylines.js", "reroute.js", "reclog.js"])
     vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx, { filename: f });
   let D = null;
   ctx.__C4DashTest = (api) => { D = api; };
@@ -379,6 +379,36 @@ test("#444 a course across 180° draws as one piece, the same as the course move
   const at0 = draw(0), at180 = draw(180);
   ok(/svg/.test(at180), "no map");
   ok(at180 === at0, "the map across 180° differs from the same course at 0°");
+});
+
+/* ---------------- #390 laylines on the course map ---------------- */
+const LAY390 = { starboard_from_mark: 135, port_from_mark: 225,
+  bounds: { window_min: 10, starboard_from_mark: [127, 143], port_from_mark: [217, 233] },
+  current: { set_deg: 90, drift_kn: 1.2 }, ground: { starboard_from_mark: 142.6, port_from_mark: 231 } };
+test("#390 the course map draws the fan, the plain and the current laylines into the next mark, with a legend", () => {
+  const T = load();
+  T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
+  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, leg: { type: "beat", laylines: LAY390 },
+    next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  const h = T.D.courseMapHtml();
+  ok((h.match(/ll-fan/g) || []).length === 2 && (h.match(/ll-plain/g) || []).length === 2 &&
+     (h.match(/ll-ground/g) || []).length === 2, "laylines missing: " + h);
+  ok(/Solid = with current \(1\.2 kn to 090°\)/.test(h), "legend missing");
+  T.D.App.nav.leg = { type: "reach", laylines: null };
+  ok(!/ll-/.test(T.D.courseMapHtml()), "laylines on a reach");
+});
+test("#390 the laylines across 180° draw the same as the course at 0°", () => {
+  const draw = (lon0) => {
+    const T = load();
+    const w = (x) => ((x + 180) % 360 + 360) % 360 - 180;
+    T.D.App.courseMap = { available: true, marks: [
+      { name: "Start", lat: 10, lon: w(lon0 - 0.1) }, { name: "Top", lat: 10.15, lon: w(lon0 + 0.1) }] };
+    T.D.App.nav = { position: { lat: 10.05, lon: w(lon0 + 0.02) }, leg: { type: "beat", laylines: LAY390 },
+      next_mark: { index: 1, name: "Top", distance_nm: 6, bearing_deg: 40 } };
+    return T.D.courseMapHtml();
+  };
+  const at0 = draw(0), at180 = draw(180);
+  ok(/ll-fan/.test(at180) && at180 === at0, "laylines across 180° differ from the same course at 0°");
 });
 
 /* ---------------- #246 navigator Start / Undo / pick ---------------- */

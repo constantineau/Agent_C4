@@ -130,12 +130,34 @@ const ReplayCore = (function () {
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
     return h ? `${h}h${String(m).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`;
   }
+  // #453: the sample the readout shows at t, or null in a gap in the log. A boat-log sample
+  // stands for [t, t + step). GPX, tracker and boat-log fallback tracks carry no step: a fix
+  // stands until twice the track's median spacing, so a long gap blanks there too.
+  function medianStep(samples) {
+    const d = [];
+    for (let i = 1; i < (samples || []).length; i++) {
+      const g = samples[i].t - samples[i - 1].t;
+      if (g > 0) d.push(g);
+    }
+    if (!d.length) return 0;
+    d.sort((x, y) => x - y);
+    return d[d.length >> 1];
+  }
+  function readoutAt(samples, t, step) {
+    const i = idxAt(samples || [], t, (s) => s.t);
+    const s = i >= 0 ? samples[i] : null;
+    if (!s) return null;
+    const hold = step || 2 * medianStep(samples);
+    if (hold && t >= s.t + hold) return null;
+    return s;
+  }
+
   function twsColor(tws) {
     return tws < 6 ? "#4aa3ff" : tws < 12 ? "#43c463" : tws < 18 ? "#f5c542" : tws < 24 ? "#ef8a3a" : "#e0524a";
   }
 
   return { LABELS, UNITS, ANGLE, covers, idxAt, posAt, bearing, frameAt, inDanger, windowStats, diff,
-           windows, addMarker, fmtClock, fmtDur, twsColor };
+           windows, addMarker, fmtClock, fmtDur, twsColor, medianStep, readoutAt };
 })();
 
 // ---- the card ---------------------------------------------------------------------------------
@@ -378,10 +400,9 @@ const Replay = (function () {
     if (!el) return;
     // no readout from data that doesn't cover the cursor (outside a zoom, or before any loads)
     if (!S.ch || !S.ch.samples || !S.view || S.t < S.view[0] || S.t > S.view[1]) { el.textContent = ""; return; }
-    const i = C.idxAt(S.ch.samples, S.t, (s) => s.t);
-    const s = i >= 0 ? S.ch.samples[i] : null;
-    // a sample stands for [t, t + step): inside a gap in the log, show nothing (Codex on #397)
-    if (!s || (S.ch.step_s && S.t >= s.t + S.ch.step_s)) { el.textContent = ""; return; }
+    // inside a gap in the log, show nothing (Codex on #397; fallback tracks too, #453)
+    const s = C.readoutAt(S.ch.samples, S.t, S.ch.step_s);
+    if (!s) { el.textContent = ""; return; }
     el.textContent = ["bsp", "sog", "tws", "twa"].filter((c) => s[c] != null).map((c) => C.LABELS[c] + " " + fmtVal(c, s[c])).join(" · ");
   }
 

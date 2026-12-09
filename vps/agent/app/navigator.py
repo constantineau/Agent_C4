@@ -8,11 +8,13 @@ Navigator panel render this; get_navigator is also an agent tool.
 Course positioning is navigation (allowed even racing); the *tactical* layer (favored side,
 shifts, leverage in 5.3) is what the race/practice toggle gates for RRS 41.
 """
+import bisect
 import math
 import os
 import threading
 import time
 
+from shared import laylines as LL
 from shared import staleness
 
 from . import datasource
@@ -587,6 +589,150 @@ def _smoothed_wind(minutes=None, now=None):
     return (sum(tws) / len(tws)) * 1.943844, (math.degrees(math.atan2(sy, sx)) + 360) % 360
 
 
+# Layline bounds and current-adjusted laylines (#390). Engine settings, not venue values: the wind
+# window and percentile of the fan, and the window, floor and ceiling of the measured current.
+LAYLINE_BOUNDS_MIN = float(os.environ.get("NAV_LAYLINE_BOUNDS_MIN", "10"))   # TWD window (min)
+LAYLINE_BOUNDS_PCT = float(os.environ.get("NAV_LAYLINE_BOUNDS_PCT", "10"))   # fan = this..100-this pct
+CURRENT_WINDOW_MIN = float(os.environ.get("NAV_CURRENT_WINDOW_MIN", "5"))    # set/drift window (min)
+# Below this the "current" is leeway and compass error, not water moving: the plain laylines stand.
+CURRENT_MIN_KN = float(os.environ.get("NAV_CURRENT_MIN_KN", "0.3"))
+CURRENT_MAX_KN = float(os.environ.get("NAV_CURRENT_MAX_KN", "6"))     # past this: a bad sensor
+CURRENT_MIN_STW = 1.0          # under this through the water, heading vs track is noise
+_STW_PATH = "navigation.speedThroughWater"
+_KN = 1.943844
+
+
+def _window(path, minutes, now=None):
+    """[(t, raw)] of `path` over the window, or None when it is empty, its newest reading is past
+    the layline limit (`staleness.consumer_s("laylines")`), or under half the window holds data."""
+    try:
+        rows = [(t, v) for t, v in datasource.active().series(path, minutes) if v is not None]
+    except Exception:
+        return None
+    if not rows:
+        return None
+    now = time.time() if now is None else now
+    if now - max(t for t, _ in rows) > staleness.consumer_s("laylines"):
+        return None
+    if staleness.coverage([t for t, _ in rows], minutes * 60.0, now) < staleness.MIN_WINDOW_COVERAGE:
+        return None
+    return rows
+
+
+PAIR_TOL_S = 1.0               # four readings this close in time count as one moment
+
+
+def _nearest(rows, ts):
+    """Value of the reading in time-sorted `rows` nearest `t`, or None past PAIR_TOL_S; `ts` is
+    the rows' times (for bisect)."""
+    def at(t):
+        i = bisect.bisect_left(ts, t)
+        best = None
+        for j in (i - 1, i):
+            if 0 <= j < len(rows) and abs(ts[j] - t) <= PAIR_TOL_S and (
+                    best is None or abs(ts[j] - t) < abs(ts[best] - t)):
+                best = j
+        return None if best is None else rows[best][1]
+    return at
+
+
+def _current_samples(hdg, stw, cog, sog):
+    """[(t, (east, north) current, stw_kn)]: one per heading reading that has STW, COG and SOG
+    within PAIR_TOL_S of it — the current at that moment (ground minus water velocity). Water
+    and ground averaged apart read a tack between a GPS gap and a compass gap as current (#467)."""
+    look = {k: _nearest(r, [t for t, _ in r]) for k, r in (("stw", stw), ("cog", cog), ("sog", sog))}
+    out = []
+    for t, h in hdg:
+        v, c, g = look["stw"](t), look["cog"](t), look["sog"](t)
+        if v is None or c is None or g is None:
+            continue
+        wx, wy = LL.vec(math.degrees(h), v * _KN)
+        gx, gy = LL.vec(math.degrees(c), g * _KN)
+        out.append((t, (gx - wx, gy - wy), v * _KN))
+    return out
+
+
+def _twd_bounds(now=None):
+    """(lo, hi) TWD (deg) over the bounds window at the set percentiles, or None."""
+    rows = _window(_PATHS["twd"], LAYLINE_BOUNDS_MIN, now)
+    if not rows:
+        return None
+    return LL.twd_range([math.degrees(v) % 360 for _, v in rows], LAYLINE_BOUNDS_PCT)
+
+
+def _measured_current(now=None):
+    """The current the boat has measured over the window (ground velocity minus water velocity):
+    ({set_deg, drift_kn, stw_kn, window_min, source}, None), or (None, why) when there is none to
+    speak of or it can't be measured. The instrument true wind is already through the water, so
+    nothing else changes with it."""
+    rows = {k: _window(p, CURRENT_WINDOW_MIN, now) for k, p in
+            (("hdg", _PATHS["heading"]), ("stw", _STW_PATH), ("cog", _PATHS["cog"]),
+             ("sog", _PATHS["sog"]))}
+    if not rows["hdg"] or not rows["stw"]:
+        return None, "Current unknown: no heading or water speed."
+    if not rows["cog"] or not rows["sog"]:
+        return None, "Current unknown: no GPS track."
+    pts = _current_samples(rows["hdg"], rows["stw"], rows["cog"], rows["sog"])
+    end = time.time() if now is None else now
+    if len(pts) < 10 or staleness.coverage([t for t, _, _ in pts], CURRENT_WINDOW_MIN * 60.0,
+                                           end) < staleness.MIN_WINDOW_COVERAGE:
+        return None, "Current unknown: not enough readings."
+    # each channel fresh on its own is not enough: the newest moment with all four must be (#467)
+    if end - max(t for t, _, _ in pts) > staleness.consumer_s("laylines"):
+        return None, "Current unknown: readings too old."
+    stw = sum(v for _, _, v in pts) / len(pts)
+    if stw < CURRENT_MIN_STW:
+        return None, "Current unknown: boat too slow to measure it."
+    cset, drift = LL.course(sum(c[0] for _, c, _ in pts) / len(pts),
+                            sum(c[1] for _, c, _ in pts) / len(pts))
+    if drift > CURRENT_MAX_KN:
+        return None, "Current unknown: reading too strong to trust."
+    if drift < CURRENT_MIN_KN:
+        return None, "No current measured."
+    return {"set_deg": round(cset, 1), "drift_kn": round(drift, 2), "stw_kn": round(stw, 2),
+            "window_min": CURRENT_WINDOW_MIN, "source": "boat"}, None
+
+
+def _layline_extras(twd, tws, angle, now=None):
+    """The fan and the current-adjusted laylines for the active leg (#390), added to the plain
+    laylines: `bounds` (the plain laylines at the low and high edge of the measured wind) or
+    `bounds_note`; `current` + `ground` (each tack's course over the ground and its line from the
+    mark; None for a board the current stops) or `current_note` saying why there are none."""
+    out = {}
+    b = _twd_bounds(now)
+    if b:
+        lo, hi = b
+        out["bounds"] = {
+            "twd_lo": round(lo, 1), "twd_hi": round(hi, 1),
+            "window_min": LAYLINE_BOUNDS_MIN, "pct": LAYLINE_BOUNDS_PCT,
+            "starboard_from_mark": [round(LL.from_mark(LL.tack_headings(w, angle)["starboard"]), 1)
+                                    for w in (lo, hi)],
+            "port_from_mark": [round(LL.from_mark(LL.tack_headings(w, angle)["port"]), 1)
+                               for w in (lo, hi)],
+        }
+    else:
+        out["bounds"], out["bounds_note"] = None, "No wind range yet."
+    cur, why = _measured_current(now)
+    out["current"], out["ground"] = cur, None
+    if cur is None:
+        out["current_note"] = why
+        return out
+    spd = None
+    try:
+        spd = _polar_speed(_polar_curves(datasource.active().polars_stw()), tws, angle) if tws else None
+    except Exception:
+        spd = None
+    spd = spd or cur["stw_kn"]          # no polar: the speed the boat has been making
+    g = LL.ground_laylines(twd, angle, spd, cur["set_deg"], cur["drift_kn"])
+    out["ground"] = {
+        "starboard_course": None if g["starboard"] is None else round(g["starboard"], 1),
+        "port_course": None if g["port"] is None else round(g["port"], 1),
+        "starboard_from_mark": None if g["starboard"] is None else round(LL.from_mark(g["starboard"]), 1),
+        "port_from_mark": None if g["port"] is None else round(LL.from_mark(g["port"]), 1),
+    }
+    return out
+
+
 def _polar_curves(pts):
     """{tws: [(twa, target_stw), ...] sorted} from the flat polar table."""
     by = {}
@@ -846,6 +992,7 @@ def get_navigator(route: str = None):
                 "starboard_from_mark": round((stbd + 180) % 360, 1),
                 "port_from_mark": round((port + 180) % 360, 1),
             }
+            leg["laylines"].update(_layline_extras(twd, tws, angle))
             ds, dp = _adiff(brg, stbd), _adiff(brg, port)
             near, name = (ds, "starboard") if ds < dp else (dp, "port")
             if near <= LAYLINE_TOL_DEG:

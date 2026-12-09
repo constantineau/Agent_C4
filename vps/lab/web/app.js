@@ -2567,6 +2567,7 @@ function optModelSkill(r) {
       <div class="muted" style="font-size:12px">${esc(s.note || s.reason || "not weighting")}.
       Using default model weights.</div>
       ${s.venue_key ? `<div class="muted" style="font-size:11px;margin-top:4px">Venue ${esc(s.venue_key)}${s.station ? " · " + esc(s.station) : ""}</div>${btn}` : ""}
+      ${typeof ownSkillRail === "function" ? ownSkillRail(s) : ""}
     </details>`;
   }
   const rows = (s.table || []).map((t) => {
@@ -2600,6 +2601,7 @@ function optModelSkill(r) {
       <th title="Usual direction error, corrected">Bias</th>
       <th title="Number of comparisons">n</th></tr></thead>
       <tbody>${rows}</tbody></table>
+    ${typeof ownSkillRail === "function" ? ownSkillRail(s) : ""}
     <div style="margin-top:6px">${btn}</div>
     <div id="mskMsg" class="muted" style="font-size:11px;margin-top:4px"></div>
   </details>`;
@@ -4697,6 +4699,7 @@ function paintDebrief() {
       <div id="replayHost"></div>
       ${body}
       ${typeof manCard === "function" ? manCard(r, Deb) : ""}
+      ${typeof ownSkillCard === "function" ? ownSkillCard(r) : ""}
       ${retroCard()}</div>`;
     if (typeof Replay !== "undefined") Replay.attach();
     if (running && !Deb.poll) Deb.poll = setInterval(debPoll, 4000);
@@ -4720,6 +4723,7 @@ function paintDebrief() {
     <div id="replayHost"></div>
     ${body}
     ${typeof manCard === "function" ? manCard(r, Deb) : ""}
+      ${typeof ownSkillCard === "function" ? ownSkillCard(r) : ""}
     ${debTrackCard()}
     ${retroCard()}
   </div>`;

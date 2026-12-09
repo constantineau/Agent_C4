@@ -66,7 +66,10 @@ def venue_skill(definition, course_id, bbox, start_epoch, models, say=None):
         skill = (modelskill.venue_weights(v, models=names, race_date=race_date)
                  if v else {"enabled": False})
         if skill.get("enabled"):
-            say(f"model-skill: {v['key']} via {skill['station']} → "
+            src = skill.get("station") or ""
+            if (skill.get("own_skill") or {}).get("used"):     # #383: our log pooled in
+                src = (src + " + our log").lstrip(" +")
+            say(f"model-skill: {v['key']} via {src} → "
                 + ", ".join(f"{m}×{w}" for m, w in skill["model_weights"].items()))
             return skill, skill["model_weights"], skill["model_bias"]
         return skill, None, None
