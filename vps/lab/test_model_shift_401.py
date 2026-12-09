@@ -160,3 +160,18 @@ def test_a_shift_that_leaves_no_wind_on_the_whole_route_says_so():
     m = _meta(_Src(NEWEST, horizon=30), {"gfs": {"shift_h": 24}}, t1=T0 + 6 * H)
     assert m["shift_note"] == ("GFS: its forecast run doesn't cover the 24 h shift, "
                                "so no wind on this route")
+
+
+@pytest.mark.parametrize("corr,want", [
+    (None, (0, 24)),
+    ({"shift_h": 6}, (-6, 18)),
+    ({"shift_h": -6}, (6, 30)),
+    ({"shift_h": 6, "fade_min": 120}, (-6, 24)),                       # raw from hour 2
+    ({"shift_h": 24, "fade_min": 60, "fade_from": T0 - 3 * H}, (0, 24)),  # faded out before
+    ({"shift_h": -6, "fade_min": 60}, (1, 24)),                        # backward: min at hour 1
+    ({"shift_h": 6, "fade_min": 60, "fade_from": T0 + 30 * H}, (-6, 18)),  # fades after the end
+])
+def test_sampled_window_is_the_model_times_the_route_reads(corr, want):
+    c = C.normalize({"gfs": corr})["gfs"] if corr else None
+    lo, hi = C.sampled_window(c, T0, T0 + 24 * H)
+    assert (round((lo - T0) / H, 6), round((hi - T0) / H, 6)) == want

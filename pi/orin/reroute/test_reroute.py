@@ -131,6 +131,10 @@ shift_s = W.sources_for(["gfs"], W.Budget(False), BOX_S, NOW, T1,
                         corrections={"gfs": {"shift_h": 6}})[0]
 check("a time-shifted model counts frames in its shifted window (#401)",
       raw_s.pick_cycle() == CYCLE and shift_s.pick_cycle() == OLD)
+faded_s = W.sources_for(["gfs"], W.Budget(False), BOX_S, NOW, T1, corrections={
+    "gfs": {"shift_h": 6, "fade_min": 60, "fade_from": NOW - 3 * 3600}})[0]
+check("a shift faded out before the run counts the run's own window (#401)",
+      faded_s.pick_cycle() == CYCLE)
 api = W.ApiSource(models.MODELS["icon"], W.Budget(False))
 series, meta = api.load_series(BOX, NOW, T1)
 check("ICON/GEM offline → skipped, no call", series == {} and meta["skipped"] == "offline")

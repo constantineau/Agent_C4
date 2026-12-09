@@ -98,8 +98,9 @@ class GribSource:
     """A live GRIB model source behind the cache-first, budgeted rules (see the module doc).
     `alt_boxes`: other cached download boxes that hold this run's box. Their files serve too (the
     loader crops every frame to the course), so the plume's files count even when the run
-    downloads for its own box. `window`: the forecast times the loader will read (#401: a
-    time-shifted model reads before or after the run, `corrections.fetch_window`); default the run's.
+    downloads for its own box. `window`: the forecast times the route reads (#401: a time-shifted
+    model reads before or after the run, fade applied, `corrections.sampled_window`); default the
+    run's.
     The cached cycle is picked by the frames in that window; `now` stays the run's start."""
 
     def __init__(self, src, budget, bbox, t_start, t_end, alt_boxes=(), window=None):
@@ -225,7 +226,7 @@ def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None)
     """Wrapped sources for the model names (unknown names and ensembles are dropped). `known`:
     the other cached boxes; those that hold `bbox` serve files too. `corrections`: the run's
     manual model corrections (#401: a time-shifted model picks its cached cycle by the frames in
-    its shifted window, the one the loader reads)."""
+    the model times the route reads, fade applied)."""
     corr = WFM.corr_mod.normalize(corrections)
     out = []
     for n in names:
@@ -234,8 +235,8 @@ def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None)
             continue
         out.append(ApiSource(src, budget) if hasattr(src, "load_series")
                    else GribSource(src, budget, bbox, t_start, t_end, alt_boxes=known,
-                                   window=WFM.corr_mod.fetch_window(corr.get(n.lower()),
-                                                                    t_start, t_end)))
+                                   window=WFM.corr_mod.sampled_window(corr.get(n.lower()),
+                                                                      t_start, t_end)))
     return out
 
 

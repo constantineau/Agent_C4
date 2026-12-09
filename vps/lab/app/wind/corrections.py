@@ -92,6 +92,19 @@ def fetch_window(c, t_start, t_end):
     return t_start - max(0.0, sh) * 3600.0, t_end + max(0.0, -sh) * 3600.0
 
 
+def sampled_window(c, t_start, t_end):
+    """#401: the model times the route actually reads over [t_start, t_end], fade applied: a
+    shift that has faded out by the start reads the route's own times. `sample_epoch` is linear
+    between the fade's ends, so its bounds are at the route ends or the fade's ends."""
+    ts = [t_start, t_end]
+    if c and c.get("fade_min"):
+        t0 = c.get("fade_from")
+        t0 = t_start if t0 is None else t0
+        ts += [t for t in (t0, t0 + c["fade_min"] * 60.0) if t_start < t < t_end]
+    vals = [sample_epoch(c, t, t_start) for t in ts]
+    return min(vals), max(vals)
+
+
 def sample_epoch(c, epoch, t_start=None):
     """The model time to sample for real time `epoch`: shifted back by `shift_h` (faded)."""
     if not c or not c.get("shift_h"):
