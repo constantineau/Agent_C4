@@ -327,23 +327,33 @@ def _log(c, area, action, detail=""):
 
 def save_run(area_key, report, race_id=None, recording=None, boat_id=None, label=None):
     """Keep one debrief's scores (with its raw samples) for the area. A re-run of the same
-    recording replaces the older one, keeping whether it was left out. → run id or None."""
+    recording updates the stored run in place: same id, and still left out if it was. → run id
+    or None."""
     if not area_key or not (report or {}).get("available"):
         return None
     with _conn() as c:
-        old = c.execute("""SELECT id, use FROM own_skill_runs WHERE area_key=? AND race_id IS ?
-                           AND recording IS ?""", (area_key, race_id, recording)).fetchall()
-        use = old[0][1] if old else 1
-        c.execute("DELETE FROM own_skill_runs WHERE area_key=? AND race_id IS ? AND recording IS ?",
-                  (area_key, race_id, recording))
-        cur = c.execute("""INSERT INTO own_skill_runs (area_key, race_id, recording, boat_id, label,
-                           created_at, trusted, use, report_json) VALUES (?,?,?,?,?,?,?,?,?)""",
-                        (area_key, race_id, recording, boat_id, label, time.time(),
-                         1 if report.get("trusted") else 0, use, json.dumps(report)))
+        old = c.execute("""SELECT id FROM own_skill_runs WHERE area_key=? AND race_id IS ?
+                           AND recording IS ? ORDER BY id""", (area_key, race_id, recording)).fetchall()
+        trusted = 1 if report.get("trusted") else 0
+        if old:
+            # updated in place: an archived debrief's buttons hold this id (Codex on #459), and
+            # `use` (left out or not) is the navigator's call, so it stays
+            rid = old[0][0]
+            c.execute("""UPDATE own_skill_runs SET boat_id=?, label=?, created_at=?, trusted=?,
+                         report_json=? WHERE id=?""",
+                      (boat_id, label, time.time(), trusted, json.dumps(report), rid))
+            if len(old) > 1:          # duplicates from before this rule: keep the first
+                c.executemany("DELETE FROM own_skill_runs WHERE id=?", [(r[0],) for r in old[1:]])
+        else:
+            rid = c.execute("""INSERT INTO own_skill_runs (area_key, race_id, recording, boat_id,
+                               label, created_at, trusted, use, report_json)
+                               VALUES (?,?,?,?,?,?,?,1,?)""",
+                            (area_key, race_id, recording, boat_id, label, time.time(), trusted,
+                             json.dumps(report))).lastrowid
         _log(c, area_key, "replaced" if old else "added",
              f"{label or race_id or 'sail'}: " + ", ".join(
                  f"{r['model']} {r['vector_rmse_kn']} kn" for r in report.get("models") or []))
-        return cur.lastrowid
+        return rid
 
 
 def set_enabled(area_key, enabled):
@@ -417,8 +427,11 @@ def pooled(area_key):
         if not (run["use"] and run["trusted"]):
             continue
         for m in run["models"]:
-            rm = m.get("vector_rmse_rel_kn") or m.get("vector_rmse_kn")
-            if not rm or not m.get("n"):
+            # a relative error of 0 is real (every model shared the same offset): keep it
+            rm = m.get("vector_rmse_rel_kn")
+            if rm is None:
+                rm = m.get("vector_rmse_kn")
+            if rm is None or not m.get("n"):
                 continue
             h = min(RACE_CAP_H, m["n"] * BIN_S / 3600.0)
             a = acc.setdefault(m["model"], {"w": 0.0, "sse": 0.0, "races": 0, "hours": 0.0,
@@ -447,7 +460,7 @@ def combine(shore, own):
         w = o["w"]
         if ns > 0 and OWN_MAX_SHARE < 1.0:
             w = min(w, ns * OWN_MAX_SHARE / (1.0 - OWN_MAX_SHARE))
-        if s and s.get("vector_rmse_kn"):
+        if s and s.get("vector_rmse_kn") is not None:
             mse = (ns * s["vector_rmse_kn"] ** 2 + w * o["vector_rmse_kn"] ** 2) / (ns + w)
             s.update({"vector_rmse_kn": round(math.sqrt(mse), 2), "n_weight": int(round(ns + w)),
                       "shore_n": int(ns), "shore_rmse_kn": (shore[m] or {}).get("vector_rmse_kn"),

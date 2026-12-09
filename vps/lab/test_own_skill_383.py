@@ -245,3 +245,40 @@ def test_debrief_wiring(monkeypatch):
     assert report["own_skill"]["run"]["use"] is True
     st = ownskill.area_state(area)
     assert st["runs"] and st["runs"][0]["trusted"] is True
+
+
+def test_zero_relative_error_is_kept_in_pooling():
+    """Two models sharing a 2 kn sensor offset have relative error 0: pooling must use 0, not the
+    2 kn absolute error (Codex on #459)."""
+    key = "vtest6"
+    ownskill.set_enabled(key, True)
+    rep = {"available": True, "trusted": True, "hours": 6, "models": [
+        {"model": "gfs", "n": 36, "vector_rmse_kn": 2.0, "vector_rmse_rel_kn": 0.0},
+        {"model": "ecmwf", "n": 36, "vector_rmse_kn": 2.0, "vector_rmse_rel_kn": 1.5}]}
+    ownskill.save_run(key, rep, race_id="r1", recording=T0)
+    p = ownskill.pooled(key)
+    assert p["gfs"]["vector_rmse_kn"] == 0.0
+    shore = {"gfs": {"n": 100, "vector_rmse_kn": 3.0, "speed_bias_kn": 0.0, "dir_bias_deg": 0.0},
+             "ecmwf": {"n": 100, "vector_rmse_kn": 3.0, "speed_bias_kn": 0.0, "dir_bias_deg": 0.0}}
+    w = modelskill.derive_weights(ownskill.combine(shore, p))
+    assert w["gfs"]["weight"] > w["ecmwf"]["weight"]
+
+
+def test_rerun_keeps_the_run_id_and_left_out_state():
+    """An archived debrief's 'Leave this race out' button holds the run id: a re-run must keep it."""
+    key = "vtest7"
+    rid = _run(key, 1.0, 2.0)
+    assert ownskill.set_use(rid, False)
+    rid2 = _run(key, 1.5, 2.5)
+    assert rid2 == rid
+    st = ownskill.area_state(key)
+    assert len(st["runs"]) == 1 and st["runs"][0]["use"] is False
+    assert st["runs"][0]["models"][0]["vector_rmse_kn"] == 1.5
+    assert ownskill.set_use(rid, True)
+
+
+def test_zero_error_from_our_log_alone_still_weighs():
+    own = {"gfs": {"w": 48.0, "vector_rmse_kn": 0.0, "races": 1},
+           "ecmwf": {"w": 48.0, "vector_rmse_kn": 2.0, "races": 1}}
+    w = modelskill.derive_weights(ownskill.combine({}, own))
+    assert set(w) == {"gfs", "ecmwf"} and w["gfs"]["weight"] > w["ecmwf"]["weight"]

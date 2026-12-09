@@ -625,7 +625,8 @@ def derive_weights(scores):
     # `n_weight` (#383): the evidence behind the error once our own log is pooled in; the bias
     # stays on the shore stations' own count `n`
     scored = {m: s for m, s in scores.items()
-              if s and s.get("n_weight", s.get("n", 0)) >= MIN_N and s.get("vector_rmse_kn")}
+              if s and s.get("n_weight", s.get("n", 0)) >= MIN_N
+              and s.get("vector_rmse_kn") is not None}      # 0 is real; the 0.25 floor below guards it
     if len(scored) < 2:
         return {}
     inv = {m: 1.0 / max(0.25, s["vector_rmse_kn"]) ** 2 for m, s in scored.items()}
