@@ -154,6 +154,57 @@ def test_sailed_hours_refuses_what_it_cant_trust():
     assert valsuite.sailed_hours(_track(_up_and_back()), None, MARKS)[1] == "No gun or course."
 
 
+def test_sailed_hours_needs_the_marks_in_order():
+    # Codex round 2 on #454: on a start/finish loop, a boat that sails 3 nm off to the side and
+    # back has covered the course length and is back at the finish, but never went to the mark
+    east = [(45.0, -83.0 + 0.0707 * k / 30) for k in range(31)]     # ~3 nm east
+    fixes = _track([(45.0, -83.0)] * 3 + east + list(reversed(east))[1:] + [(45.0, -83.0)] * 5)
+    assert valsuite.sailed_hours(fixes, GUN, MARKS) == (None, "Didn't pass Top.")
+    # two marks visited in the wrong order: not proven either
+    marks = [(0, "Start", 45.0, -83.0), (1, "A", 45.05, -83.0), (2, "B", 45.05, -82.93),
+             (3, "Finish", 45.0, -83.0)]
+    to_b = [(45.05 * k / 30 + 45.0 * (1 - k / 30), -83.0 + 0.07 * k / 30) for k in range(31)]
+    b_to_a = [(45.05, -82.93 - 0.07 * k / 30) for k in range(31)]
+    a_home = [(45.05 - 0.05 * k / 30, -83.0) for k in range(31)]
+    wrong = _track([(45.0, -83.0)] * 2 + to_b + b_to_a[1:] + a_home[1:])
+    h, why = valsuite.sailed_hours(wrong, GUN, marks)
+    assert h is None and why == "Didn't pass B."
+    # the right order finishes
+    a_to_b = list(reversed(b_to_a))
+    b_home = list(reversed(to_b))
+    right = _track([(45.0, -83.0)] * 2 + list(reversed(a_home)) + a_to_b[1:] + b_home[1:])
+    assert valsuite.sailed_hours(right, GUN, marks)[1] is None
+
+
+def test_one_recording_per_race(tmp_store, monkeypatch):
+    # Codex round 2 on #454: three recordings of one race met the 3-race minimum on their own
+    from app import store, track, routerun, racestart
+    from app.wind import archive
+    from shared import race_def
+    full = _track([(45.0, -83.0)] * 3 + _up_and_back(30) + [(45.0, -83.0)] * 5)
+    sparse = full[::3] + [full[-1]]
+    recs = {"lib": {10: full[::2], 20: full, 30: sparse}, "lib2": {40: full}}
+    monkeypatch.setattr(store, "list_races", lambda: [{"race_id": r} for r in recs])
+    monkeypatch.setattr(store, "get_race", lambda rid: {"race_id": rid, "name": rid,
+                                                         "courses": [{"id": "c1"}]})
+    monkeypatch.setattr(racestart, "race_start", lambda dd: {"epoch": GUN})
+    monkeypatch.setattr(track, "list_tracks", lambda rid: [{"recording": k} for k in recs[rid]])
+    monkeypatch.setattr(track, "load_track", lambda rid, rec: {"fixes": recs[rid][rec], "boat": "Us",
+                                                               "window": {"start_ts": rec}})
+    monkeypatch.setattr(race_def, "course_to_marks", lambda dd, cid=None: (MARKS, [], "c1"))
+    monkeypatch.setattr(archive, "gun_sources", lambda gun, context=None: [])
+    routed = []
+    monkeypatch.setattr(routerun, "run_course", lambda d, *a, **k: routed.append(d["race_id"]) or {
+        "available": True, "total_hours": 0.9,
+        "path": [{"lat": 45.0, "lon": -83.0}, {"lat": 45.0, "lon": -83.0}]})
+    cases, skipped = valsuite.own_cases(boat={"name": "Us"})
+    assert sorted(c["race"] for c in cases) == ["lib", "lib2"]       # one per race
+    assert sorted(routed) == ["lib", "lib2"]                          # the others aren't routed
+    assert [k["note"] for k in skipped] == ["Another recording of this race was used."] * 2
+    lib = next(c for c in cases if c["race"] == "lib")
+    assert lib["recording"] == 20                                     # the most complete one
+
+
 # ---- fleet cases --------------------------------------------------------------------------------
 def test_fleet_cases_newest_route_vs_elapsed(tmp_store):
     cfg = {"def_race_id": "lib-race", "course_id": "c1"}
@@ -253,7 +304,7 @@ def test_own_cases_route_blind_on_the_gun_forecast(tmp_store, monkeypatch):
     monkeypatch.setattr(routerun, "run_course", fake_run)
     cases, skipped = valsuite.own_cases(boat={"name": "Us"})
     assert len(cases) == 1 and cases[0]["routed_h"] == 0.9 and cases[0]["source"] == "own"
-    assert skipped and skipped[0]["note"] == "Never reached the finish."
+    assert skipped and skipped[0]["note"] == "Didn't pass Top."       # stopped short of the mark
     # blind: routed from the gun on the gun-time forecast, nothing from the track goes in
     assert seen["start"] == GUN and seen["models"] == ["archived-gfs"]
     assert not any(isinstance(v, list) and v and isinstance(v[0], dict) and "t" in v[0]

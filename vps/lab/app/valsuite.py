@@ -9,8 +9,9 @@ Two kinds of case, both routed through the code the Lab already has (no second r
     time is the tracker's elapsed time (`results.elapsed_s`).
   - own: our own recordings (`track.list_tracks`) of a library race with a gun. The route is
     `routerun.run_course` on the active boat and the gun forecast (`wind.archive.gun_sources`).
-    The sailed time is gun to the first fix near the finish after most of the course was sailed
-    (`sailed_hours`); a recording that never got there is left out, with the reason.
+    The sailed time is gun to the first fix near the finish after passing every mark in order
+    (`sailed_hours`); a recording that can't prove that is left out, with the reason. One case
+    per race: of several recordings of one race, the most complete counts.
 
 Blind: the router never sees a track or a result. The only thing a sailed time touches before
 routing is the length of the weather window for our own recordings (so a slow race doesn't run
@@ -43,6 +44,7 @@ from . import retrostore as rs
 MIN_CASES = 3          # fewer of OUR races than this: no measured tie, the Study keeps the default
 TIE_FLOOR_MIN = 5.0    # the Study tie is never under this (the old rough constant, study.TIE_MIN)...
 TIE_CAP_PCT = 3.0      # ...and never over this share of the baseline's time
+MARK_NM = 0.5          # a fix this close to a mark counts as passing it (a gate is its midpoint)
 FINISH_NM = 0.5        # a fix this close to the finish mark counts as finishing...
 SAILED_SHARE = 0.8     # ...once the track has covered this share of the course's mark-to-mark length
 LATE_START_S = 1800    # a recording whose first fix is this long after the gun missed the start
@@ -51,6 +53,7 @@ HISTORY_N = 30
 OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETRO_DB), "valsuite")
 
 BUSY = "The router check or a fleet batch is already running."
+ONE_PER_RACE = "Another recording of this race was used."
 NO_RESULTS = "No results yet. Run the check."
 TIE_MEASURED = "Tie: ±{m:g} min, from {n} of our races (spread ±{s:g}%)."
 TIE_CAPPED = "Tie: ±{m:g} min, capped at {c:g}% of the route. Our {n} races spread ±{s:g}%."
@@ -135,31 +138,50 @@ def _hav_nm(a, b):
 
 
 def sailed_hours(fixes, gun, marks):
-    """Hours from the gun to the finish on a recording, or (None, why). The finish is the first fix
-    within FINISH_NM of the last mark after the track has covered SAILED_SHARE of the course's
-    mark-to-mark length (so a course that starts where it finishes doesn't finish at the gun).
-    Needs a wall clock on the fixes and a recording that was running at the gun."""
+    """Hours from the gun to the finish on a recording, or (None, why). See `_finish`."""
+    h, _n, why = _finish(fixes, gun, marks)
+    return h, why
+
+
+def _finish(fixes, gun, marks):
+    """(hours from the gun to the finish, fixes sailed in that time, None) or (None, 0, why).
+
+    The finish counts only once the track has passed every mark between start and finish, IN
+    ORDER, each within MARK_NM, and has covered SAILED_SHARE of the course's mark-to-mark length;
+    then it is the first fix within FINISH_NM of the last mark. So a boat that sails off and back
+    near a start/finish line hasn't finished (Codex on #454). Needs a wall clock on the fixes and
+    a recording that was running at the gun. (The onboard navigator's mark ratchet lives in the
+    Pi engine, not in the Lab, and is a live line-crossing state machine; this is the offline
+    closest-approach version.)"""
     from .track import absolute_clock
     if not gun or not marks or len(marks) < 2:
-        return None, "No gun or course."
+        return None, 0, "No gun or course."
     pts = [f for f in fixes or [] if f.get("t") is not None and f.get("lat") is not None
            and f.get("lon") is not None]
     if len(pts) < 2 or not absolute_clock(pts[0]["t"]):
-        return None, "No clock on the track."
+        return None, 0, "No clock on the track."
     pts.sort(key=lambda f: f["t"])
     after = [f for f in pts if f["t"] >= gun]
     if not after or after[0]["t"] - gun > LATE_START_S:
-        return None, "Recording didn't run at the gun."
+        return None, 0, "Recording didn't run at the gun."
     course_nm = sum(_hav_nm((marks[i][2], marks[i][3]), (marks[i + 1][2], marks[i + 1][3]))
                     for i in range(len(marks) - 1))
+    need = marks[1:-1]                     # the marks to pass, in order
     finish = (marks[-1][2], marks[-1][3])
-    sailed, prev = 0.0, after[0]
-    for f in after[1:]:
-        sailed += _hav_nm((prev["lat"], prev["lon"]), (f["lat"], f["lon"]))
+    k, sailed, prev = 0, 0.0, after[0]
+    for n, f in enumerate(after[1:], start=2):
+        here = (f["lat"], f["lon"])
+        sailed += _hav_nm((prev["lat"], prev["lon"]), here)
         prev = f
-        if sailed >= SAILED_SHARE * course_nm and _hav_nm((f["lat"], f["lon"]), finish) <= FINISH_NM:
-            return (f["t"] - gun) / 3600.0, None
-    return None, "Never reached the finish."
+        if k < len(need):
+            if _hav_nm(here, (need[k][2], need[k][3])) <= MARK_NM:
+                k += 1
+            continue
+        if sailed >= SAILED_SHARE * course_nm and _hav_nm(here, finish) <= FINISH_NM:
+            return (f["t"] - gun) / 3600.0, n, None
+    if k < len(need):
+        return None, 0, f"Didn't pass {need[k][1] or f'mark {k + 1}'}."
+    return None, 0, "Never reached the finish."
 
 
 # ---- collect ------------------------------------------------------------------------------------
@@ -227,8 +249,9 @@ def refresh_fleet(limit=FLEET_LIMIT, say=None):
 
 
 def own_cases(route=True, say=None, boat=None):
-    """→ (cases, skipped): each of our recordings of a library race with a gun, routed blind on
-    the gun forecast with the active boat, vs gun-to-finish on the recording."""
+    """→ (cases, skipped): our races (library races with a gun), one case each from the most
+    complete recording that proves a finish, routed blind on the gun forecast with the active
+    boat, vs gun-to-finish on that recording."""
     from shared import race_def
     from . import boats as boats_mod, optimizer, racestart, retro, routerun, store, track
     from .wind.archive import gun_sources
@@ -245,31 +268,43 @@ def own_cases(route=True, say=None, boat=None):
         cid = retro.default_course(d)
         marks = race_def.course_to_marks(d, cid)[0] if cid else []
         label = d.get("name") or rid
+        # one race, one case (Codex on #454): every valid recording of this race is a candidate,
+        # and only the most complete (most fixes from the gun to the finish) is routed and counted
+        cands = []
         for tm in tracks:
             t = track.load_track(rid, tm.get("recording")) or {}
-            sailed, why = sailed_hours(t.get("fixes"), gun, marks)
+            sailed, n, why = _finish(t.get("fixes"), gun, marks)
             if sailed is None:
                 skipped.append({"source": "own", "race": label, "boat": t.get("boat"), "note": why})
                 continue
-            if not route:
-                continue
-            say(f"own {label}: routing on the gun forecast")
-            # the weather window: the usual estimate, stretched for a race that ran long (#404)
-            t_end = gun + max(2 * optimizer.estimate_hours(d, cid), 1.25 * sailed) * 3600
-            try:
-                r = routerun.run_course(d, cid, gun, gun_sources(gun, context=f"valsuite:{rid}"),
-                                        boat=boat, model_skill=False, briefing=False,
-                                        grids=False, t_end=t_end, on_progress=say)
-            except Exception as exc:  # noqa: BLE001 — one bad race must not sink the suite
-                r = {"available": False, "note": f"{type(exc).__name__}: {exc}"}
-            why = optimizer.incomplete_reason(r, (marks[-1][2], marks[-1][3]))
-            if why:
-                skipped.append({"source": "own", "race": label, "boat": t.get("boat"),
-                                "note": f"Route failed: {why}"})
-                continue
-            cases.append(case_row("own", label, t.get("boat") or (boat or {}).get("name"),
-                                  sailed, r.get("total_hours"), basis="gun forecast",
-                                  ran_at=time.time()))
+            cands.append((n, tm.get("recording"), t, sailed))
+        if not cands:
+            continue
+        cands.sort(key=lambda c: c[0], reverse=True)
+        for _n, _rec, t, _s in cands[1:]:
+            skipped.append({"source": "own", "race": label, "boat": t.get("boat"),
+                            "note": ONE_PER_RACE})
+        _n, rec, t, sailed = cands[0]
+        if not route:
+            continue
+        say(f"own {label}: routing on the gun forecast")
+        # the weather window: the usual estimate, stretched for a race that ran long (#404)
+        t_end = gun + max(2 * optimizer.estimate_hours(d, cid), 1.25 * sailed) * 3600
+        try:
+            r = routerun.run_course(d, cid, gun, gun_sources(gun, context=f"valsuite:{rid}"),
+                                    boat=boat, model_skill=False, briefing=False,
+                                    grids=False, t_end=t_end, on_progress=say)
+        except Exception as exc:  # noqa: BLE001 — one bad race must not sink the suite
+            r = {"available": False, "note": f"{type(exc).__name__}: {exc}"}
+        why = optimizer.incomplete_reason(r, (marks[-1][2], marks[-1][3]))
+        if why:
+            skipped.append({"source": "own", "race": label, "boat": t.get("boat"),
+                            "note": f"Route failed: {why}"})
+            continue
+        case = case_row("own", label, t.get("boat") or (boat or {}).get("name"),
+                        sailed, r.get("total_hours"), basis="gun forecast", ran_at=time.time())
+        case["recording"] = rec
+        cases.append(case)
     return cases, skipped
 
 

@@ -689,7 +689,9 @@ retro batch's own `gun_forecast` runs vs the tracker's elapsed times; a run re-r
 `VALSUITE_FLEET_LIMIT` (6) finished boats per archived race through `retro.run_fleet` first (only
 races scored once in Retro, which ties them to a library course). Own cases are our recordings
 of a library race, routed with `routerun.run_course` on the active boat; the sailed time is gun
-to the first fix within 0.5 nm of the finish after 80% of the course's length. Reports each
+to the first fix within 0.5 nm of the finish, once the track has passed every mark in order
+(each within 0.5 nm) and covered 80% of the course's length. One case per race: of several
+recordings of one race, the most complete counts. Reports each
 case's error and the spread (stdev of the % error), over all cases and over our own recordings.
 The Study tie uses OUR spread only (the fleet's holds crew speed) from 3 of our races up, capped
 at 3% of the baseline time and never under 5 min; the note says which. The retro fleet batch
