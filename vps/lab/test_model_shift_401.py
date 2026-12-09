@@ -1,10 +1,10 @@
 """#401: shifted-window follow-ups to the model corrections (#384).
 
-  * a large + time shift near now: the newest run has no frames that early, so an older run that
-    covers the shifted start is used; when none can, it is said plainly;
+  * a large + time shift near now: the run used has no frames before its own run time, so the
+    model has no wind for the start of the route. Said plainly, in route time (after the fade);
   * the frame-cap note gives route time, not forecast time (allowing for the fade).
 
-No network: the sources find no files; only the cycle pick and the notes are checked.
+No network: the sources find no files; only the cycle used and the notes are checked.
 """
 import datetime as dt
 
@@ -48,16 +48,6 @@ class _Src:
         return None
 
 
-class _Frame:
-    """A loaded frame stand-in (only its valid time is read here)."""
-
-    def __init__(self, vt):
-        self.valid_time = vt
-
-    def crop(self, bbox):
-        return self
-
-
 NEWEST = _at(T0 - 2 * H)       # the 06Z run, two hours before the route starts
 
 
@@ -66,37 +56,28 @@ def _meta(src, corr, t1=T0 + 24 * H, tries=1):
     return wf.meta[0]
 
 
-def _frames_load(monkeypatch):
-    monkeypatch.setattr(WF.grib.GribFrame, "from_file",
-                        staticmethod(lambda path, name, member, vt, parser=None: _Frame(vt)))
+def test_no_shift_or_a_small_one_says_nothing_and_keeps_the_newest_run():
+    for corr in (None, {"gfs": {"shift_h": 1}}):
+        m = _meta(_Src(NEWEST), corr)
+        assert m["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}" and "shift_note" not in m
 
 
-class _AllFiles(_Src):
-    def fetch(self, *a, **k):
-        return "frame.grib2"
-
-
-def test_a_big_shift_near_now_uses_an_older_run_that_covers_it(monkeypatch):
-    _frames_load(monkeypatch)
-    m = _meta(_AllFiles(NEWEST), {"gfs": {"shift_h": 24}})
-    # +24 h reads the model from 08Z yesterday: the newest run starts at 06Z today, so it has
-    # nothing there. Yesterday's 06Z run does, and reaches past the route's end.
-    assert m["cycle"] == f"{_at(T0 - 26 * H):%Y-%m-%d %HZ}"
-    assert "shift_note" not in m and WF.coverage_notes([m]) == []
-
-
-def test_no_shift_or_a_small_one_keeps_the_newest_run():
-    assert _meta(_Src(NEWEST), None)["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}"
-    assert _meta(_Src(NEWEST), {"gfs": {"shift_h": 1}})["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}"
-
-
-def test_a_shift_no_run_can_cover_is_said_in_route_time():
-    # a 30 h model: a run old enough for the shift no longer reaches the route's end
-    m = _meta(_Src(NEWEST, horizon=30), {"gfs": {"shift_h": 24}})
+def test_a_big_shift_the_run_cannot_cover_is_said_in_route_time():
+    # +24 h reads the model from 08Z yesterday; the newest run starts at 06Z today. The run used
+    # is the same as with no shift (no switching runs); the gap is said in route time.
+    m = _meta(_Src(NEWEST), {"gfs": {"shift_h": 24}})
     assert m["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}"
-    starts = NEWEST.timestamp() + 24 * H                  # the newest run's first frame, shifted
-    want = f"GFS: no forecast run covers the 24 h shift, so it starts at {_at(starts):%d %b %H:%MZ}"
+    starts = NEWEST.timestamp() + 24 * H                  # the run's first frame, shifted
+    want = (f"GFS: its forecast run doesn't cover the 24 h shift, so it starts at "
+            f"{_at(starts):%d %b %H:%MZ}")
     assert m["shift_note"] == want and WF.coverage_notes([m]) == [want + "."]
+
+
+def test_a_shift_faded_out_before_the_route_says_nothing():
+    # +24 h fading back to raw over 1 h, from 3 h before the route: raw by the start
+    corr = {"gfs": {"shift_h": 24, "fade_min": 60, "fade_from": T0 - 3 * H}}
+    m = _meta(_Src(NEWEST), corr)
+    assert "shift_note" not in m and WF.coverage_notes([m]) == []
 
 
 def test_a_faded_shift_starts_sooner():
@@ -109,8 +90,8 @@ def test_a_faded_shift_starts_sooner():
     assert m["shift_note"].endswith(f"{_at(starts):%d %b %H:%MZ}")
 
 
-def test_the_offline_orin_keeps_its_cached_run():
-    # fallback_tries=0: the Orin already picked the run it has on disk; say the gap, don't move
+def test_the_offline_orin_says_the_gap_too():
+    # fallback_tries=0: the Orin already picked the run it has on disk
     m = _meta(_Src(NEWEST), {"gfs": {"shift_h": 24}}, tries=0)
     assert m["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}" and "shift_note" in m
 
@@ -175,34 +156,7 @@ def test_the_cap_note_uses_the_last_crossing(monkeypatch):
     assert m["cap_note"].endswith(f"stops at {_at(T0 + 3 * H):%d %b %H:%MZ}")
 
 
-def test_an_older_run_with_no_files_falls_back_to_the_newest(monkeypatch):
-    # the older run covers the shift on paper, but its files aren't there: the newest run's
-    # forecast must not vanish from the route; it is used, and the gap is said
-    _frames_load(monkeypatch)
-
-    class _OnlyNewest(_Src):
-        def fetch(self, cycle, *a, **k):
-            return "frame.grib2" if cycle == self.newest else None
-
-    m = _meta(_OnlyNewest(NEWEST), {"gfs": {"shift_h": 24}})
-    assert m["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}" and m["frames"] > 0
-    assert m["shift_note"].startswith("GFS: no forecast run covers the 24 h shift")
-
-
 def test_a_shift_that_leaves_no_wind_on_the_whole_route_says_so():
     m = _meta(_Src(NEWEST, horizon=30), {"gfs": {"shift_h": 24}}, t1=T0 + 6 * H)
-    assert m["shift_note"] == "GFS: no forecast run covers the 24 h shift, so no wind on this route"
-
-
-def test_a_partly_loaded_older_run_beats_a_newest_run_with_nothing(monkeypatch):
-    # an online Orin run: the older run spends the download budget on a few frames (under half),
-    # then the newest has nothing cached. The few frames are kept, not thrown away.
-    _frames_load(monkeypatch)
-    older = _at(T0 - 26 * H)
-
-    class _FewOlder(_Src):
-        def fetch(self, cycle, fhr, *a, **k):
-            return "frame.grib2" if cycle == older and fhr < 10 else None
-
-    m = _meta(_FewOlder(NEWEST), {"gfs": {"shift_h": 24}})
-    assert m["cycle"] == f"{older:%Y-%m-%d %HZ}" and m["frames"] == 10
+    assert m["shift_note"] == ("GFS: its forecast run doesn't cover the 24 h shift, "
+                               "so no wind on this route")
