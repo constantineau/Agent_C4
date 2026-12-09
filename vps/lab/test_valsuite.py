@@ -236,8 +236,49 @@ def test_course_islands_sit_on_their_leg():
                                 {"name": "Reef", "type": "island", "lat": 45.01, "lon": -83.01,
                                  "rounding": "port"}],
                       "finish": {"points": [{"lat": 45.0, "lon": -83.0}]}}]}
-    assert valsuite.course_islands(d, "c1") == [(1, "Rock", 45.02, -82.99, "starboard"),
-                                                (2, "Reef", 45.01, -83.01, "port")]
+    assert valsuite.course_islands(d, "c1") == ([(1, "Rock", 45.02, -82.99, "starboard"),
+                                                 (2, "Reef", 45.01, -83.01, "port")], [])
+
+
+def test_island_legs_count_marks_as_course_to_marks_does():
+    # Codex on #464: a gate with no second end is still a mark in course_to_marks, so the
+    # island after it is on the next leg (the old count skipped the gate)
+    d = {"courses": [{"id": "c1", "start": {"lat": 45.0, "lon": -83.0},
+                      "marks": [{"name": "G", "type": "gate", "lat": 45.02, "lon": -83.0},
+                                {"name": "Rock", "type": "island", "lat": 45.03, "lon": -82.99,
+                                 "rounding": "port"},
+                                {"name": "Top", "type": "buoy", "lat": 45.05, "lon": -83.0}]}]}
+    from shared import race_def
+    names = [m[1] for m in race_def.course_to_marks(d, "c1")[0]]
+    assert names[:3] == ["Start", "G", "Top"]
+    assert valsuite.course_islands(d, "c1")[0] == [(2, "Rock", 45.03, -82.99, "port")]
+
+
+def test_island_missing_a_coordinate_is_unplaced():
+    # Codex on #464: an island with a lat but no lon was skipped without a word
+    d = {"courses": [{"id": "c1", "start": {"lat": 45.0, "lon": -83.0},
+                      "marks": [{"name": "Rock", "type": "island", "lat": 45.03,
+                                 "rounding": "port"},
+                                {"name": "Top", "type": "buoy", "lat": 45.05, "lon": -83.0}]}]}
+    assert valsuite.course_islands(d, "c1") == ([], ["Rock"])
+
+
+def test_island_side_is_the_passage_not_one_heading():
+    # Codex on #464: passing EAST of Rock going north leaves it to port. A tack abeam the
+    # island (the fix after the closest one is back south) pointed the old one-fix heading
+    # south, so it read "starboard" and passed.
+    pts = [(45.0, -83.0)] * 3
+    for k in range(31):
+        pts.append((45.0 + 0.05 * k / 30, -83.0 + 0.02 * math.sin(math.pi * k / 30)))
+        if k == 15:
+            pts.append((45.0225, -82.98))                  # tacked back south for a moment
+    pts += [(45.05 - 0.05 * k / 30, -83.0) for k in range(1, 31)] + [(45.0, -83.0)] * 5
+    assert valsuite.sailed_hours(_track(pts), GUN, MARKS, ISLE) == (
+        None, "Didn't leave Rock to starboard.")
+    # a track that never swings round the island: no side can be told
+    far = [(1, "Rock", 45.10, -82.80, "starboard")]
+    assert valsuite.sailed_hours(_via(-83.0), GUN, MARKS, far) == (
+        None, "Can't tell which side of Rock it passed.")
 
 
 def test_one_recording_per_race(tmp_store, monkeypatch):
@@ -527,15 +568,25 @@ def test_cli_show_without_results(tmp_store, capsys):
 def test_own_cases_leave_out_a_track_that_skips_an_island(tmp_store, monkeypatch):
     # #457: the island comes from the race's course definition, not from course_to_marks
     from app import store
+    from shared import race_def
+    real = race_def.course_to_marks
     _own_setup(monkeypatch, {10: {"fixes": _via(-82.98), "source": "boatlog",
                                   "window": {"start_ts": 10}}})
+    monkeypatch.setattr(race_def, "course_to_marks", real)
     _our_sessions(monkeypatch, [10])
     course = {"id": "c1", "start": {"lat": 45.0, "lon": -83.0},
               "marks": [{"name": "Rock", "type": "island", "lat": 45.025, "lon": -82.99,
                          "rounding": "starboard"},
-                        {"name": "Top", "type": "buoy", "lat": 45.05, "lon": -83.0}]}
+                        {"name": "Top", "type": "buoy", "lat": 45.05, "lon": -83.0}],
+              "finish": {"points": [{"lat": 45.0, "lon": -83.0}]}}
     monkeypatch.setattr(store, "get_race", lambda rid: {"race_id": rid, "name": "lib",
                                                          "courses": [course]})
     cases, skipped = valsuite.own_cases(boat=US)
     assert not cases
     assert skipped[0]["note"] == "Didn't leave Rock to starboard."
+    # an island missing a coordinate: the race is left out, said plainly
+    del course["marks"][0]["lon"]
+    cases, skipped = valsuite.own_cases(boat=US)
+    assert not cases
+    assert skipped == [{"source": "own", "race": "lib", "boat": None,
+                        "note": "Island Rock has no position."}]
