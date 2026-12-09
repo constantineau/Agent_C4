@@ -128,7 +128,7 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
     def enough(loaded, expected):
         return expected == 0 or loaded >= MIN_FRAME_FRAC * expected
 
-    older = None
+    older = partial = None
     if shift > 0 and tries > 0 and cycle.timestamp() > t_start:
         older = _cycle_covering(source, cycle, t_start, t_end)   # #401: the shift reads before
     got = load(older) if older is not None else None             # the newest run: try one older
@@ -137,7 +137,7 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
         if on_progress:
             on_progress(f"{source.name}: {older:%HZ} run, so the {shift:g} h shift has wind")
     elif got is not None:                     # its files aren't there: back to the newest run
-        got = None
+        partial, got = got, None              # (kept: it may still beat the newest, see below)
         if on_progress:
             on_progress(f"{source.name}: {older:%HZ} run not there; newest run, without the early hours")
     fallbacks = 0
@@ -151,6 +151,9 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
             on_progress(f"{source.name}: sparse ({loaded}/{expected}) — retrying previous cycle")
         cycle, got = source.prev_cycle(cycle), None
         fallbacks += 1
+    if partial is not None and partial[1] > loaded:   # the older run's few frames beat what the
+        cycle = older                                 # newest gave (an online Orin run can spend
+        series, loaded, expected, capped_until = partial   # its download budget on the older)
     meta = {"model": source.name, "cycle": cycle.strftime("%Y-%m-%d %HZ"),
             "members": len(members), "frames": loaded, "expected_frames": expected,
             "cycle_fallbacks": fallbacks, "priority": source.priority, "kind": source.kind}

@@ -192,3 +192,17 @@ def test_an_older_run_with_no_files_falls_back_to_the_newest(monkeypatch):
 def test_a_shift_that_leaves_no_wind_on_the_whole_route_says_so():
     m = _meta(_Src(NEWEST, horizon=30), {"gfs": {"shift_h": 24}}, t1=T0 + 6 * H)
     assert m["shift_note"] == "GFS: no forecast run covers the 24 h shift, so no wind on this route"
+
+
+def test_a_partly_loaded_older_run_beats_a_newest_run_with_nothing(monkeypatch):
+    # an online Orin run: the older run spends the download budget on a few frames (under half),
+    # then the newest has nothing cached. The few frames are kept, not thrown away.
+    _frames_load(monkeypatch)
+    older = _at(T0 - 26 * H)
+
+    class _FewOlder(_Src):
+        def fetch(self, cycle, fhr, *a, **k):
+            return "frame.grib2" if cycle == older and fhr < 10 else None
+
+    m = _meta(_FewOlder(NEWEST), {"gfs": {"shift_h": 24}})
+    assert m["cycle"] == f"{older:%Y-%m-%d %HZ}" and m["frames"] == 10
