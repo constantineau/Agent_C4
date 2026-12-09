@@ -8,6 +8,7 @@ Navigator panel render this; get_navigator is also an agent tool.
 Course positioning is navigation (allowed even racing); the *tactical* layer (favored side,
 shifts, leverage in 5.3) is what the race/practice toggle gates for RRS 41.
 """
+import bisect
 import math
 import os
 import threading
@@ -618,10 +619,37 @@ def _window(path, minutes, now=None):
     return rows
 
 
-def _pairs(a, b, conv_b):
-    """[(deg, kn)] pairing each direction sample (radians) with the speed sample of the same second."""
-    by = {int(t): v for t, v in b}
-    return [(math.degrees(v) % 360, by[int(t)] * conv_b) for t, v in a if int(t) in by]
+PAIR_TOL_S = 1.0               # four readings this close in time count as one moment
+
+
+def _nearest(rows, ts):
+    """Value of the reading in time-sorted `rows` nearest `t`, or None past PAIR_TOL_S; `ts` is
+    the rows' times (for bisect)."""
+    def at(t):
+        i = bisect.bisect_left(ts, t)
+        best = None
+        for j in (i - 1, i):
+            if 0 <= j < len(rows) and abs(ts[j] - t) <= PAIR_TOL_S and (
+                    best is None or abs(ts[j] - t) < abs(ts[best] - t)):
+                best = j
+        return None if best is None else rows[best][1]
+    return at
+
+
+def _current_samples(hdg, stw, cog, sog):
+    """[(t, (east, north) current, stw_kn)]: one per heading reading that has STW, COG and SOG
+    within PAIR_TOL_S of it — the current at that moment (ground minus water velocity). Water
+    and ground averaged apart read a tack between a GPS gap and a compass gap as current (#467)."""
+    look = {k: _nearest(r, [t for t, _ in r]) for k, r in (("stw", stw), ("cog", cog), ("sog", sog))}
+    out = []
+    for t, h in hdg:
+        v, c, g = look["stw"](t), look["cog"](t), look["sog"](t)
+        if v is None or c is None or g is None:
+            continue
+        wx, wy = LL.vec(math.degrees(h), v * _KN)
+        gx, gy = LL.vec(math.degrees(c), g * _KN)
+        out.append((t, (gx - wx, gy - wy), v * _KN))
+    return out
 
 
 def _twd_bounds(now=None):
@@ -644,14 +672,16 @@ def _measured_current(now=None):
         return None, "Current unknown: no heading or water speed."
     if not rows["cog"] or not rows["sog"]:
         return None, "Current unknown: no GPS track."
-    water = _pairs(rows["hdg"], rows["stw"], _KN)
-    ground = _pairs(rows["cog"], rows["sog"], _KN)
-    if len(water) < 10 or len(ground) < 10:
+    pts = _current_samples(rows["hdg"], rows["stw"], rows["cog"], rows["sog"])
+    end = time.time() if now is None else now
+    if len(pts) < 10 or staleness.coverage([t for t, _, _ in pts], CURRENT_WINDOW_MIN * 60.0,
+                                           end) < staleness.MIN_WINDOW_COVERAGE:
         return None, "Current unknown: not enough readings."
-    stw = sum(k for _, k in water) / len(water)
+    stw = sum(v for _, _, v in pts) / len(pts)
     if stw < CURRENT_MIN_STW:
         return None, "Current unknown: boat too slow to measure it."
-    cset, drift = LL.current_from_tracks(water, ground)
+    cset, drift = LL.course(sum(c[0] for _, c, _ in pts) / len(pts),
+                            sum(c[1] for _, c, _ in pts) / len(pts))
     if drift > CURRENT_MAX_KN:
         return None, "Current unknown: reading too strong to trust."
     if drift < CURRENT_MIN_KN:

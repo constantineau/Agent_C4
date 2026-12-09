@@ -130,6 +130,42 @@ def test_no_current_and_a_slow_boat(src):
     assert "too slow" in NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)["current_note"]
 
 
+def test_gps_and_water_speed_from_different_parts_of_the_window_are_not_a_current(src):
+    # Still water. The boat sails 350, tacks to 010 at 60% of the window. GPS reads 0..60% and the
+    # last 5% (fresh, 65% covered); heading/STW read 40..100%. All four channels together only at
+    # 40..60% and the last 5%, and there they agree: no current. Each pair averaged over its own
+    # samples read the tack as a ~1 kn current and drew false solid laylines (Codex on #467).
+    def part(spans, fn):
+        return lambda i, n: fn(i, n) if any(lo <= i / n < hi for lo, hi in spans) else None
+    course = lambda i, n: math.radians(350.0 if i / n < 0.6 else 10.0)     # noqa: E731
+    fns = boat(current=False)
+    fns.update({
+        "navigation.courseOverGroundTrue": part([(0.0, 0.6), (0.95, 1.01)], course),
+        "navigation.speedOverGround": part([(0.0, 0.6), (0.95, 1.01)], steady(kn=6.0)),
+        "navigation.headingTrue": part([(0.4, 1.01)], course),
+        "navigation.speedThroughWater": part([(0.4, 1.01)], steady(kn=6.0)),
+    })
+    src(fns)
+    out = NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None and out["ground"] is None, out
+    assert "not enough readings" in out["current_note"]
+
+
+def test_current_is_averaged_per_paired_reading(monkeypatch):
+    # a known current with the GPS a fraction of a second behind the compass: still paired
+    class Late(FakeSource):
+        def series(self, path, minutes):
+            rows = super().series(path, minutes)
+            if path in ("navigation.courseOverGroundTrue", "navigation.speedOverGround"):
+                rows = [(t - 0.4, v) for t, v in rows]
+            return rows
+
+    s = Late(boat())
+    monkeypatch.setattr(NAV.datasource, "active", lambda: s)
+    c = NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)["current"]
+    assert c and near(c["set_deg"], 90.0) and abs(c["drift_kn"] - 1.0) < 0.02
+
+
 def test_old_history_gives_no_fan_and_no_current(src):
     src(boat(), now=NOW - 600)                     # the newest reading is 10 min old
     out = NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)

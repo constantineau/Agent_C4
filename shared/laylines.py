@@ -55,27 +55,6 @@ def wind_over_water(tws, twd, cset, cdrift):
     return spd, (to + 180.0) % 360                 # back to a FROM bearing
 
 
-def mean_vector(pairs):
-    """(east, north) mean of [(deg, kn), ...]; None when empty."""
-    if not pairs:
-        return None
-    sx = sy = 0.0
-    for d, k in pairs:
-        x, y = vec(d, k)
-        sx, sy = sx + x, sy + y
-    return sx / len(pairs), sy / len(pairs)
-
-
-def current_from_tracks(water, ground):
-    """The current the boat has measured: its mean ground velocity (COG/SOG pairs) minus its mean
-    water velocity (heading/STW pairs) over the same window. (set_deg, drift_kn), or None when
-    either side is empty."""
-    w, g = mean_vector(water), mean_vector(ground)
-    if w is None or g is None:
-        return None
-    return course(g[0] - w[0], g[1] - w[1])
-
-
 def circ_mean(degs):
     sx = sum(math.cos(math.radians(d)) for d in degs)
     sy = sum(math.sin(math.radians(d)) for d in degs)

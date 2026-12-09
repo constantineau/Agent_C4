@@ -17,16 +17,6 @@ def test_ground_velocity_adds_the_current():
     assert LL.ground_velocity(0.0, 6.0, None, None) == pytest.approx((0.0, 6.0))
 
 
-def test_current_from_tracks_is_ground_minus_water():
-    # heading 000 at 6 kn, tracking 6 north + 1.5 east over the ground: 1.5 kn setting 090
-    water = [(0.0, 6.0)] * 10
-    cog, sog = LL.course(1.5, 6.0)
-    ground = [(cog, sog)] * 10
-    cset, drift = LL.current_from_tracks(water, ground)
-    assert near(cset, 90.0) and drift == pytest.approx(1.5)
-    assert LL.current_from_tracks([], ground) is None
-
-
 def test_ground_laylines_with_a_known_current():
     # wind 000, beat 45 deg, 6 kn: starboard heads 315, port 045. A 1 kn current setting 090
     # pushes both boards east. Starboard: (-4.243+1, 4.243) -> 322.6 deg; port (5.243, 4.243) -> 51.0
