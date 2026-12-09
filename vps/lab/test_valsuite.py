@@ -148,10 +148,22 @@ def test_sailed_hours_finishes_only_after_most_of_the_course():
 def test_sailed_hours_refuses_what_it_cant_trust():
     assert valsuite.sailed_hours(_track(_up_and_back()[:31]), GUN, MARKS) == (None, "Never reached the finish.")
     late = _track(_up_and_back(), t0=GUN + 3600)
-    assert valsuite.sailed_hours(late, GUN, MARKS)[1] == "Recording didn't run at the gun."
+    assert valsuite.sailed_hours(late, GUN, MARKS)[1] == "Recording starts after the gun."
+    early = _track(_up_and_back(), t0=GUN - 7200, dt=60)               # ended before the gun
+    assert valsuite.sailed_hours(early[:60], GUN, MARKS)[1] == "Recording ended before the gun."
     rel = [dict(f, t=i * 60.0) for i, f in enumerate(_track(_up_and_back()))]
     assert valsuite.sailed_hours(rel, GUN, MARKS)[1] == "No clock on the track."
     assert valsuite.sailed_hours(_track(_up_and_back()), None, MARKS)[1] == "No gun or course."
+
+
+def test_recording_must_be_running_at_the_gun():
+    # Codex round 4 on #454: a recording that started 10 min late passed the start check (the
+    # old slack was 30 min). A fix at or before the gun is needed, with 2 min for a gap.
+    pre = [(45.0, -83.0)] * 3 + _up_and_back(30) + [(45.0, -83.0)] * 5
+    assert valsuite.sailed_hours(_track(pre, t0=GUN + 600), GUN, MARKS) == (
+        None, "Recording starts after the gun.")
+    assert valsuite.sailed_hours(_track(pre, t0=GUN + 90), GUN, MARKS)[1] is None
+    assert valsuite.sailed_hours(_track(pre, t0=GUN - 300), GUN, MARKS)[1] is None
 
 
 def test_sailed_hours_needs_the_marks_in_order():
@@ -301,6 +313,20 @@ def _eligible(race_id, team_ids):
                       (race_id, tid, 2, "[]"))
             c.execute("INSERT INTO polars (race_id, team_id, polar_json) VALUES (?,?,?)",
                       (race_id, tid, "[]"))
+
+
+def test_fleet_cases_only_compare_routes_on_one_course(tmp_store):
+    # Codex round 4 on #454: Retro scored some boats on one course and others on another; the
+    # newest route per boat mixed both into the spread. Only the race's newest course counts.
+    old = {"def_race_id": "lib-race", "course_id": "short"}
+    new = {"def_race_id": "lib-race", "course_id": "long"}
+    _fleet("yb1", [(1, "Alpha", 36000), (2, "Bravo", 40000), (3, "Charlie", 38000)],
+           [(1, 4.0, old), (2, 11.0, new), (3, 10.0, new)])
+    cases, skipped = valsuite.fleet_cases()
+    assert sorted(c["boat"] for c in cases) == ["Bravo", "Charlie"]
+    assert all(c["course"] == "long" for c in cases)
+    assert skipped == [{"source": "fleet", "race": "yb1", "boat": "Alpha",
+                        "note": "Routed on another course."}]
 
 
 def test_refresh_reroutes_finished_boats_on_the_last_course(tmp_store, monkeypatch):

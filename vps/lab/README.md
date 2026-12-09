@@ -687,9 +687,11 @@ Past races routed blind on the forecast known at the gun, against the elapsed ti
 (`app/valsuite.py`, `web/valsuite.js`, Debrief-phase tab **Router check**). Fleet cases are the
 retro batch's own `gun_forecast` runs vs the tracker's elapsed times; a run re-routes up to
 `VALSUITE_FLEET_LIMIT` (6) finished boats per archived race through `retro.run_fleet` first (only
-races scored once in Retro, which ties them to a library course). Own cases are our recordings
+races scored once in Retro, which ties them to a library course). Only routes on the course of
+the race's newest run are compared; a boat routed on another course is left out. Own cases are our recordings
 of a library race, routed with `routerun.run_course` on the active boat; the sailed time is gun
-to the first fix within 0.5 nm of the finish, once the track has passed every mark in order
+to the first fix within 0.5 nm of the finish (the recording must have a fix by the gun, 2 min
+slack), once the track has passed every mark in order
 (each within 0.5 nm) and covered 80% of the course's length. One case per race: of several
 recordings of one race, the most complete counts. Only our boat's recordings count (a boat-log
 session sailed on the routed boat, or a tracker track named for it); a race with a mark that has

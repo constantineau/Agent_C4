@@ -47,7 +47,7 @@ TIE_CAP_PCT = 3.0      # ...and never over this share of the baseline's time
 MARK_NM = 0.5          # a fix this close to a mark counts as passing it (a gate is its midpoint)
 FINISH_NM = 0.5        # a fix this close to the finish mark counts as finishing...
 SAILED_SHARE = 0.8     # ...once the track has covered this share of the course's mark-to-mark length
-LATE_START_S = 1800    # a recording whose first fix is this long after the gun missed the start
+START_GAP_S = 120      # a recording must have a fix at the gun or before; this much slack for a gap
 FLEET_LIMIT = int(os.environ.get("VALSUITE_FLEET_LIMIT", "6"))   # boats re-routed per race nightly
 HISTORY_N = 30
 OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETRO_DB), "valsuite")
@@ -163,8 +163,10 @@ def _finish(fixes, gun, marks):
         return None, 0, "No clock on the track."
     pts.sort(key=lambda f: f["t"])
     after = [f for f in pts if f["t"] >= gun]
-    if not after or after[0]["t"] - gun > LATE_START_S:
-        return None, 0, "Recording didn't run at the gun."
+    if not after:
+        return None, 0, "Recording ended before the gun."
+    if pts[0]["t"] > gun + START_GAP_S:
+        return None, 0, "Recording starts after the gun."
     course_nm = sum(_hav_nm((marks[i][2], marks[i][3]), (marks[i + 1][2], marks[i + 1][3]))
                     for i in range(len(marks) - 1))
     need = marks[1:-1]                     # the marks to pass, in order
@@ -228,9 +230,27 @@ def whose(t, recording, boat, sessions):
 
 
 # ---- collect ------------------------------------------------------------------------------------
+def _course_of(run):
+    """(def_race_id, course_id) a retro run routed on, or None."""
+    try:
+        cfg = json.loads(run.get("config_json") or "{}")
+    except ValueError:
+        return None
+    return (cfg.get("def_race_id"), cfg.get("course_id")) if cfg.get("def_race_id") else None
+
+
+def _race_course(runs):
+    """The course of the race's newest retro run that names one: the one fleet cases compare on
+    and the nightly refresh re-routes on. None when no run names a course."""
+    return next((c for c in (_course_of(r) for r in sorted(runs, key=lambda r: r["id"],
+                                                           reverse=True)) if c), None)
+
+
 def fleet_cases():
     """→ (cases, skipped): the newest blind gun-forecast route of every archived fleet boat vs the
-    elapsed time it sailed. Boats with no finish time are skipped."""
+    elapsed time it sailed. Only routes on ONE course per race count (Codex on #454): the course
+    of the race's newest run, the one the nightly refresh re-routes on. A boat whose newest route
+    is on another course, or with no finish time, is skipped."""
     cases, skipped = [], []
     for race in rs.list_races():
         rid = race["race_id"]
@@ -239,18 +259,26 @@ def fleet_cases():
         for r in rs.get_results(rid):
             if r.get("finished") and r.get("elapsed_s"):
                 sailed.setdefault(r["team_id"], r["elapsed_s"] / 3600.0)
-        for run in rs.latest_runs(rid, "gun_forecast"):
+        runs = rs.latest_runs(rid, "gun_forecast")
+        course = _race_course(runs)
+        for run in runs:
+            boat = boats.get(run["team_id"]) or str(run["team_id"])
+            if _course_of(run) != course:
+                skipped.append({"source": "fleet", "race": rid, "boat": boat,
+                                "note": "Routed on another course."})
+                continue
             try:
                 hours = json.loads(run.get("result_json") or "{}").get("total_hours")
             except ValueError:
                 hours = None
-            boat = boats.get(run["team_id"]) or str(run["team_id"])
             if run["team_id"] not in sailed:
                 skipped.append({"source": "fleet", "race": rid, "boat": boat,
                                 "note": "No finish time."})
                 continue
-            cases.append(case_row("fleet", rid, boat, sailed[run["team_id"]], hours,
-                                  basis="gun forecast", ran_at=run.get("created_at")))
+            case = case_row("fleet", rid, boat, sailed[run["team_id"]], hours,
+                            basis="gun forecast", ran_at=run.get("created_at"))
+            case["course"] = course[1] if course else None
+            cases.append(case)
     return cases, skipped
 
 
@@ -267,16 +295,10 @@ def refresh_fleet(limit=FLEET_LIMIT, say=None):
     for race in rs.list_races():
         rid = race["race_id"]
         runs = rs.latest_runs(rid, "gun_forecast")
-        cfg = {}
-        for run in sorted(runs, key=lambda r: r["id"], reverse=True):
-            try:
-                cfg = json.loads(run.get("config_json") or "{}")
-            except ValueError:
-                cfg = {}
-            if cfg.get("def_race_id"):
-                break
-        if not cfg.get("def_race_id"):
+        course = _race_course(runs)
+        if not course:
             continue                       # never scored in Retro: no course to route it on
+        cfg = {"def_race_id": course[0], "course_id": course[1]}
         finished = {r["team_id"] for r in rs.get_results(rid) if r.get("finished") and r.get("elapsed_s")}
         ok = finished & rs.teams_with_tracks(rid) & {p["team_id"] for p in rs.get_polars(rid)}
         teams = [e["boat"] for e in rs.get_entries(rid) if e["team_id"] in ok and e.get("boat")]
