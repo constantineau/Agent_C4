@@ -165,6 +165,7 @@ const Replay = (function () {
 
   async function open(raceId, recording, boatId, name) {
     stop();
+    S.chSeq++;                     // a channel request for the old session never lands (#403)
     Object.assign(S, { open: true, raceId, recording, boatId, name, data: null, ch: null,
       markers: [], view: null, msg: "Loading…", saveMsg: "", windMsg: "", windBusy: false });
     ensureNode(); attach(); paint();
@@ -183,7 +184,7 @@ const Replay = (function () {
   }
 
   function close() {
-    stop(); S.open = false; S.data = null; S.ch = null;
+    stop(); S.open = false; S.data = null; S.ch = null; S.chSeq++;
     if (map) { map.remove(); map = null; }
     if (node && node.parentNode) node.parentNode.removeChild(node);
   }
@@ -377,7 +378,8 @@ const Replay = (function () {
     if (!S.ch || !S.ch.samples || !S.view || S.t < S.view[0] || S.t > S.view[1]) { el.textContent = ""; return; }
     const i = C.idxAt(S.ch.samples, S.t, (s) => s.t);
     const s = i >= 0 ? S.ch.samples[i] : null;
-    if (!s) { el.textContent = ""; return; }
+    // a sample stands for [t, t + step): inside a gap in the log, show nothing (Codex on #397)
+    if (!s || (S.ch.step_s && S.t >= s.t + S.ch.step_s)) { el.textContent = ""; return; }
     el.textContent = ["bsp", "sog", "tws", "twa"].filter((c) => s[c] != null).map((c) => C.LABELS[c] + " " + fmtVal(c, s[c])).join(" · ");
   }
 
@@ -700,14 +702,20 @@ const Replay = (function () {
   async function loadWind() {
     S.windBusy = true; S.windMsg = ""; paintBar();
     const rec = S.recording, race = S.raceId;
+    // a start that fails after another recording opened must not touch its wind status (#403)
+    const same = () => S.open && S.recording === rec && S.raceId === race;
     let jobId = "";
     try {
       const r = await (await apiPost("/api/debrief/replay/wind", { ...key(), recording: S.recording })).json();
+      if (!same()) return;
       if (r.ok === false) { S.windBusy = false; S.windMsg = r.note || "Couldn't start."; paintBar(); return; }
       jobId = r.job_id || "";
-    } catch (e) { S.windBusy = false; S.windMsg = "Couldn't start."; paintBar(); return; }
+    } catch (e) {
+      if (same()) { S.windBusy = false; S.windMsg = "Couldn't start."; paintBar(); }
+      return;
+    }
     const poll = async () => {
-      if (!S.open || S.recording !== rec || S.raceId !== race) return;
+      if (!same()) return;
       let j;
       try { j = await api("/api/debrief/replay/wind/status?" + q({ job_id: jobId })); } catch (e) { j = null; }
       if (!S.open || S.recording !== rec || S.raceId !== race) return;

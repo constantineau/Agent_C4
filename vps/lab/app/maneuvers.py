@@ -395,10 +395,13 @@ def _find(tr, twa):
             db = edge[1] if kind == "tack" else 180.0 - edge[1]
             t0 = ta + (tb - ta) * (da / (da + db) if da + db > 0 else 0.5)
         lo_run, hi_run = tr.t[a0], tr.t[b1]
-        c_before = _mean_course(tr, max(lo_run, ta - 45.0), ta - 10.0) \
-            or _mean_course(tr, max(lo_run, ta - 45.0), ta)
-        c_after = _mean_course(tr, tb + 10.0, min(hi_run, tb + 45.0)) \
-            or _mean_course(tr, tb, min(hi_run, tb + 45.0))
+        # explicit None checks: a mean course of exactly 0° is a course (Codex on #396)
+        c_before = _mean_course(tr, max(lo_run, ta - 45.0), ta - 10.0)
+        if c_before is None:
+            c_before = _mean_course(tr, max(lo_run, ta - 45.0), ta)
+        c_after = _mean_course(tr, tb + 10.0, min(hi_run, tb + 45.0))
+        if c_after is None:
+            c_after = _mean_course(tr, tb, min(hi_run, tb + 45.0))
         if c_before is None or c_after is None:
             continue
         turn = abs(_wrap180(c_after - c_before))
@@ -543,7 +546,14 @@ def _measure(tr, twa, twd, basis_i, m, k, prev_end, next_start, sail_log, trust)
     ref = [twd[i] for i in tr.idx(max(prev_end, t_start - BASE_S), t_start) if twd[i] is not None] \
         + [twd[i] for i in tr.idx(t_end, min(next_start, t_end + BASE_S)) if twd[i] is not None]
     ref_twd = _circ_mean(ref) if ref else twd[j0]
-    basis = basis_i[j0] or "gps"
+    # Every source the numbers above read, not just the one at head-to-wind: a measured wind
+    # angle, or a wind direction from the instruments or guessed from the track. If any of it
+    # came off the instruments, the instrument check must have run for the turn to count.
+    used = {j0, *tr.idx(max(prev_end, t_start - BASE_S), min(next_start, t_end + 10.0 + BASE_S))}
+    sources = {basis_i[i] for i in used if basis_i[i]}
+    if any(tr.twa_meas[i] is not None for i in used):
+        sources.add("instruments")
+    basis = ("mixed" if len(sources) > 1 else sources.pop() if sources else "gps")
 
     # speed channel: the paddlewheel if it read through the turn, else speed over ground
     span = list(tr.idx(t_start - BASE_S, t_end + POST_MAX_S))
@@ -588,7 +598,7 @@ def _measure(tr, twa, twd, basis_i, m, k, prev_end, next_start, sail_log, trust)
     upwind_a = tw_a is not None and tw_a < 90.0
     trusted = True
     bad = _in_danger(trust, b0[0], b1[1])
-    if basis == "instruments" and not _trust_ran(trust):
+    if basis in ("instruments", "mixed") and not _trust_ran(trust):
         # No instrument check over this track: its wind-based numbers are unverified, so they
         # stay out of the averages (same rule as a danger window, but said differently).
         trusted = False
@@ -640,7 +650,8 @@ def _measure(tr, twa, twd, basis_i, m, k, prev_end, next_start, sail_log, trust)
     if not _track._config_plausible(cfg, min(x for x in (tw_b, tw_a) if x is not None)
                                     if (tw_b is not None or tw_a is not None) else None):
         cfg = None
-    conf = "low" if basis == "gps" else ("medium" if (tr.dt or 1.0) > 5 else "high")
+    conf = ("low" if basis == "gps" else "medium" if basis == "mixed" or (tr.dt or 1.0) > 5
+            else "high")
     return {
         "id": k, "type": m["type"], "t": _r(t0, 1), "t_start": _r(t_start, 1),
         "t_end": _r(t_end, 1), "window": [_r(w0, 1), _r(w1, 1)],

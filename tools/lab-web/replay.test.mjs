@@ -228,7 +228,7 @@ function harness2() {
     await p.catch(() => {});                     // buildMap needs Leaflet: not here
     gets.length = 0;                             // the channel fetch is left pending
   };
-  return { R: c.R, S: c.R._state, posts, open, dom };
+  return { R: c.R, S: c.R._state, gets, posts, open, dom };
 }
 
 test("a save still pending when another recording opens never lands on it (Codex on #397)", async () => {
@@ -263,5 +263,56 @@ test("no instrument readout when the cursor is outside the loaded data", async (
   h.R.seek(150);
   assert.match(card.querySelector(".rp-now").textContent, /BSP/);
   h.R.seek(500);                                 // outside the zoom
+  assert.equal(card.querySelector(".rp-now").textContent, "");
+});
+
+test("reopening the same recording drops its channel request still in flight (#403)", async () => {
+  const h = harness2();
+  await h.open("A", 1, []);
+  const ans = (tag) => h.gets.shift().resolve({ json: async () => ({ available: true, tag, samples: [], channels: [] }) });
+  const old = h.R._loadChannels(null, null);     // the first session's channel fetch, still out
+  h.R.open("A", 1, null, "A").catch(() => {});   // same recording again; its replay not back yet
+  assert.equal(h.S.data, null);
+  h.gets.pop();                                  // (the new replay request, left pending)
+  ans("old");
+  await old;                                     // used to throw on S.data.own, or fill the new session
+  assert.equal(h.S.ch, null);
+  // close() drops a request too, even if the same recording is open again before it lands
+  h.S.data = { available: true, own: { t0: 0, t1: 1000 } };
+  const late = h.R._loadChannels(null, null);
+  h.R.close();
+  h.S.open = true;
+  ans("late");
+  await late;
+  assert.equal(h.S.ch, null);
+});
+
+test("a wind start that fails for recording A leaves recording B's wind status alone (#403)", async () => {
+  const h = harness2();
+  await h.open("A", 1, []);
+  const a = h.R.loadWind();
+  await h.open("B", 2, []);
+  const b = h.R.loadWind();
+  assert.equal(h.posts[0].body.race_id, "A"); assert.equal(h.posts[1].body.race_id, "B");
+  h.posts[0].resolve({ json: async () => ({ ok: false, note: "No GRIB for A." }) });   // failure path
+  await a;
+  assert.equal(h.S.windBusy, true); assert.equal(h.S.windMsg, "");
+  await h.open("C", 3, []);
+  const c = h.R.loadWind();
+  h.posts[1].resolve({ json: async () => { throw new Error("bad json"); } });         // catch path
+  await b;
+  assert.equal(h.S.raceId, "C"); assert.equal(h.S.windBusy, true); assert.equal(h.S.windMsg, "");
+  void c;
+});
+
+test("no instrument readout inside a gap in the log (Codex on #397)", async () => {
+  const h = harness2();
+  await h.open("A", 1, []);
+  const samples = [{ t: 100, bsp: 6 }, { t: 105, bsp: 6 }, { t: 400, bsp: 7 }];
+  Object.assign(h.S, { ch: { available: true, channels: ["bsp"], samples, step_s: 5 }, view: [100, 405] });
+  const card = h.dom.made.find((e) => e.className === "card rp-card");
+  h.R.seek(107);
+  assert.match(card.querySelector(".rp-now").textContent, /BSP/);
+  h.R.seek(200);                                 // 95 s after the last sample: a hole
   assert.equal(card.querySelector(".rp-now").textContent, "");
 });
