@@ -21,6 +21,14 @@ state carries the tack the boat is on. Obstacles exactly as the router: every st
 `ObstacleField.crosses` (the exact supercover, and a step leaving the chart box counts as
 blocked). Sail-change costs are left out.
 
+Time-dependent (#399). The wind at a node is one value per minute (the cache's bucket), and both
+searches are exact at that step: the forward run lets a boat wait at a node and leave in a later
+minute (if the wind fills in, sailing late can arrive sooner), and the reverse run searches every
+minute back for each step's LATEST departure that works. A becalmed boat drifts with the current,
+as the router's does, in both runs. (A boat that waits while it can sail is taken to hold its
+place.) The speed bound that keeps this quick is the polar's top speed plus the strongest current
+anywhere in the field (`max_drift_kn()`); a field that can't say gets no speed pruning.
+
 A known limit (reviewed on #395, accepted; Expedition's bands are the same): when the wind changes
 fast, the slack is only approximately the time lost. The reverse run prices the rest of the leg at
 the times that meet the ORIGINAL ETA, while a boat that detoured reaches that point later and
@@ -37,6 +45,7 @@ Opt-in (`optimize_course(..., criticality=True)`): it costs a few seconds per le
 from __future__ import annotations
 
 import heapq
+import itertools
 import math
 import os
 
@@ -45,7 +54,10 @@ MAX_NODES = int(os.environ.get("ROUTE_CRIT_MAX_NODES", "4000"))
 CAP_MIN = float(os.environ.get("ROUTE_CRIT_CAP_MIN", "20"))    # loss past this isn't sent (null)
 BANDS_MIN = (5, 10, 20)                                       # the map's shades
 MIN_SOG = 0.3
-FINE_PROBES = int(os.environ.get("ROUTE_CRIT_FINE_PROBES", "20"))    # 1-min back-search probes
+BUCKET_S = 60.0              # the wind cache's step: a node's conditions are one value within it
+_EPS = 1e-3
+# reverse departure search: buckets tried at once; the rest is queued (and usually dropped)
+INLINE_PROBES = int(os.environ.get("ROUTE_CRIT_INLINE_PROBES", "30"))
 # a leg whose wind changes more than this over its window is flagged "rough" (see wind_change)
 ROUGH_DIR_DEG = float(os.environ.get("ROUTE_CRIT_ROUGH_DEG", "25"))
 ROUGH_KN = float(os.environ.get("ROUTE_CRIT_ROUGH_KN", "4"))
@@ -190,9 +202,10 @@ def _side(env, hdg):
     return 1 if a > 0 else -1
 
 
-def _cached(g, at, bucket_s=60.0):
-    """`at` per node, the time rounded to `bucket_s`: the reverse run asks the same node at many
-    nearly equal times while it solves for departures. Both runs use it, so they agree."""
+def _cached(g, at, bucket_s=BUCKET_S):
+    """`at` per node, the time rounded down to `bucket_s`: the conditions at a node are constant
+    within a bucket, so a departure search only has to try each bucket once. Both runs use it, so
+    they agree."""
     memo = {}
 
     def env(node, t):
@@ -200,129 +213,369 @@ def _cached(g, at, bucket_s=60.0):
         if k not in memo:
             memo[k] = at(*g.ll(*node), k[1] * bucket_s)
         return memo[k]
+    env.bucket_s = bucket_s
     return env
 
 
-def _forward(edges, env, speed, src, t0, horizon, tack_s, wait_s=None):
+def _speed_bound(P, helm_factor, cur):
+    """A proven top speed over the ground (kn) for the leg: the polar's top plus the strongest
+    current anywhere in the field at any time (`max_drift_kn()`, the field's own bound). None
+    when there is no such bound: the searches then don't prune on speed (slower, still right)."""
+    top = _polar_top(P, helm_factor)
+    if top <= 0:
+        return None
+    if cur is None:
+        return top
+    cap = getattr(cur, "max_drift_kn", None)
+    if cap is None:
+        return None
+    try:
+        c = float(cap())
+    except Exception:  # noqa: BLE001 — no bound is safe: just no pruning
+        return None
+    return top + c if math.isfinite(c) and c >= 0 else None
+
+
+def _polar_top(P, helm_factor=1.0):
+    """The fastest the polar ever goes (kn), x the helm when it's over 1: a bound on boat speed."""
+    from shared import polar as SPOL
+    top = max((max(r[2]) for r in SPOL.rows_for(P) if r[2]), default=0.0)
+    return top * max(1.0, helm_factor)
+
+
+def _fwd_bound(best, v, side, tack_s):
+    """The time an arrival at v on `side` (None = not known yet) must beat to be any use: v was
+    reached on the same tack no later, or on the other tack at least a tack earlier (it can tack
+    there and be no worse). Side 0 (only the start) never needs a tack."""
+    b = best.get((v, 0), math.inf)
+    for sd in (1, -1):
+        x = best.get((v, sd), math.inf)
+        b = min(b, x if sd == side else x + tack_s)
+    return b
+
+
+def _bwd_bound(best, v, side, tack_s):
+    """The reverse of `_fwd_bound`: the time a departure from v on `side` must be later than."""
+    b = best.get((v, 0), -math.inf)
+    for sd in (1, -1):
+        x = best.get((v, sd), -math.inf)
+        b = max(b, x if sd == side else x - tack_s)
+    return b
+
+
+def _forward(edges, env, speed, src, t0, horizon, tack_s, wait_s=None, vmax=None, drift=None,
+             bucket_s=BUCKET_S):
     """Earliest arrival at every (node, side), leaving `src` at t0 (time-dependent Dijkstra).
     `side` = the tack the boat arrived on (0 at the start). A step on the other tack first pays
     `tack_s`, the router's tack cost. Each step is priced on the wind where and when it leaves.
-    BECALMED, as the router (#326): a node where no heading makes way waits `wait_s` (the router's
-    step) in place and tries again, instead of being dropped. (The router also drifts with the
-    current while it waits; the grid stays on its node.)"""
+
+    A boat may wait at a node and leave later (#399): if the wind fills in, sailing late can
+    arrive sooner. Each node tries again at every wind bucket while a later departure could still
+    beat what its neighbours have (`vmax()`, the top speed, bounds that), so the first arrival at
+    a node is truly its best. BECALMED, as the router (#326): a node where no heading makes way
+    waits `wait_s` (the router's step) and tries again, drifting with the current while it waits
+    (`drift`, see `_Drift`)."""
     best = {(src, 0): t0}
-    waits = {}
+    retry = {}                     # (node, side) -> (queued retry time, wind seen, last useful time)
+    chained = {}                   # (node, side) -> time a drift passed over it (not the end)
     pq = [(t0, src, 0)]
     while pq:
         t, u, s = heapq.heappop(pq)
-        if (t > best.get((u, s), math.inf) and t != waits.get((u, s))) or t > horizon:
+        if t > horizon:
+            break
+        rt = retry.get((u, s))
+        if t != best.get((u, s)) and (rt is None or t != rt[0]):
             continue
         e = env(u, t)
-        if e is None:
+        out = edges.get(u, ())
+        if e is None or not out:
             continue
+        nxt = (math.floor(t / bucket_s) + 1) * bucket_s
+        ek = (e, env(u, t + tack_s)) if s and tack_s else (e, None)
+        if rt is not None and t == rt[0] and ek == rt[1]:
+            # the same wind as the last try, now and after a tack: leaving later just arrives
+            # later. Try again next bucket while some step could still pay (the wind may change)
+            vm = vmax() if vmax else 0.0
+            until = max(_fwd_bound(best, v, None, tack_s) - (nm / vm * 3600.0 if vm > 0 else 0.0)
+                        for v, nm, _b in out)
+            if nxt < until:
+                retry[(u, s)] = (nxt, ek, until)
+                heapq.heappush(pq, (nxt, u, s))
+            continue
+        vm = vmax() if vmax else 0.0
         moved = False
-        for v, nm, brg in edges.get(u, ()):
+        until = -math.inf                                 # the last departure that might still pay
+        for v, nm, brg in out:
+            lb = nm / vm * 3600.0 if vm > 0 else 0.0      # the quickest this step could ever be
+            bnd = _fwd_bound(best, v, None, tack_s)
+            if t + lb >= bnd:
+                continue                                  # nothing from now on can improve v
             got = speed(e, brg)
-            if got is None:
-                continue
-            moved = True
-            side = _side(e, got[1])                   # the tack is the heading's, as the router's
-            dep = t
-            if s and side and side != s:              # tack first; the step leaves after it
-                dep = t + tack_s
-                ed = env(u, dep)
-                got = speed(ed, brg) if ed is not None else None
-                if got is None:
-                    continue
-            tv = dep + nm / got[0] * 3600.0
-            side = side or s
-            if tv < best.get((v, side), math.inf):
-                best[(v, side)] = tv
-                heapq.heappush(pq, (tv, v, side))
-        if not moved and wait_s and edges.get(u):     # becalmed (not boxed in): wait it out
-            waits[(u, s)] = t + wait_s                 # `best` keeps the arrival; this is a retry
-            heapq.heappush(pq, (t + wait_s, u, s))
+            if got is not None:
+                moved = True
+                side = _side(e, got[1])                   # the tack is the heading's, as the router's
+                dep = t
+                if s and side and side != s:              # tack first; the step leaves after it
+                    dep = t + tack_s
+                    ed = env(u, dep)
+                    got = speed(ed, brg) if ed is not None else None
+                if got is not None:
+                    tv = dep + nm / got[0] * 3600.0
+                    side = side or s
+                    if tv < _fwd_bound(best, v, side, tack_s):
+                        best[(v, side)] = tv
+                        chained.pop((v, side), None)
+                        heapq.heappush(pq, (tv, v, side))
+                        bnd = min(bnd, tv + tack_s)
+            until = max(until, bnd - lb)
+        if wait_s and not moved and not any(speed(e, b) for _v, _nm, b in out):
+            # becalmed (not boxed in): drift (or wait) it out, then sail from where it ends up
+            if chained.get((u, s)) == t:
+                continue                 # a drift passing over: it carries on from the true spot
+            end, passed = drift.forward(u, t, horizon) if drift else ((u, t + wait_s), ())
+            for p, tp in passed:         # drifted over on the way (the mark too): real arrivals
+                if tp < _fwd_bound(best, p, s, tack_s):
+                    best[(p, s)] = chained[(p, s)] = tp
+                    heapq.heappush(pq, (tp, p, s))
+            if end is None:
+                continue                                  # then onto land or off the grid
+            w, tw = end
+            if w == u:
+                retry[(u, s)] = (tw, None, tw)    # `best` keeps the arrival; this is a retry
+                heapq.heappush(pq, (tw, u, s))
+            elif tw < _fwd_bound(best, w, s, tack_s):
+                best[(w, s)] = tw
+                chained.pop((w, s), None)
+                heapq.heappush(pq, (tw, w, s))
+            continue
+        if nxt < until:                                   # leaving a bucket later might still pay
+            retry[(u, s)] = (nxt, ek, until)
+            heapq.heappush(pq, (nxt, u, s))
     return best
 
 
-def _latest_departure(env, speed, v, track, nm, t, s, tack_s, floor, iters=6, bisect=14):
-    """Latest time the boat can leave node v on `track` and be ready to leave u at `t` on tack
-    `s` (a tack at u costs `tack_s` first), priced like `_forward`: on the wind at v when it
-    leaves. Returns (departure, side) or None. A few fixed-point passes find it in smooth wind;
-    the answer is always CHECKED (sailed forward, it must arrive by t). If the passes don't give
-    a checked one (a sharp wind change can make them flip-flop), it brackets a departure that
-    arrives in time, stepping back (a minute at a time, then doubling; `floor` itself tried last)
-    and bisects to the latest."""
-    def arrive(x):
-        e = env(v, x)
-        got = speed(e, track) if e is not None else None
+def _probe_bucket(env, speed, v, track, nm, t, s, tack_s, k, hi, floor, bucket_s=BUCKET_S):
+    """The latest departure from v on `track` within wind bucket k (no later than `hi`) that is
+    ready to leave u at `t` on tack `s` (a tack at u costs `tack_s` first). Priced like
+    `_forward`: on the wind at v when it leaves. Returns (departure, side) or None. The bucket's
+    wind is one value, so the answer is exact; it is still CHECKED by sailing it (a caller's wind
+    that isn't bucketed is tried at both ends of the bucket)."""
+    lo = max(k * bucket_s, floor)
+    seen = None
+    for p in ((hi,) if getattr(env, "bucket_s", None) == bucket_s else (hi, lo)):
+        e = env(v, p)
+        if e is None or e == seen:
+            continue
+        seen = e
+        got = speed(e, track)
         if got is None:
-            return None, 0
+            continue
         side = _side(e, got[1])
-        return x + nm / got[0] * 3600.0 + (tack_s if s and side and side != s else 0.0), side
-
-    x = t
-    for _ in range(iters):
-        a = arrive(x)[0]
-        if a is None:
-            break
-        nx = x - (a - t)                    # move the departure by how late/early it arrives
-        if abs(nx - x) < 1.0:
-            x = nx
-            break
-        x = nx
-    a, side = arrive(x)
-    if a is not None and a <= t + 1.0:
+        x = min(p, t - nm / got[0] * 3600.0 - (tack_s if s and side and side != s else 0.0))
+        if x < lo:
+            continue
+        if x != p:                                  # check it, sailed on the wind at x itself
+            ex = env(v, x)
+            gx = speed(ex, track) if ex is not None else None
+            if gx is None:
+                continue
+            sx = _side(ex, gx[1])
+            if x + nm / gx[0] * 3600.0 + (tack_s if s and sx and sx != s else 0.0) > t + 1e-6:
+                continue
+            side = sx
         return x, side
-    hi = min(x, t)                          # leaving here (or later) doesn't make it
-    # probe back a minute at a time (the wind cache's step: a usable window is never skipped) for
-    # FINE_PROBES minutes, then doubling; the window's own end is always the last one tried
-    step, n = 60.0, 0
-    lo = None
-    while hi > floor:
-        cand = max(hi - step, floor)
-        a, _ = arrive(cand)
-        if a is not None and a <= t + 1.0:
-            lo = cand
-            break
-        hi, n = cand, n + 1
-        if n >= FINE_PROBES:
-            step *= 2.0
-    if lo is None:
-        return None                         # no departure in the window makes it: no edge
-    for _ in range(bisect):
-        mid = (lo + hi) / 2.0
-        a, _ = arrive(mid)
-        if a is not None and a <= t + 1.0:
-            lo = mid
-        else:
-            hi = mid
-    return lo, arrive(lo)[1]
+    return None
 
 
-def _reverse(edges, env, speed, dst, eta, horizon, tack_s):
+def _latest_departure(env, speed, v, track, nm, t, s, tack_s, floor, bucket_s=BUCKET_S):
+    """Latest time the boat can leave node v on `track` and be ready to leave u at `t` on tack
+    `s`, searching every wind bucket back from `t` to `floor` (#399: the latest one that works,
+    not just one that does; and no bucket skipped, so a narrow window far back is found).
+    Returns (departure, side) or None. (`_reverse` runs the same search lazily.)"""
+    k = int(t // bucket_s)
+    while True:
+        hi = min((k + 1) * bucket_s - _EPS, t)
+        if hi < floor:
+            return None
+        got = _probe_bucket(env, speed, v, track, nm, t, s, tack_s, k, hi, floor, bucket_s)
+        if got:
+            return got
+        k -= 1
+
+
+def _reverse(edges, env, speed, dst, eta, horizon, tack_s, vmax=None, drift=None,
+             floor_at=None, bucket_s=BUCKET_S, inline=INLINE_PROBES):
     """Latest departure from every (node, side) that still reaches `dst` at `eta` (time runs
     back). `side` = the tack the boat leaves on (0 at the mark). Priced exactly like `_forward`:
-    a step v->u is sailed on the wind at v when it LEAVES v (`_latest_departure` solves for that
-    time and checks it); a tack at u costs `tack_s` before the boat can leave it."""
+    a step v->u is sailed on the wind at v when it LEAVES v; a tack at u costs `tack_s` before the
+    boat can leave it.
+
+    Each step's departure is searched bucket by bucket from the latest possible one back (#399),
+    so the latest departure that works is found, not an earlier one, and no window is skipped. The
+    first `inline` buckets are tried at once; the rest of the search is queued at its own time and
+    dropped once v already has a later departure (most no-go steps end there). `floor_at(v)`: the
+    earliest departure from v worth finding (see `leg_band`; None = `horizon` for all). A boat
+    that drifts in a calm (`drift`) gets there too: the drift is traced back upstream."""
     best = {(dst, 0): eta}
-    pq = [(-eta, dst, 0)]
+    chained = {}                       # states a drift trace made: their own trace is the same one
+    seq = itertools.count()
+    pq = [(-eta, next(seq), dst, 0, None)]
+
+    def floor_of(v):
+        return max(horizon, floor_at(v)) if floor_at else horizon
+
+    def relax(v, side, x, chain=False):
+        if x > _bwd_bound(best, v, side, tack_s) and x >= floor_of(v):
+            best[(v, side)] = x
+            if chain:
+                chained[(v, side)] = x
+            heapq.heappush(pq, (-x, next(seq), v, side, None))
+
+    def search(v, nm, track, t, s, k, lb, budget):
+        floor = floor_of(v)
+        stop = max(floor, _bwd_bound(best, v, None, tack_s))
+        for _ in range(budget):
+            hi = min((k + 1) * bucket_s - _EPS, t - lb)
+            if hi < floor or hi <= stop:
+                return                                    # nothing left that could help v
+            got = _probe_bucket(env, speed, v, track, nm, t, s, tack_s, k, hi, floor, bucket_s)
+            if got:
+                # the latest on this tack; an earlier one on the other tack can still pay (it may
+                # save a tack at u), so go on until neither tack can improve
+                relax(v, got[1] or s, got[0])
+                stop = max(floor, _bwd_bound(best, v, None, tack_s))
+            k -= 1
+        hi = min((k + 1) * bucket_s - _EPS, t - lb)
+        if hi > stop:
+            heapq.heappush(pq, (-hi, next(seq), v, s, (nm, track, t, k, lb)))
+
     while pq:
-        nt, u, s = heapq.heappop(pq)
+        nt, _q, u, s, cont = heapq.heappop(pq)
         t = -nt
-        if t < best.get((u, s), -math.inf) or t < horizon:
+        if cont is not None:                              # a queued departure search, resumed
+            nm, track, tu, k, lb = cont
+            search(u, nm, track, tu, s, k, lb, inline)
             continue
-        for v, nm, brg in edges.get(u, ()):            # moves are symmetric: v is a predecessor too
-            got = _latest_departure(env, speed, v, (brg + 180.0) % 360.0, nm, t, s, tack_s,
-                                    horizon)
-            if got is None:
-                continue
-            tv, side = got
-            side = side or s
-            if tv > best.get((v, side), -math.inf):
-                best[(v, side)] = tv
-                heapq.heappush(pq, (-tv, v, side))
+        if t != best.get((u, s)) or t < horizon:
+            continue
+        vm = vmax() if vmax else 0.0
+        for v, nm, brg in edges.get(u, ()):               # moves are symmetric: v is a predecessor too
+            lb = nm / vm * 3600.0 if vm > 0 else 0.0
+            search(v, nm, (brg + 180.0) % 360.0, t, s, int((t - lb) // bucket_s), lb, inline)
+        if drift and chained.get((u, s)) != t:
+            for p, tp in drift.backward(u, t, horizon):
+                relax(p, s, tp, chain=True)               # drifting: no tack, it keeps its tack
     return best
+
+
+class _Drift:
+    """A becalmed boat drifting with the current, as the router's `hold` (#326, #399): each
+    router step (`wait_s`) it moves with the current where it is, and a drift across an obstacle,
+    off the grid or onto land ends it (the router doesn't invent an anchor). The position is
+    followed exactly and only snapped to the grid where it's used, so small drifts add up."""
+
+    def __init__(self, g, obstacles, env, speed, edges, wait_s):
+        self.g, self.obstacles, self.env, self.speed = g, obstacles, env, speed
+        self.edges, self.wait_s = edges, wait_s
+
+    def _calm(self, node, t):
+        """True when no heading makes way at node (None: no wind there)."""
+        e = self.env(node, t)
+        if e is None:
+            return None
+        return not any(self.speed(e, b) for _v, _nm, b in self.edges.get(node, ()))
+
+    def _node(self, lat, lon):
+        g = self.g
+        fi, fj = (lon - g.lon0) / g.dlon_deg, (lat - g.lat0) / g.dlat_deg
+        if not (-0.5 <= fi < g.nx - 0.5 and -0.5 <= fj < g.ny - 0.5):
+            return None
+        n = (int(round(fi)), int(round(fj)))
+        return n if n in self.edges else None              # land nodes have no entry
+
+    def _moved(self, lat, lon, e, sign):
+        d = sign * e[3] * self.wait_s / 3600.0 if e[3] > 0.01 else 0.0
+        a = math.radians(e[2])
+        return lat + d * math.cos(a) / 60.0, lon + d * math.sin(a) / self.g.kx
+
+    def _trace(self, la, lo, lb, lob, ta, tb):
+        """Every grid node the drift from (la, lo) at ta to (lb, lob) at tb passes over, in order,
+        with when it gets there: [(node, t)] (the start's own node left out; a strong current can
+        cross several cells in one step). Second value False if it leaves the grid or water."""
+        g = self.g
+        dist = math.hypot((lb - la) * 60.0, (lob - lo) * g.kx)
+        n = max(1, int(math.ceil(dist / (g.cell / 4.0))))
+        first = self._node(la, lo)
+        last, out = first, []
+        for k in range(1, n + 1):
+            f = k / n
+            node = self._node(la + (lb - la) * f, lo + (lob - lo) * f)
+            if node is None:
+                return out, False
+            if node != last:
+                out.append((node, ta + (tb - ta) * f))
+                last = node
+        return out, True
+
+    def _crosses(self, la, lo, lb, lob):
+        return bool(self.obstacles) and self.obstacles.crosses(la, lo, lb, lob)
+
+    def forward(self, u, t, horizon):
+        """Becalmed at u at t: ((node, time) where it can sail again or None, passed). `passed` =
+        the nodes it drifts over on the way, with when, kept even when the drift then ends on
+        land, off the grid or past the horizon."""
+        lat, lon = self.g.ll(*u)
+        node, passed = u, []
+        while True:
+            e = self.env(node, t)
+            if e is None:
+                return None, passed
+            nlat, nlon = self._moved(lat, lon, e, 1.0)
+            if self._crosses(lat, lon, nlat, nlon):
+                return None, passed
+            if t + self.wait_s > horizon:
+                return None, passed
+            cells, ok = self._trace(lat, lon, nlat, nlon, t, t + self.wait_s)
+            if not ok:
+                passed.extend(cells)
+                return None, passed
+            passed.extend(cells[:-1])                     # crossed on the way
+            lat, lon, t = nlat, nlon, t + self.wait_s
+            w = cells[-1][0] if cells else node
+            calm = self._calm(w, t)
+            if calm is None:
+                return None, passed
+            if not calm:
+                return (w, t), passed
+            if w != node:
+                passed.append((w, t))
+            node = w
+
+    def backward(self, u, t, floor):
+        """The reverse: the nodes and times a becalmed boat drifts from to reach u at t."""
+        lat, lon = self.g.ll(*u)
+        out = []
+        while True:
+            tp = t - self.wait_s
+            if tp < floor:
+                return out
+            p, plat, plon = self._node(lat, lon), lat, lon
+            if p is None:
+                return out
+            for _ in range(2):        # where it was a step ago: moved by the current THERE
+                e = self.env(p, tp)
+                if e is None or e[3] <= 0.01:
+                    return out        # no drift: the reverse run already lets a boat wait
+                plat, plon = self._moved(lat, lon, e, -1.0)
+                p = self._node(plat, plon)
+                if p is None:
+                    return out
+            if self._crosses(plat, plon, lat, lon) or not self._calm(p, tp):
+                return out            # a boat there sails; it doesn't drift
+            cells, _ok = self._trace(plat, plon, lat, lon, tp, t)
+            out.extend(cells[:-1])    # crossed on the way down to here
+            out.append((p, tp))
+            lat, lon, t = plat, plon, tp
 
 
 def _slack(fw, bw, tack_s):
@@ -372,15 +625,30 @@ def leg_band(wf, P, slat, slon, t0, dlat, dlon, eta, obstacles=None, cur=None, w
     at, speed = _physics(wf, P, cur, waves, helm_factor, wave_coeffs, wave_uniform_hs)
     env = _cached(g, at)
     edges = _edges(g, obstacles)
+    vtop = _speed_bound(P, helm_factor, cur)
+    vmax = (lambda: vtop) if vtop else None       # boat top speed + the field's strongest current
     src, dst = g.snap(slat, slon), g.snap(dlat, dlon)
     leg_s = max(600.0, float(eta) - float(t0))
     # the router's per-leg step (route_leg's dt_h): how long a becalmed boat waits before retrying
     direct = math.hypot((dlat - slat) * 60.0, (dlon - slon) * g.kx)
     wait_s = min(1.0, max(0.15, direct / 40.0)) * 3600.0
-    fw = _forward(edges, env, speed, src, float(t0), float(t0) + 3.0 * leg_s, tack_s, wait_s)
-    bw = _reverse(edges, env, speed, dst, float(eta), float(eta) - 3.0 * leg_s, tack_s)
+    drift = _Drift(g, obstacles, env, speed, edges, wait_s)
+    fw = _forward(edges, env, speed, src, float(t0), float(t0) + 3.0 * leg_s, tack_s, wait_s,
+                  vmax=vmax, drift=drift)
+    # A departure from v long before the forward run can even get there is no use: v's loss would
+    # be past the cap (its slack is at least fw - bw, and the best point's slack is at most the
+    # mark's). Chains through such a departure would start before the boat could; dropping them
+    # bounds the departure search (a long calm would otherwise search it all).
+    fmin = {}
+    for (n, _s), t in fw.items():
+        if t < fmin.get(n, math.inf):
+            fmin[n] = t
+    fw_dst = fmin.get(dst)
+    margin = cap_min * 60.0 + max(0.0, (fw_dst or float(eta)) - float(eta)) + tack_s + BUCKET_S
+    bw = _reverse(edges, env, speed, dst, float(eta), float(eta) - 3.0 * leg_s, tack_s,
+                  vmax=vmax, drift=drift,
+                  floor_at=lambda v: fmin[v] - margin if v in fmin else math.inf)
     slack = _slack(fw, bw, tack_s)
-    fw_dst = min((t for (n, _s), t in fw.items() if n == dst), default=None)
     bw_src = max((t for (n, _s), t in bw.items() if n == src), default=None)
     if fw_dst is None or bw_src is None or not slack:
         return None

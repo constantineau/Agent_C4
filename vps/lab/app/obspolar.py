@@ -54,7 +54,8 @@ MAX_POINTS = 20000
 # 2: stitched sessions' shared window read once (#49).
 # 3: logged "S2" pooled with "S1" (the same kite under its crew name).
 # 4: thinned log points (`scatter`) behind the polar (#376).
-BUILD_VERSION = 4
+# 5: the scatter is thinned from accepted cells only, each keeping a few dots (#402).
+BUILD_VERSION = 5
 # The crew calls the kite S1 (agent `sails.CREW_SAILS`); older sail logs call it S2, its cert id.
 # They are one sail, so the polar pools them under the crew name. The stored logs are not changed.
 CREW_NAME = {"S2": "S1"}
@@ -283,7 +284,8 @@ def compute(min_seconds=MIN_SECONDS, boat_id=_ACTIVE):
             # TWS/race the user is actually looking at rather than only a grand total
             "refused_thin": thin_cells, "refused_thin_race": thin_race_cells,
             # the samples behind the cells, thinned — the tab's log-point scatter (#376)
-            "scatter": polarscatter.pack(log_points, TWS_STEP_KN),
+            "scatter": polarscatter.pack(log_points, TWS_STEP_KN, cells=cells,
+                                         race_cells=race_cells, race_curves=race_curves),
             "configs": sorted({r["config"] for r in cells if r["config"]}),
             "tws_buckets": sorted({r["tws"] for r in cells})}
 

@@ -12,8 +12,11 @@
 
 const PolSc = { mode: "tws", sources: [], _of: null, _rows: null };
 // Wind bands are ordered, so a sequential ramp (light wind green → strong wind magenta). Mid
-// tones only, so the dots read on both the light and the dark panel.
-const POL_SC_RAMP = ["#8fd18a", "#4fb8a0", "#2f9bb5", "#3f7cc4", "#6a5fc4", "#8f45b0", "#b0308f"];
+// tones only, so the dots read on both a light and a dark panel (each is at least 2.4:1 on white
+// and 3.4:1 on the dark panel). Twelve anchors give twelve bands a colour each; past that the
+// colour is blended between anchors, so no two bands ever share one (#402).
+const POL_SC_RAMP = ["#5cb85c", "#3fae86", "#26a3a0", "#2296b4", "#2f86c6", "#4675cf",
+                     "#5f66cc", "#7859c4", "#8f4db6", "#a443a4", "#b53b8e", "#c23774"];
 const POL_SC_MODES = [["off", "off"], ["tws", "this wind"], ["all", "all winds"]];
 
 // rows of the packed block as objects, memoised on the artifact
@@ -88,12 +91,25 @@ function polScBands(rows, step) {
     .sort((a, b) => a - b);
 }
 
+// position f in [0, 1] along the ramp, blended between the two nearest anchors
+function polScRampAt(f) {
+  const x = Math.min(1, Math.max(0, f)) * (POL_SC_RAMP.length - 1);
+  const i = Math.floor(x), t = x - i;
+  if (t < 1e-9 || i >= POL_SC_RAMP.length - 1) return POL_SC_RAMP[Math.round(x)];
+  const rgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+  const a = rgb(POL_SC_RAMP[i]), b = rgb(POL_SC_RAMP[i + 1]);
+  return "#" + a.map((v, k) => Math.round(v + (b[k] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+
 function polScColor(band, bands) {
   const i = bands.indexOf(band);
   if (i < 0) return "#9a9aa6";
-  const j = bands.length < 2 ? Math.floor(POL_SC_RAMP.length / 2)
-    : Math.round(i * (POL_SC_RAMP.length - 1) / (bands.length - 1));
-  return POL_SC_RAMP[j];
+  if (bands.length < 2) return POL_SC_RAMP[Math.floor(POL_SC_RAMP.length / 2)];
+  // up to 12 bands: whole anchors, spread over the ramp; more: blended, one colour each
+  if (bands.length <= POL_SC_RAMP.length) {
+    return POL_SC_RAMP[Math.round(i * (POL_SC_RAMP.length - 1) / (bands.length - 1))];
+  }
+  return polScRampAt(i / (bands.length - 1));
 }
 
 function polScCtx() {

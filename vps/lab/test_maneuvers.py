@@ -280,6 +280,40 @@ def test_no_instrument_check_keeps_instrument_turns_out_of_the_averages():
     assert all(m["counted"] for m in res["maneuvers"])
 
 
+def test_instrument_baseline_needs_the_check_even_if_the_midpoint_is_gps(monkeypatch):
+    """The wind instruments drop out across a turn but measure the steady stretches either side:
+    the turn's numbers still read instrument data, so with no instrument check it must stay out
+    of the averages (#400). Trust used to be judged at head-to-wind only."""
+    monkeypatch.setattr(M, "TWD_HALF_S", 5.0)
+    monkeypatch.setattr(M, "TWD_FILL_S", 20.0)
+    fixes, _ = sail([(300, "tack"), (600, "tack"), (900, "tack"), (1200, "tack")])
+    for f in fixes:
+        if T0 + 570 <= f["t"] <= T0 + 640:
+            f["twa"] = f["tws"] = None
+    res = M.analyze(fixes, trust=None)
+    m = min(res["maneuvers"], key=lambda m: abs(m["t"] - (T0 + 600)))
+    assert abs(m["t"] - (T0 + 600)) < 20
+    assert m["basis"] == "mixed"
+    assert not m["trusted"] and not m["counted"]
+    assert "instruments not checked" in m["flags"]
+    # with a clean check the same turn counts
+    m = min(analyze(fixes)["maneuvers"], key=lambda m: abs(m["t"] - (T0 + 600)))
+    assert m["counted"]
+
+
+def test_a_mean_course_of_exactly_zero_is_kept(monkeypatch):
+    """`_find` fell back to the wider window whenever the steady course was 0° (falsy)."""
+    fixes, _ = sail([(300, "tack")])
+    real = M._mean_course
+
+    def fake(tr, t0, t1):
+        c = real(tr, t0, t1)
+        return 0.0 if c is not None and t1 < T0 + 300 - 5 else c
+    monkeypatch.setattr(M, "_mean_course", fake)
+    found = M._find(M._Track(fixes), [_wrap180(f["twa"]) for f in fixes])
+    assert found and found[0]["c_before"] == 0.0
+
+
 def test_scattered_readings_across_dropouts_are_not_a_held_side():
     """One wind reading every 40 s, sides alternating every few readings: no stretch is ever
     held, so no turn — however many readings pile up on one side."""
