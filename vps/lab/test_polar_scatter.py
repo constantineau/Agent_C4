@@ -121,7 +121,7 @@ def test_total_cap_holds_with_more_groups_than_points():
 
 
 def test_old_cache_is_a_miss():
-    assert OP.BUILD_VERSION >= 4
+    assert OP.BUILD_VERSION >= 5          # 5: the scatter thins accepted cells only (#402)
 
 
 # #402: thinning ran before the cell gate, so a long race could thin away every dot of an accepted
@@ -201,3 +201,14 @@ def test_reserved_dots_keep_the_per_group_cap():
     rows = _rows_of(out)
     assert sum(r["pooled"] for r in rows) <= 20
     assert sum(r["race"] for r in rows) <= 20
+
+
+def test_a_short_cap_gives_every_cell_a_dot_first():
+    # 30 cells, 3 promised each, cap 20: the first cells must not take all 20 (Codex on #449)
+    pts, cells = [], []
+    for i in range(30):
+        pts += _cellpts(10, float(i * 5), "J1", t0=i * 10)
+        cells.append({"tws": 10.0, "twa": float(i * 5), "config": "J1"})
+    out = PS.pack(pts, 2.0, per_group=30, total=250, cells=cells, race_cells=[], race_curves=[])
+    got = {r["twa_bin"] for r in _rows_of(out) if r["pooled"]}
+    assert len(got) == 30
