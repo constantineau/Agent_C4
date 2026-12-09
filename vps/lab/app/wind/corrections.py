@@ -92,11 +92,47 @@ def fetch_window(c, t_start, t_end):
     return t_start - max(0.0, sh) * 3600.0, t_end + max(0.0, -sh) * 3600.0
 
 
+def sampled_window(c, t_start, t_end):
+    """#401: the model times the route actually reads over [t_start, t_end], fade applied: a
+    shift that has faded out by the start reads the route's own times. `sample_epoch` is linear
+    between the fade's ends, so its bounds are at the route ends or the fade's ends."""
+    ts = [t_start, t_end]
+    if c and c.get("fade_min"):
+        t0 = c.get("fade_from")
+        t0 = t_start if t0 is None else t0
+        ts += [t for t in (t0, t0 + c["fade_min"] * 60.0) if t_start < t < t_end]
+    vals = [sample_epoch(c, t, t_start) for t in ts]
+    return min(vals), max(vals)
+
+
 def sample_epoch(c, epoch, t_start=None):
     """The model time to sample for real time `epoch`: shifted back by `shift_h` (faded)."""
     if not c or not c.get("shift_h"):
         return epoch
     return epoch - c["shift_h"] * 3600.0 * weight(c, epoch, t_start)
+
+
+def route_epoch(c, model_epoch, t_start=None):
+    """#401: the inverse of `sample_epoch` — the real (route) time from which the model is read at
+    `model_epoch` or later for good. A +6 h shift reads forecast 12:00Z at 18:00Z route time; the
+    fade brings that earlier. Each piece of the shift (full, fading, none) is linear in time, so
+    it is solved piece by piece. A − shift that fades faster than its size runs model time
+    backward during the fade, so a time can be crossed twice: the last crossing is the one."""
+    m = float(model_epoch)
+    s = ((c or {}).get("shift_h") or 0.0) * 3600.0
+    if not s:
+        return m
+    t0 = c.get("fade_from")
+    if t0 is None:
+        t0 = t_start
+    if not c.get("fade_min") or t0 is None:
+        return m + s
+    t0, f = float(t0), float(c["fade_min"]) * 60.0
+    if m + s <= t0 and (1.0 + s / f > 0 or m <= t0 + f):   # still on the full shift (and
+        return m + s                   # never dips back under during a backward-running fade)
+    if m <= t0 + f and 1.0 + s / f > 0:   # while fading: t - s * (1 - (t - t0) / f) = m
+        return max(t0, (m + s + s * t0 / f) / (1.0 + s / f))
+    return max(m, t0 + f)              # after the fade the model is read at route time
 
 
 def apply_uv(c, u, v, epoch, t_start=None):
