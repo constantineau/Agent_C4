@@ -406,6 +406,9 @@ Checklists, Fleet, Learnings, Gameplan, Lock-in & Deploy) · RACE (Monitor) · D
   `import pkg from '…/index.js'`) + the chromium-1228 binary, `--no-sandbox`; dashboard at
   `:8091/dashboard/`; use `domcontentloaded` (the dashboard polls forever, `networkidle`
   never settles).
+- iPad check (Safari engine): `bash tools/ipad-check/run.sh` runs the real console in Playwright
+  WebKit on iPad profiles against a `tools/replay/` (Race Rewind) timeline, in the Playwright
+  docker image; fails on JS errors, overflow, small tap targets, clipped tile text. Not in CI.
 
 ## Gotchas
 

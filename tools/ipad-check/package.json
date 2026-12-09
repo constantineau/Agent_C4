@@ -1,0 +1,11 @@
+{
+  "name": "c4-ipad-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.64.0"
+  }
+}

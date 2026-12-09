@@ -1,0 +1,46 @@
+# iPad check
+
+The race console runs in Safari on an iPad. This runs the real console (`pi/console/dashboard`,
+served by the Race Rewind replay server `tools/replay/server.py`) in Safari's engine, Playwright
+WebKit, on iPad profiles, and fails with a plain list of what is wrong.
+
+```bash
+bash tools/ipad-check/run.sh                      # default timeline, output under /mnt/data/c4-wt/ipad-check-out
+bash tools/ipad-check/run.sh --out DIR --timeline DIR
+bash tools/ipad-check/run.sh --replay-url http://127.0.0.1:PORT   # a replay server already running
+```
+
+It runs inside the official Playwright docker image (`mcr.microsoft.com/playwright:v<version>-noble`,
+version from `package.json`), so the host needs no WebKit libraries. The first run installs
+`node_modules/` (gitignored). The repo and the timeline are mounted read only; the page may not
+send anything but GET. Each run takes about 4 minutes.
+
+**What it walks:** 4 iPad profiles (Pro 11 and Air 10.9", portrait and landscape, touch) ×
+3 race moments (3 %, 50 % and 97 % through the timeline) × 4 screens (the tile grid, and the
+detail slide-over of WIND, DATA and ETA) = 48 screenshots.
+
+**What fails a shot:**
+
+- a page JS error or a console error
+- a failed request, other than the replay's known gaps (`/copilot/*`: never archived)
+- the page wider than the screen
+- a key control missing, off screen, covered, or under 44 px (LOG, theme, alert, Brief me,
+  every tile, Re-route now; in the detail: back, ask box, send)
+- tile text cut off or spilling out of its tile (name, value, status, sub line, route lines)
+- a "Reconnecting" / "No live data" line or a held-value age on a tile while frames flow
+
+**Output:** `<out>/<time>/index.html` (shots with their problems), `index.md`, `results.json`,
+`shots/*.png`. Exit 0 = pass, 1 = problems, 2 = the check broke.
+
+Exit 1 is expected while the console has open problems: read the list, not the exit code alone.
+
+The replay helpers (free port, start the server, push a frame) are shared with
+`tools/grill-ui-gemini` in `tools/replay/rig.mjs`.
+
+Unit tests for the pure rules (`src/checks.mjs`, `src/report.mjs`), no browser needed:
+
+```bash
+docker run --rm -v $PWD:/repo -w /repo node:22-alpine sh -c 'node --test tools/ipad-check/test/*.test.mjs'
+```
+
+Dev tooling: not run in CI (listed in `tools/ci/run.sh` EXCLUDED, like grill-ui-gemini).
