@@ -15,7 +15,7 @@ const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
 
 function load() {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const ctx = { esc, attr: (s) => esc(s).replace(/'/g, "&#39;"), qhelp: () => "", Date };
+  const ctx = { esc, attr: (s) => esc(s).replace(/'/g, "&#39;"), qhelp: () => "", Date, setTimeout: () => 0 };
   vm.createContext(ctx);
   vm.runInContext(src + "\nthis.ownSkillCard = ownSkillCard; this.ownSkillRail = ownSkillRail; this.osSpeed = osSpeed; this.osDir = osDir;", ctx);
   return ctx;
@@ -79,4 +79,23 @@ test("wired into the Lab", () => {
   assert.match(html, /<script src="\/ownskill\.js"><\/script>/);
   assert.equal((app.match(/ownSkillCard\(r\)/g) || []).length, 2);
   assert.equal((app.match(/ownSkillRail\(s\)/g) || []).length, 2);
+});
+
+test("a saved debrief asks for the run's current state and repaints the weights line", async () => {
+  const c = load();
+  const host = { innerHTML: "" };
+  const asked = [];
+  c.document = { getElementById: (id) => (id === "ownSkillWeight" ? host : null) };
+  c.apiGet = async (p) => { asked.push(p); return { ok: true, json: async () => ({ enabled: true, runs: [{ id: 7, use: false }] }) }; };
+  const timers = [];
+  c.setTimeout = (f) => timers.push(f);
+  const r = JSON.parse(JSON.stringify(REPORT));     // saved: use true, area off
+  c.ownSkillCard(r);
+  c.ownSkillCard(r);                                // a repaint doesn't ask again
+  assert.equal(timers.length, 1);
+  await timers[0]();
+  await new Promise((res) => setImmediate(res));
+  assert.deepEqual(asked, ["/api/model-skill/own?area=v44.0N083.0W"]);
+  assert.match(host.innerHTML, /Put it back/);
+  assert.equal(r.own_skill.run.enabled, true);
 });

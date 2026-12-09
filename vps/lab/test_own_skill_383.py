@@ -282,3 +282,47 @@ def test_zero_error_from_our_log_alone_still_weighs():
            "ecmwf": {"w": 48.0, "vector_rmse_kn": 2.0, "races": 1}}
     w = modelskill.derive_weights(ownskill.combine({}, own))
     assert set(w) == {"gfs", "ecmwf"} and w["gfs"]["weight"] > w["ecmwf"]["weight"]
+
+
+def test_one_model_gets_no_relative_score():
+    """A steady 5 kn error from the only model scored must not read as zero relative error
+    (Codex round 2 on #459): no relative score, a plain note, and the run doesn't count."""
+    r = ownskill.score_race(make_track(), T0, T0 + H * 3600, ["gfs"],
+                            fetch=stub_fetch({"gfs": (17.0, 200.0)}))
+    g = r["models"][0]
+    assert g["vector_rmse_kn"] == pytest.approx(5.0, abs=0.01)
+    assert g["vector_rmse_rel_kn"] is None and r["common"] is None
+    assert any("won't change model weights" in n for n in r["notes"])
+    key = "vtest8"
+    ownskill.set_enabled(key, True)
+    ownskill.save_run(key, r, race_id="r1", recording=T0)
+    assert ownskill.pooled(key) == {}
+
+
+def test_relative_score_needs_shared_samples():
+    """Two models that never overlap (one only in the first hour, one only later) have no shared
+    samples: no relative score for either."""
+    tr = make_track()
+    early = {"gfs": (14.0, 200.0)}
+    late = {"ecmwf": (14.0, 200.0)}
+    bins = ownskill.log_bins(tr, T0, T0 + H * 3600)["bins"]
+    half = len(bins) // 2
+    fcs = {"gfs": [early["gfs"] if i < half else None for i in range(len(bins))],
+           "ecmwf": [late["ecmwf"] if i >= half else None for i in range(len(bins))]}
+    out, common = ownskill.score(bins, fcs, T0, T0 + H * 3600)
+    assert common is None
+    assert out["gfs"]["vector_rmse_rel_kn"] is None and out["ecmwf"]["vector_rmse_rel_kn"] is None
+
+
+def test_two_boats_same_race_and_recording_are_separate():
+    key = "vtest9"
+    rep = {"available": True, "trusted": True, "hours": 6, "models": [
+        {"model": "gfs", "n": 36, "vector_rmse_kn": 1.0, "vector_rmse_rel_kn": 1.0}]}
+    a = ownskill.save_run(key, rep, race_id="r1", recording=T0, boat_id="boat-a")
+    b = ownskill.save_run(key, rep, race_id="r1", recording=T0, boat_id="boat-b")
+    assert a != b
+    ownskill.set_use(a, False)
+    assert ownskill.run_for(key, "r1", T0, "boat-a")["use"] is False
+    assert ownskill.run_for(key, "r1", T0, "boat-b")["use"] is True
+    assert ownskill.save_run(key, rep, race_id="r1", recording=T0, boat_id="boat-b") == b
+    assert len(ownskill.area_state(key)["runs"]) == 2

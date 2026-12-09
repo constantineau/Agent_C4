@@ -463,10 +463,11 @@ def _save_own_skill(report, area, race_id, t, boat):
     blk = report.get("own_skill") or {}
     try:
         rec = ((t or {}).get("window") or {}).get("start_ts")
-        rid = ownskill.save_run(area, blk, race_id=race_id, recording=rec,
-                                boat_id=(boat or {}).get("boat_id"), label=report.get("race_name"))
+        bid = (boat or {}).get("boat_id")
+        rid = ownskill.save_run(area, blk, race_id=race_id, recording=rec, boat_id=bid,
+                                label=report.get("race_name"))
         if rid:
-            blk["run"] = ownskill.run_for(area, race_id, rec)
+            blk["run"] = ownskill.run_for(area, race_id, rec, bid)
     except Exception:
         pass
     blk.pop("bins", None)

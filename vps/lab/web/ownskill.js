@@ -4,7 +4,7 @@
      - the Debrief tab: ownSkillCard(report) — each model's error vs our logged wind, and whether
        this race counts toward the area's model weights (with leave out / put back);
      - Gameplan's Model skill panel: ownSkillRail(skill) — our log on/off for the area's weights.
-   Uses app.js helpers (apiPost, esc, attr, qhelp). */
+   Uses app.js helpers (apiGet, apiPost, esc, attr, qhelp). */
 "use strict";
 
 // "1.2 kn light" / "about right"; + = the model had more wind
@@ -70,7 +70,28 @@ function ownSkillCard(r) {
     <div class="muted" style="font-size:11px;margin-top:4px">${esc(o.source || "")}</div>
     ${notes}
     <div id="ownSkillWeight" style="margin-top:6px">${osWeightRow(o)}</div>
-  </div>`;
+  </div>` + osRefreshSoon(o);
+}
+
+// A saved debrief carries the run's state from when it ran; the switch or a leave-out may have
+// changed since (Codex on #459). Ask the server once per report, then repaint the weights line.
+const OsAsked = new WeakSet();
+function osRefreshSoon(o) {
+  if (!o.run || !o.area_key || OsAsked.has(o)) return "";
+  OsAsked.add(o);
+  setTimeout(() => osRefresh(o), 0);
+  return "";
+}
+async function osRefresh(o) {
+  try {
+    const res = await apiGet("/api/model-skill/own?area=" + encodeURIComponent(o.area_key));
+    if (!res.ok) return;
+    const st = await res.json();
+    const run = (st.runs || []).find((x) => x.id === o.run.id);
+    o.run = run ? { id: run.id, use: !!run.use, enabled: !!st.enabled } : null;
+    const host = document.getElementById("ownSkillWeight");
+    if (host) host.innerHTML = osWeightRow(o);
+  } catch (e) { /* keep the saved state */ }
 }
 
 // the open debrief report, so a button can update its card in place

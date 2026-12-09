@@ -236,18 +236,31 @@ def score(bins, forecasts, t0, t1, bin_s=BIN_S):
     slots = max(1, int(math.ceil((t1 - t0) / float(bin_s))))
     out = {m: (dict(_stats(p), coverage=round(min(1.0, len(p) / slots), 2)) if p else None)
            for m, p in pairs.items()}
-    scored = [s for s in out.values() if s]
-    if scored:
-        spd = sum(s["tws_bias_kn"] for s in scored) / len(scored)
-        dirs = [s["twd_bias_deg"] for s in scored if s["twd_bias_deg"] is not None]
+    # The relative error needs a shared offset to remove, and that needs at least two models
+    # compared on the SAME samples (Codex on #459: with one model, its own bias is the "offset"
+    # and a steady 5 kn error would read as none). Only the bins where two or more scored models
+    # have a value count; a model with fewer than MIN_BINS of them gets no relative score, and
+    # then this race doesn't move the weights (the card still shows the plain scores).
+    scored_m = [m for m, st in out.items() if st]
+    per_bin = [sum(1 for m in scored_m if forecasts[m][i] and forecasts[m][i][0] is not None)
+               for i in range(len(bins))]
+    over = {}
+    for m in scored_m:
+        p = [(b["tws"], b["twd"], v[0], v[1]) for i, (b, v) in enumerate(zip(bins, forecasts[m]))
+             if v and v[0] is not None and per_bin[i] >= 2]
+        if len(p) >= MIN_BINS:
+            over[m] = p
+    common = None
+    if len(over) >= 2:
+        sts = {m: _stats(p) for m, p in over.items()}
+        spd = sum(st["tws_bias_kn"] for st in sts.values()) / len(sts)
+        dirs = [st["twd_bias_deg"] for st in sts.values() if st["twd_bias_deg"] is not None]
         dro = (math.degrees(math.atan2(sum(math.sin(math.radians(x)) for x in dirs),
                                        sum(math.cos(math.radians(x)) for x in dirs))) if dirs else 0.0)
-        for m, s in out.items():
-            if s:
-                s["vector_rmse_rel_kn"] = _stats(pairs[m], spd, dro)["vector_rmse_kn"]
-        common = {"tws_kn": round(spd, 2), "twd_deg": round(dro, 1)}
-    else:
-        common = None
+        common = {"tws_kn": round(spd, 2), "twd_deg": round(dro, 1), "models": len(over)}
+    for m in scored_m:
+        out[m]["vector_rmse_rel_kn"] = (_stats(over[m], common["tws_kn"], common["twd_deg"])
+                                        ["vector_rmse_kn"] if common and m in over else None)
     return out, common
 
 
@@ -284,6 +297,9 @@ def score_race(track, t0, t1, models, height_m=None, fetch=None, log=None):
             return {"available": False, "trusted": lb["trusted"],
                     "note": "No past forecasts matched our log.", "notes": notes}
         notes = list(notes)
+        if lb["trusted"] and not any(r.get("vector_rmse_rel_kn") is not None for r in rows):
+            notes.append("Fewer than two models to compare on the same stretch, so this race "
+                         "won't change model weights.")
         if not lb["trusted"]:
             notes.append("Wind sensor not checked on this recording, so it won't count toward "
                          "model weights.")
@@ -327,21 +343,23 @@ def _log(c, area, action, detail=""):
 
 def save_run(area_key, report, race_id=None, recording=None, boat_id=None, label=None):
     """Keep one debrief's scores (with its raw samples) for the area. A re-run of the same
-    recording updates the stored run in place: same id, and still left out if it was. → run id
+    recording by the same boat updates the stored run in place: same id, and still left out if it was. → run id
     or None."""
     if not area_key or not (report or {}).get("available"):
         return None
     with _conn() as c:
+        # one run per area, race, recording AND boat (Codex on #459: two boats can share a race
+        # and a recording start)
         old = c.execute("""SELECT id FROM own_skill_runs WHERE area_key=? AND race_id IS ?
-                           AND recording IS ? ORDER BY id""", (area_key, race_id, recording)).fetchall()
+                           AND recording IS ? AND boat_id IS ? ORDER BY id""",
+                        (area_key, race_id, recording, boat_id)).fetchall()
         trusted = 1 if report.get("trusted") else 0
         if old:
             # updated in place: an archived debrief's buttons hold this id (Codex on #459), and
             # `use` (left out or not) is the navigator's call, so it stays
             rid = old[0][0]
-            c.execute("""UPDATE own_skill_runs SET boat_id=?, label=?, created_at=?, trusted=?,
-                         report_json=? WHERE id=?""",
-                      (boat_id, label, time.time(), trusted, json.dumps(report), rid))
+            c.execute("""UPDATE own_skill_runs SET label=?, created_at=?, trusted=?, report_json=?
+                         WHERE id=?""", (label, time.time(), trusted, json.dumps(report), rid))
             if len(old) > 1:          # duplicates from before this rule: keep the first
                 c.executemany("DELETE FROM own_skill_runs WHERE id=?", [(r[0],) for r in old[1:]])
         else:
@@ -400,14 +418,15 @@ def area_state(area_key, with_log=True):
             "runs": runs, "log": [{"at": a, "action": b, "detail": d} for a, b, d in lg]}
 
 
-def run_for(area_key, race_id, recording):
+def run_for(area_key, race_id, recording, boat_id=None):
     """{id, use, enabled} of a stored run (the debrief card's 'leave out' button), or None."""
     if not area_key:
         return None
     try:
         with _conn() as c:
             r = c.execute("""SELECT id, use FROM own_skill_runs WHERE area_key=? AND race_id IS ?
-                             AND recording IS ?""", (area_key, race_id, recording)).fetchone()
+                             AND recording IS ? AND boat_id IS ?""",
+                          (area_key, race_id, recording, boat_id)).fetchone()
             en = c.execute("SELECT enabled FROM own_skill_area WHERE area_key=?", (area_key,)).fetchone()
     except sqlite3.Error:
         return None
@@ -427,10 +446,10 @@ def pooled(area_key):
         if not (run["use"] and run["trusted"]):
             continue
         for m in run["models"]:
-            # a relative error of 0 is real (every model shared the same offset): keep it
+            # a relative error of 0 is real (every model shared the same offset): keep it. None:
+            # no second model on the same samples, so nothing to compare against — not counted
+            # (the absolute error would carry the sensor's offset into the weights)
             rm = m.get("vector_rmse_rel_kn")
-            if rm is None:
-                rm = m.get("vector_rmse_kn")
             if rm is None or not m.get("n"):
                 continue
             h = min(RACE_CAP_H, m["n"] * BIN_S / 3600.0)
