@@ -20,6 +20,7 @@ import os
 import time
 
 from shared import race_def
+from shared import laylines as LL
 from shared import polar as SPOL
 from shared.boat_polar import NO_POLAR
 from . import polars as POL
@@ -226,15 +227,9 @@ def _wind_over_water(tws, twd, cset, cdrift):
     the current vector — `W_water = W_ground − C`. Returns the over-water (tws, twd) so the polar is
     indexed by the TWA/TWS the boat truly sails. (The displacement still adds the current's drift over
     the ground separately — that's the 1st-order crab already in route_leg.) No current → unchanged."""
-    if not WIND_OVER_WATER or cdrift is None or cdrift <= 0.01 or tws is None:
+    if not WIND_OVER_WATER:
         return tws, twd
-    wdir = math.radians((twd + 180.0) % 360)          # wind velocity vector points TOWARD twd+180
-    wx, wy = tws * math.sin(wdir), tws * math.cos(wdir)   # (east, north)
-    cdir = math.radians(cset % 360)                    # current sets TOWARD `cset`
-    ox, oy = wx - cdrift * math.sin(cdir), wy - cdrift * math.cos(cdir)   # W_ground − C
-    tws_w = math.hypot(ox, oy)
-    twd_w = (math.degrees(math.atan2(ox, oy)) + 180.0) % 360   # back to a FROM bearing
-    return tws_w, twd_w
+    return LL.wind_over_water(tws, twd, cset, cdrift)   # one formula, shared with the engine (#390)
 
 
 _R_NM = 3440.065
@@ -473,22 +468,36 @@ def _vmg_twa(P, tws, pos):
     return _vmg_twa_cached(P, tws, pos)
 
 
-def _layline_pair(P, tws, twd, pos, mlat, mlon, length_nm):
+def _layline_pair(P, tws, twd, pos, mlat, mlon, length_nm, cset=None, cdrift=None):
     """The two laylines into a mark = the VMG-optimal approach corridor (the lines along which the
     boat, sailing its best beat/run angle on each board, just lays the mark). `pos` is 'beat' or
     'run'; returns up to 2 {tack, twa, pts:[[mlat,mlon],[endlat,endlon]]} extending the reciprocal of
-    each VMG sailing heading back from the mark. Reaches have no meaningful laylines → []."""
+    each VMG sailing heading back from the mark. Reaches have no meaningful laylines → [].
+    In a current at the mark (#390) it adds the laylines over the ground (`frame: "ground"`): each
+    board's heading through the water (VMG angle off the wind over the water) plus the current,
+    the track the boat really makes good. Starboard tack heads TWD - TWA (#41)."""
     if pos not in ("beat", "run"):
         return []
     vmg_twa = _vmg_twa_cached(P, tws, pos)
     if vmg_twa is None:
         return []
     length_nm = max(0.5, min(length_nm, LAYLINE_NM))
-    out = []
-    for tack, h in (("stbd", (twd + vmg_twa) % 360), ("port", (twd - vmg_twa) % 360)):
-        elat, elon = _advance(mlat, mlon, (h + 180) % 360, length_nm)
-        out.append({"tack": tack, "twa": round(vmg_twa), "pos": pos,
-                    "pts": [[round(mlat, 5), round(mlon, 5)], [round(elat, 5), round(elon, 5)]]})
+
+    def line(tack, h, twa, frame):
+        elat, elon = _advance(mlat, mlon, LL.from_mark(h), length_nm)
+        return {"tack": tack, "twa": round(twa), "pos": pos, "frame": frame,
+                "pts": [[round(mlat, 5), round(mlon, 5)], [round(elat, 5), round(elon, 5)]]}
+
+    names = {"starboard": "stbd", "port": "port"}
+    out = [line(names[t], h, vmg_twa, "water") for t, h in LL.tack_headings(twd, vmg_twa).items()]
+    if cdrift and cdrift > 0.05 and cset is not None:
+        tws_w, twd_w = _wind_over_water(tws, twd, cset, cdrift)
+        twa_w = _vmg_twa_cached(P, tws_w, pos)
+        sp = _polar_speed(P, tws_w, twa_w) if twa_w is not None else 0.0
+        if sp and sp > 0.3:
+            for t, cog in LL.ground_laylines(twd_w, twa_w, sp, cset, cdrift).items():
+                if cog is not None:
+                    out.append(line(names[t], cog, twa_w, "ground"))
     return out
 
 
@@ -1120,8 +1129,6 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         sailed a whole step past the mark and back: up to 5x the time."""
         twa1 = half if pos == "beat" else 180.0 - half
         twa2m = half + LAYLINE_TACK_MARGIN if pos == "beat" else 180.0 - half - LAYLINE_TACK_MARGIN
-        cx = cdrift * math.sin(math.radians(cset))
-        cy = cdrift * math.cos(math.radians(cset))
         dx = (dlon - node["lon"]) * 60.0 * math.cos(math.radians((dlat + node["lat"]) / 2.0))
         dy = (dlat - node["lat"]) * 60.0
         if math.hypot(dx, dy) < 0.05:
@@ -1141,8 +1148,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             bm = price(sail1, node, tws, twa2m)
             if bm is None:
                 continue
-            g1 = (sp1 * math.sin(math.radians(h1)) + cx, sp1 * math.cos(math.radians(h1)) + cy)
-            g2 = (bm[1] * math.sin(math.radians(h2m)) + cx, bm[1] * math.cos(math.radians(h2m)) + cy)
+            g1 = LL.ground_velocity(h1, sp1, cset, cdrift)
+            g2 = LL.ground_velocity(h2m, bm[1], cset, cdrift)
             n1, n2 = math.hypot(*g1), math.hypot(*g2)
             det = g1[0] * g2[1] - g1[1] * g2[0]
             if n1 < 0.3 or n2 < 0.3 or abs(det) < 1e-9:
@@ -2170,8 +2177,9 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
                 isochrones += leg.get("isochrones", [])[:ISO_MAX - len(isochrones)]
             # laylines into this mark when the approach is a beat or run (reaches have none)
             if det and pos in ("beat", "run"):
+                mc = cur.current_at(dlat, dlon, leg["eta"]) if cur is not None else (None, None)
                 laylines += _layline_pair(P, det["tws"], det["twd"], pos, dlat, dlon,
-                                          leg["direct_nm"])
+                                          leg["direct_nm"], *mc)
         if not leg.get("reached", True):
             # #31: the leg stalled short of its mark (time budget out / every heading blocked). Stop
             # the course HERE — chaining the next leg from the mark would teleport the boat to it
