@@ -222,6 +222,9 @@ def row_of(spec, r):
     row["minutes"] = r.get("total_minutes")
     row["side"] = side_of(r)
     row["degraded"] = bool(r.get("degraded") or r.get("timed_out"))
+    fw = next((w for w in r.get("warnings") or [] if optimizer.is_forecast_end(w)), None)
+    if fw:                                   # #473: "Forecast ends <time>, N h before the finish."
+        row["forecast_warning"] = fw
     row["path"] = thin(r.get("path"))
     return row
 
@@ -283,7 +286,8 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
     if not bbox:
         return {"available": False, "note": "No mark positions yet. Fix them in Course & Marks."}
     offs = axes.get("start_min") or []
-    hours = optimizer.estimate_hours(definition, course_id)
+    hours = optimizer.estimate_hours(definition, course_id,
+                                     polar=routerun.boat_inputs(boat)["boat_polar"], models=models)
     t0 = start_epoch + min([0] + offs) * 60
     t_end = start_epoch + max([0] + offs) * 60 + hours * 3600
     log = routerun._Log(say)
@@ -375,6 +379,10 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
         baseline.pop("log", None)
         baseline["model_skill"] = skill
         baseline["candidate_paths"] = fan(rows)
+    # #473: the baseline's forecast-ended warning (else the first run's) tops the results
+    fws = [r.get("forecast_warning") for r in rows if r.get("forecast_warning")]
+    base_fw = next((r.get("forecast_warning") for r in rows if r.get("id") == "base"), None)
+    out["forecast_warning"] = base_fw or (fws[0] if fws else None)
     out.update({"available": True, "kind": "study", "axes": axes, "rows": rows,
                 "baseline": baseline, "windfield": wf.status(), "model_skill": skill,
                 "seconds": round(time.time() - t_started), "log": log})

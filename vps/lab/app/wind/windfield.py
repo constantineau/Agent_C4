@@ -52,11 +52,38 @@ def _fhrs_for_cycle(source, cycle, t_start, t_end):
     return _pick_fhrs(source, cycle, t_start, t_end)[0]
 
 
+# #473: a long window is thinned, not cut: frames every 1 h for the first 48 h of the window, 3 h
+# to 120 h, 6 h beyond; still over the budget, the coarser 3/6/12 h. Only past that is it cut.
+THIN_TIERS = ((1.0, 3.0, 6.0), (3.0, 6.0, 12.0))
+
+
+def thin(items, offset_h, budget, tiers=THIN_TIERS):
+    """Up to `budget` of `items` (sorted by time), spaced by how far into the window they are.
+    `offset_h(item)` = hours from the window start. The first and the last item are always kept,
+    so the result still brackets both ends. All of them when they fit; None when even the
+    coarsest tier is over the budget (the caller cuts)."""
+    items = list(items)
+    if len(items) <= budget:
+        return items
+    for near, mid, far in tiers:
+        kept = [items[0]]
+        for it in items[1:-1]:
+            off = offset_h(it)
+            gap = near if off <= 48.0 else mid if off <= 120.0 else far
+            if off - offset_h(kept[-1]) >= gap - 1e-6:
+                kept.append(it)
+        kept.append(items[-1])
+        if len(kept) <= budget:
+            return kept
+    return None
+
+
 def _pick_fhrs(source, cycle, t_start, t_end):
     """→ (fhrs, capped_until). Over MAX_FRAMES_PER_MEMBER, the cap is spent on the window the
     route needs: the pad goes first (one frame either side is kept to bracket the ends); if the
-    window alone is still too long, the first frames are kept and `capped_until` is the valid
-    time of the last one (the model drops out after it: the caller says so). Else None."""
+    window is still too long it is thinned (`thin`, #473); only if even that is over the cap, the
+    first frames are kept and `capped_until` is the valid time of the last one (the model drops
+    out after it: the caller says so). Else None."""
     horizon = math.ceil((t_end - cycle.timestamp()) / 3600.0) + source.fhr_step
     horizon = min(max(horizon, source.fhr_step), source.horizon_for(cycle))
     fhrs = [f for f in source.fhrs(horizon)
@@ -69,6 +96,10 @@ def _pick_fhrs(source, cycle, t_start, t_end):
         fhrs = fhrs[max(0, i0 - 1):i1 + 2]
     if len(fhrs) <= MAX_FRAMES_PER_MEMBER:
         return fhrs, None
+    thinned = thin(fhrs, lambda f: (source.valid_time(cycle, f) - t_start) / 3600.0,
+                   MAX_FRAMES_PER_MEMBER)
+    if thinned is not None:
+        return thinned, None
     fhrs = fhrs[:MAX_FRAMES_PER_MEMBER]
     return fhrs, source.valid_time(cycle, fhrs[-1])
 

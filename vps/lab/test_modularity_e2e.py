@@ -761,7 +761,8 @@ def test_orin_on_another_boats_kit_routes_the_boat_sailed():
     assert out["polar"]["from"] == "library"
     req["assets"].update(boat=None, boat_version=None, polar=None,
                          session_boat={"boat_id": None, "name": "Mystery", "from": None, "at": None})
-    with pytest.raises(job.RunError, match="No polar for this boat"):
+    # no profile at all for the boat sailed: refused, never the Orin's own files (#483)
+    with pytest.raises(job.RunError, match="No boat profile aboard"):
         job.run(req, is_online=lambda: False)
 
 

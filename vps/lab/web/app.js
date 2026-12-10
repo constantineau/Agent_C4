@@ -1802,6 +1802,7 @@ function optBoatControls() {
         <option value="m" ${u === "m" ? "selected" : ""}>m</option>
       </select></label>
     <label title="How much of the polar speed this crew sails. 100% = full polar.">Helm % <input type="number" id="optHelm" step="1" min="30" max="100" value="${Math.round((ab.helm_factor ?? 1) * 100)}" style="width:58px" onchange="optSaveHelm()"></label>
+    ${typeof pcControlHtml === "function" ? pcControlHtml(ab) : ""}
     ${typeof mhControlHtml === "function" ? mhControlHtml(ab) : ""}
     <label>Charts
       <select id="optChart" onchange="optSetChart(this.value)">
@@ -2386,6 +2387,7 @@ function renderOptResult(r) {
   out.innerHTML = `<div class="opt-cockpit">
     <section class="cockpit-map"><div id="optMap" class="routemap routemap-hero"></div></section>
     <aside class="cockpit-rail">
+      ${fcEndBanner(r.warnings)}
       <div class="rail-stats opt-stats">
         <div><b>${r.total_hours}</b><span>hours</span></div>
         <div><b>${r.total_sailed_nm}</b><span>nm sailed</span></div>
@@ -2698,6 +2700,7 @@ function renderPbResult(b) {
   const sig = b.signature;
   out.innerHTML = `<div class="pb">
     <div class="pb-head">
+      ${fcEndBanner(b.warnings)}
       <div class="pb-headline">${esc(b.headline || "")}</div>
       <div class="pb-meta">
         <span class="pill ok">Start: ${esc(rec)}</span>
@@ -2706,7 +2709,7 @@ function renderPbResult(b) {
         <span class="pill">${b.variants.length} options · ${(b.provenance || {}).n_scenarios || "?"} scenarios</span>
       </div>
       ${pbBoatModelNote(b)}
-      ${pbWarnings(b)}
+      ${pbWarnings(b, true)}
       ${seaDataNote(b.data, false)}
       ${safetyPanel(b.safety || { ok: false, problems: [{ text: "Built before route checks. Build the playbook again." }] }, "playbook", pbCtx(b))}
     </div>
@@ -2853,10 +2856,12 @@ function syncOverrides(rid, courseId, ov) {
 }
 
 // the routes' own warnings (forecast ended, shoreline, …), plain, before anything is deployed (#51)
-function pbWarnings(b) {
-  const w = b.warnings || [];
-  if (!w.length) return "";
-  return `<div class="pill ${b.degraded ? "bad" : "warn"}" style="display:block;margin-top:8px;text-align:left">
+function pbWarnings(b, bannerShown) {
+  const fe = fcEndOf(b.warnings);
+  const w = (b.warnings || []).filter((x) => x !== fe);
+  const top = bannerShown ? "" : fcEndBanner(b.warnings);
+  if (!w.length) return top;
+  return top + `<div class="pill ${b.degraded ? "bad" : "warn"}" style="display:block;margin-top:8px;text-align:left">
     <b>⚠ ${b.degraded ? "Check before you deploy" : "Notes"}</b>
     <ul style="margin:4px 0 0 16px;padding:0">${w.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
 }
@@ -5282,9 +5287,19 @@ async function learnReload() {
   } catch (e) { Lab.learning = Object.assign({ busy: false }, Lab.learning); }
 }
 
+// #473: "Forecast ends <time>, N h before the finish." is a banner on top, not a line in a list
+function fcEndOf(ws) {
+  return (ws || []).find((w) => typeof w === "string" && w.startsWith("Forecast ends ")) || "";
+}
+function fcEndBanner(ws) {
+  const w = fcEndOf(ws);
+  return w ? `<div class="pill bad fc-end" style="display:block;margin-bottom:8px;text-align:left;font-weight:600">⚠ ${esc(w)}</div>` : "";
+}
+
 function optDegradedBanner(r) {
-  const w = r.warnings || [];
-  if (!w.length) return "";
+  const fe = fcEndOf(r.warnings);
+  const w = (r.warnings || []).filter((x) => x !== fe);
+  if (!w.length && !r.degraded) return "";
   const cls = r.degraded ? "bad" : "warn";
   const landFailed = (r.obstacles || {}).land === "failed";
   const head = landFailed ? "⚠ Land not checked. Don't use this route."
@@ -5299,7 +5314,7 @@ function optDegradedBanner(r) {
       <li>If a Fine run ran out of time, set Detail to <b>Auto</b> or <b>Fast</b>.</li>
     </ul></div>` : "";
   return `<div class="pill ${cls}" style="display:block;margin-bottom:8px;text-align:left">
-    <b>${head}</b><ul style="margin:4px 0 0 16px;padding:0">${w.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${checklist}</div>`;
+    <b>${head}</b>${w.length ? `<ul style="margin:4px 0 0 16px;padding:0">${w.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${checklist}</div>`;
 }
 
 function optObstacleNote(r) {

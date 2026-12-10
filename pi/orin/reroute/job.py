@@ -17,6 +17,7 @@ The result is labelled "Off the playbook", like the Pi's small re-route.
 from __future__ import annotations
 
 import copy
+import glob
 import json
 import os
 import resource
@@ -61,8 +62,9 @@ OLD_CHART = "Chart is out of date. Route doesn't check the shore."
 NO_COVER = "Chart doesn't cover the boat. Route doesn't check the shore."
 NO_LAND = "Chart has no land in it. Route doesn't check the shore."
 CHANGED_ABOARD = "Course changed aboard. Route doesn't check the shore."
+DOWNLOAD_H = float(os.environ.get("REROUTE_DOWNLOAD_H", "72"))   # #473: window past the cache
 SHORT_FORECAST = "Forecast ends before the finish. Later legs use its last hour."
-NO_BOAT = "Boat profile missing."
+NO_BOAT = "No boat profile aboard. Deploy from the Lab."
 NOT_DEPLOYED_BOAT = "Boat profile not from Deploy."
 BAD_BOAT = "Boat profile from Deploy is bad. Not used."
 OTHER_BOAT = "Boat profile from Deploy is another boat's. Not used."
@@ -371,8 +373,16 @@ def _peak_rss_mb():
 
 
 def _get_boat():
-    b = boats.get_boat(BOAT_ID)
-    return b
+    """This boat's profile as put aboard by hand: an edited copy in the Orin's EDITED_DIR
+    (INGESTED_DIR/boats), or None. Never the checkout's bundled seed (BOATS_DIR) on its own: that
+    is whatever the repo ships, not a profile anyone reviewed for this boat (#483)."""
+    for f in sorted(glob.glob(os.path.join(boats.EDITED_DIR, "*.json"))):
+        d = boats._load(f)
+        if d and (d.get("boat_id") or os.path.splitext(os.path.basename(f))[0]) == BOAT_ID:
+            # the copy just read, with the Lab's seed top-ups; never read again (a file gone by
+            # then would let a second lookup land on the bundled seed)
+            return boats.top_up(d, BOAT_ID)
+    return None
 
 
 def _session_boat(carried):
@@ -402,8 +412,9 @@ def pick_boat(carried):
 
     `carried` is the request's `assets` (from the Lab's Deploy push, through the Pi), or None. The
     Deploy's reviewed profile is used when it is this boat's (REROUTE_BOAT), valid, and matches
-    the version it was sent with. Otherwise the Orin's own copy (the repo's raw sr33.json unless
-    one was copied aboard), and the result says so."""
+    the version it was sent with. Otherwise a profile copied aboard by hand (the Orin's
+    EDITED_DIR), and the result says so. With neither: no boat (NO_BOAT), and the run is refused.
+    The checkout's bundled seed is never used (#483)."""
     if isinstance(carried, dict) and "session_boat" in carried:
         return _session_boat(carried)
     warn = NOT_DEPLOYED_BOAT
@@ -429,6 +440,16 @@ def _boat_info(b, source, received_at):
     return {"boat_id": b.get("boat_id"), "version": boat_profile.version(b), "source": source,
             "received_at": received_at, "helm_factor": boats.helm_factor(b),
             "polar_cells": len(boats.polar_adjustments(b)), "draft_m": b.get("draft_m")}
+
+
+def window_hours(d, cid, polar, names, bbox, known, now):
+    """The re-route's weather window (h): the Lab's estimate from the boat's polar and the models'
+    reach (#473), but no further than the forecasts already aboard, or DOWNLOAD_H when they hold
+    less: the Orin never sets out to download a 10-day forecast."""
+    hours = optimizer.estimate_hours(d, cid, polar=polar, models=names)
+    until = W.cached_until(names, bbox, known, now=now) if bbox else None
+    held = (until - now) / 3600.0 if until else 0.0
+    return min(hours, max(DOWNLOAD_H, held))
 
 
 def pick_polar(carried, boat, boat_info):
@@ -486,9 +507,11 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
         full = None
         d, cid, names = minimal_definition(req.get("marks"), req.get("next_index"), lat, lon)
     # the chart + boat profile from the Lab's Deploy push, carried by the Pi with this request.
-    # No `assets` at all: a Pi from before this build; the Orin's own files are used, as before.
+    # No `assets` at all: a Pi from before this build; a copy put aboard (EDITED_DIR), or refused.
     carried = req.get("assets") if isinstance(req.get("assets"), dict) else None
     boat, boat_info, boat_note = pick_boat(carried)
+    if boat is None and boat_note == NO_BOAT:
+        raise RunError(NO_BOAT)
     polar, polar_from = pick_polar(carried, boat, boat_info)
     if polar is None:
         raise RunError(NO_POLAR)
@@ -522,14 +545,15 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
     if len(plan_pts) >= 2:
         known.append(lab_plume._bbox_for({"path": plan_pts}))      # the plume's own box
     known += W.load_boxes(STATE_DIR)
-    t_end = now + optimizer.estimate_hours(d, cid) * 3600
     names_req = [m for m in (req.get("models") or MODELS)]
 
     say("online — new forecasts may download" if online else "offline — using saved forecasts")
     budget = W.Budget(online)
     bbox, why = W.choose_bbox(need, known, online)
+    t_end = now + window_hours(d, cid, polar, names_req, bbox, known, now) * 3600
     sources = W.sources_for(names_req, budget, bbox, now, t_end, known,
-                            corrections=req.get("corrections"))
+                            corrections=req.get("corrections"),
+                            download_until=now + DOWNLOAD_H * 3600)   # #473: live downloads ≤ 72 h
     # one load, one route: a model whose live download comes out short falls back to its best
     # cached cycle inside the loader (GribSource.prev_cycle); everything that loaded fine is kept
     res = routerun.run_course(
@@ -583,11 +607,9 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
             warnings.insert(0, land_note)
         if not full:
             warnings.insert(0, NO_ZONES)
-        if boat_note == NO_BOAT:
-            warnings.insert(0, boat_note)
-        elif boat_note:                 # a profile, just not the Lab's reviewed one: after the rest
+        if boat_note:                   # a profile, just not the Lab's reviewed one: after the rest
             warnings.append(boat_note)
-        if polar_from not in ("deploy", "library") and boat_note != NO_BOAT:
+        if polar_from not in ("deploy", "library"):
             warnings.append(NOT_DEPLOYED_POLAR)
         until = weather.get("forecast_until")
         if until and res.get("finish_epoch") and res["finish_epoch"] > until:

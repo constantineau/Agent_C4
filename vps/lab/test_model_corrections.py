@@ -230,8 +230,10 @@ def test_the_frame_cap_is_spent_on_the_needed_window_first():
     assert src.valid_time(src.cycle, fhrs[0]) <= t0 and src.valid_time(src.cycle, fhrs[-1]) >= t1
 
 
-def test_a_window_too_long_for_the_cap_says_where_the_model_stops():
+def test_a_window_too_long_for_the_cap_says_where_the_model_stops(monkeypatch):
     from app.wind import windfield as WF
+    # #473: a long window is thinned first; a cap of 20 frames is too few even thinned
+    monkeypatch.setattr(WF, "MAX_FRAMES_PER_MEMBER", 20)
     src = _HourlySource(_cycle_before(T0, 12))
     t0, t1 = T0 - 6 * H, T0 + 60 * H                     # 60 h route, +6 h shift: 67 h hourly
     fhrs, capped = WF._pick_fhrs(src, src.cycle, t0, t1)
@@ -239,7 +241,7 @@ def test_a_window_too_long_for_the_cap_says_where_the_model_stops():
     _series, meta = WF._load_model(src, BBOX, t0, t1, ["det"], None, fallback_tries=0)
     assert meta["capped_until"] == capped
     notes = WF.coverage_notes([meta])
-    assert len(notes) == 1 and notes[0].startswith("GFS: only 64 forecast hours loaded, so it stops at")
+    assert len(notes) == 1 and notes[0].startswith("GFS: only 20 forecast hours loaded, so it stops at")
     short_fhrs, short_cap = WF._pick_fhrs(src, src.cycle, T0, T0 + 24 * H)
     assert short_cap is None                              # a normal race is untouched
     _s, m2 = WF._load_model(src, BBOX, T0, T0 + 24 * H, ["det"], None, fallback_tries=0)

@@ -100,7 +100,9 @@ def legacy_run(definition, course_id, start_epoch, model_names, ensemble_members
     bbox = optimizer.course_bbox(definition, course_id)
     if not bbox:
         return {"available": False, "note": "No mark positions yet. Fix them in Course & Marks."}
-    hours = optimizer.estimate_hours(definition, course_id)
+    # #473: the window is sized from the boat's polar and the models' reach (the one change)
+    hours = optimizer.estimate_hours(definition, course_id,
+                                     polar=boats.polar_for(boats.active_boat()), models=model_names)
     t_end = start_epoch + hours * 3600
 
     class _Log(list):

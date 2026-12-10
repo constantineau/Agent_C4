@@ -37,31 +37,56 @@ FILL_NM = float(os.environ.get("C4_FORECAST_FILL_NM", "10"))
 GAPS_FILLED = "Forecast gaps filled from nearby."
 ROUTE_CONE_DEG = float(os.environ.get("ROUTE_CONE_DEG", "120"))    # prune headings >this° off the mark
 TACK_COST_S = float(os.environ.get("ROUTE_TACK_COST_S", "30"))     # time a tack/gybe costs (anti-over-tack)
-# ...unless the boat's profile gives its own (`tack_cost_s`, #305): set for one run by
-# `boat_tack_cost` (or optimize_course's `tack_cost_s`), read by `tack_cost_s()`.
-_TACK_S = contextvars.ContextVar("route_tack_cost_s", default=None)
+# ...unless the boat's profile gives its own (`tack_cost_s`, #305; `peel_cost_s` + `peel_hold_tol`,
+# #483): set for one run by `boat_costs` / `boat_tack_cost` (or optimize_course's kwargs), read by
+# `tack_cost_s()`, `peel_cost_s()` and `peel_hold_tol()`. None = the env default.
+_BOAT_COSTS = contextvars.ContextVar("route_boat_costs", default={})
 
 
 def tack_cost_s():
     """Seconds a tack/gybe costs on this run: the boat's own, else ROUTE_TACK_COST_S."""
-    v = _TACK_S.get()
+    v = _BOAT_COSTS.get().get("tack")
     return TACK_COST_S if v is None else v
 
 
-@contextlib.contextmanager
-def boat_tack_cost(seconds):
-    """Route everything inside on this boat's tack cost (None = keep the current one)."""
-    tok = None
+def peel_cost_s():
+    """Seconds a sail change costs on this run: the boat's own, else ROUTE_PEEL_COST_S."""
+    v = _BOAT_COSTS.get().get("peel")
+    return PEEL_COST_S if v is None else v
+
+
+def peel_hold_tol():
+    """How far the sail up may fall off the best sail before a change: the boat's, else env."""
+    v = _BOAT_COSTS.get().get("peel_tol")
+    return PEEL_HOLD_TOL if v is None else v
+
+
+def _cost(v, hi=None):
     try:
-        if seconds is not None and math.isfinite(float(seconds)) and float(seconds) >= 0:
-            tok = _TACK_S.set(float(seconds))
+        f = float(v)
     except (TypeError, ValueError):
-        tok = None
+        return None
+    return f if math.isfinite(f) and f >= 0 and (hi is None or f <= hi) else None
+
+
+@contextlib.contextmanager
+def boat_costs(tack_s=None, peel_s=None, peel_tol=None):
+    """Route everything inside on this boat's tack + sail-change costs (None = keep the current)."""
+    new = {k: v for k, v in (("tack", _cost(tack_s)), ("peel", _cost(peel_s)),
+                             ("peel_tol", _cost(peel_tol, 1.0))) if v is not None}
+    tok = _BOAT_COSTS.set({**_BOAT_COSTS.get(), **new}) if new else None
     try:
         yield
     finally:
         if tok is not None:
-            _TACK_S.reset(tok)
+            _BOAT_COSTS.reset(tok)
+
+
+def boat_tack_cost(seconds):
+    """Route everything inside on this boat's tack cost (None = keep the current one)."""
+    return boat_costs(tack_s=seconds)
+
+
 ISO_CURVES = int(os.environ.get("ROUTE_ISO_CURVES", "10"))         # frontier polylines emitted per leg (viz)
 ISO_PTS = int(os.environ.get("ROUTE_ISO_PTS", "60"))               # max points kept per frontier curve
 ISO_MAX = int(os.environ.get("ROUTE_ISO_MAX", "80"))               # cap on total frontier curves in a result
@@ -667,6 +692,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     FILL_NM stands in (`wind_filled` counts the path nodes sailed from on it); past that the route doesn't sail from that node,
     so a leg that needs it comes back `reached: False`."""
     TACK_COST_S = tack_cost_s()        # this boat's (the nested steps below read it)
+    PEEL_COST_S, PEEL_HOLD_TOL = peel_cost_s(), peel_hold_tol()    # and its sail changes (#483)
     # a tack's price in the prune ranking (#410): the real cost plus the noise margin unless
     # overridden; the low-maneuver variant multiplies the fixed LOWMAN base instead
     if maneuver_prune_mult != 1.0:
@@ -808,10 +834,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             # sail change, so the isochrone disfavors a course needing an extra peel and predicted times
             # carry the change-down. The PEEL_HOLD_TOL hysteresis already stops boundary thrash.
             peel_s = 0.0
-            if is_peel and PEEL_COST_S > 0:
-                pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
-                peel_s = PEEL_COST_S
-                pl += 1
+            if is_peel:
+                pl += 1                                   # counted even when free (#483)
+                if PEEL_COST_S > 0:
+                    pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
+                    peel_s = PEEL_COST_S
             nlat, nlon = _advance(node["lat"], node["lon"], hdg, step_nm)   # displacement through the water
             if cur is not None:                                              # + drift over the ground (set/drift)
                 cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
@@ -1099,10 +1126,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             tk, pl = node.get("tk", 0), node.get("pl", 0)
             extra_s = 0.0
             for peel, sp in ((peel1, sp1), (peel2, sp2)):
+                pl += 1 if peel else 0                   # counted even when free (#483)
                 if peel and PEEL_COST_S > 0:
                     pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
                     extra_s += PEEL_COST_S
-                    pl += 1
             tack_s = 0.0
             if TACK_COST_S > 0:                          # priced like a tacking fan step in expand
                 pen += sp2 * (tack_prune_s / 3600.0)
@@ -1184,10 +1211,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             tk, pl = node.get("tk", 0), node.get("pl", 0)
             extra_s = 0.0
             for peel, sp in ((peel1, sp1), (peel2, sp2)):
+                pl += 1 if peel else 0                   # counted even when free (#483)
                 if peel and PEEL_COST_S > 0:
                     pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
                     extra_s += PEEL_COST_S
-                    pl += 1
             tack_s = 0.0
             if TACK_COST_S > 0:
                 pen += sp2 * (tack_prune_s / 3600.0)
@@ -1307,10 +1334,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     def lay_arrival(node, twd, dmark, lay):
         """(arrival time, is_peel) for sailing `lay` (a `direct_lay`) from `node` to the mark: the
         board at its speed over the ground plus the clock cost of a tack or peel onto it."""
-        is_peel = lay["peel"] and PEEL_COST_S > 0
+        is_peel = bool(lay["peel"])                  # counted even when free (#483)
         is_tack = (node["hdg"] is not None and
                    (_wrap180(lay["hdg"] - twd) > 0) != (_wrap180(node["hdg"] - twd) > 0))
-        return (node["t"] + (dmark / lay["gs"]) * 3600 + (PEEL_COST_S if is_peel else 0.0)
+        return (node["t"] + (dmark / lay["gs"]) * 3600
+                + (PEEL_COST_S if is_peel and PEEL_COST_S > 0 else 0.0)
                 + (TACK_COST_S if is_tack and TACK_CUMULATIVE else 0.0)), is_peel
 
     def close_out(node):
@@ -1362,8 +1390,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if p is None:
             return None
         sail, sp, is_peel = p
-        is_peel = is_peel and PEEL_COST_S > 0
-        peel_s = PEEL_COST_S if is_peel else 0.0
+        peel_s = PEEL_COST_S if is_peel and PEEL_COST_S > 0 else 0.0   # counted even when free
         pl = node.get("pl", 0) + (1 if is_peel else 0)
         # the order changes the tack point, not the time
         cx = cdrift * math.sin(math.radians(cset))
@@ -1947,9 +1974,10 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                     resolution="auto", cur=None, waves=None, helm_factor=1.0,
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
-                    leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False):
-    """`_optimize_course` (below) on the boat's own tack cost when `tack_cost_s` is given (#305)."""
-    with boat_tack_cost(tack_cost_s):
+                    leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False,
+                    peel_cost_s=None, peel_hold_tol=None):
+    """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483)."""
+    with boat_costs(tack_cost_s, peel_cost_s, peel_hold_tol):
         return _optimize_course(
             definition, course_id, start_epoch, wf, time_budget_s=time_budget_s,
             obstacles=obstacles, avoid=avoid, source=source, safety_depth=safety_depth,
@@ -2219,9 +2247,15 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if any(l.get("wind_filled") for l in legs):
         warnings.append(GAPS_FILLED)
     held = _forecast_held(wf, full_path, float(start_epoch))
+    forecast_end = None
     if held:                       # #51: wind past every model's end is the last frame, held
         degraded = True
-        warnings.append(FORECAST_ENDS if held == "end" else FORECAST_STARTS_LATE)
+        if held == "end":          # #473: when, and how far short, first after any "don't use"
+            end = forecast_end_epoch(wf, full_path)
+            forecast_end = {"epoch": round(end), "hours_short": hours_short(end, t)}
+            warnings.insert(bool(incomplete) + bool(land_failed), forecast_ends_text(end, t))
+        else:
+            warnings.append(FORECAST_STARTS_LATE)
     for name, n in _leg_self_crossings(full_path, legs, start_epoch).items():
         warnings.append(f"Route crosses itself {n}x on the leg to {name}. Light, shifty wind. "
                         "Don't trust that leg's line. Sail the shifts.")
@@ -2297,6 +2331,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "wind_coverage": coverage,
         "resolution": (resolution or "auto").strip().lower(),
         "degraded": degraded,
+        "forecast_end": forecast_end,      # #473: {epoch, hours_short} when the route outran it
         "complete": incomplete is None,
         "leg_end_idx": leg_end_idx,
         "incomplete": incomplete,
@@ -2508,6 +2543,48 @@ FORECAST_ENDS = "Forecast ends before the finish: last hours use the final forec
 FORECAST_STARTS_LATE = "Forecast starts after the gun: first hours use the first forecast."
 
 
+def is_forecast_end(w):
+    """Is this warning the forecast-ended one (#473: it now names the time), a play's included?"""
+    return isinstance(w, str) and "Forecast ends " in w
+
+
+def hours_short(end, finish):
+    return max(1, round((float(finish) - float(end)) / 3600.0))
+
+
+def forecast_ends_text(end, finish):
+    """'Forecast ends 12 Dec 06:00Z, 30 h before the finish.' (#473)"""
+    import datetime as _dt
+    when = _dt.datetime.fromtimestamp(float(end), _dt.timezone.utc)
+    return f"Forecast ends {when:%d %b %H:%MZ}, {hours_short(end, finish)} h before the finish."
+
+
+def forecast_end_epoch(wf, full_path):
+    """When the forecast the route sailed on ended: the last frame of the series that held the
+    wind at the first held point (borrowed nearby wind included, as `_forecast_held`), not a
+    model off the boat's position (Codex on #487). Without frames to look at (a scenario's view),
+    the first held point's time."""
+    first_held, used = None, None
+    for p in full_path or []:
+        d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if not d:
+            q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
+            d = wf.detail_at(*q, p["t"]) if q else None
+        if d and d.get("held") and d.get("held_side", "end") == "end":
+            first_held = float(p["t"])
+            used = {str(m).lower() for m in d.get("models") or []}
+            break
+    series = getattr(wf, "series", None)
+    if not isinstance(series, dict):
+        series = {}
+    ends = [fr[-1].valid_time for k, fr in series.items()
+            if fr and (not used or str(k[0]).lower() in used)]
+    if first_held is None:
+        return max(ends) if ends else float((full_path or [{"t": 0}])[-1]["t"])
+    before = [e for e in ends if e <= first_held]
+    return max(before) if before else first_held
+
+
 def _forecast_held(wf, full_path, start_epoch=None):
     """Did the route sail on a held edge frame (no model's forecast reached that time)? → "end"
     (past the last frame), "start" (before the first) or None. A wind field without the `held`
@@ -2692,13 +2769,60 @@ def course_bbox(definition: dict, course_id=None, pad=0.5):
     return (max(lats) + pad, min(lats) - pad, w - pad, e + pad)
 
 
-def estimate_hours(definition: dict, course_id=None, kn=5.0, margin=1.6, cap=72):
-    """Rough course duration (h) from summed direct mark-to-mark distance / a nominal speed —
-    used to size the wind-field time window before the route is known."""
+ESTIMATE_TWS_KN = 8.0             # #473: the boat's pace for sizing = its polar at 8 kn of wind,
+ESTIMATE_TWA = (45.0, 150.0)       # averaged over these angles, then
+ESTIMATE_PACE = 0.8                # this share of it (light spots, tacks, marks)
+NO_POLAR_KN = 5.0                  # no polar at all: a nominal 5 kn
+
+
+def estimate_speed_kn(polar=None):
+    """The boat's sizing pace (kn) from its polar block (#473): the mean polar speed at
+    ESTIMATE_TWS_KN over ESTIMATE_TWA x ESTIMATE_PACE. No polar (or nothing on it there) → 5 kn."""
+    P = POL.polars_stw(polar) if polar else []
+    if P:
+        lo, hi = ESTIMATE_TWA
+        sp = [_polar_speed(P, ESTIMATE_TWS_KN, a) for a in range(int(lo), int(hi) + 1, 5)]
+        sp = [v for v in sp if v and v > 0]
+        if sp:
+            return sum(sp) / len(sp) * ESTIMATE_PACE
+    return NO_POLAR_KN
+
+
+def models_horizon_h(models=None):
+    """The longest forecast (h) among these models: names or ModelSource instances (#473). Each
+    model's longest run counts (HRRR's `horizon_h` is its 18 h hourly runs; its synoptic runs
+    reach 48 h, and those are the ones a long window picks, Codex on #487)."""
+    import datetime as _dt
+    from .wind.models import DEFAULT_MODELS, MODELS
+    hs = []
+    for m in models or DEFAULT_MODELS:
+        src = MODELS.get(m.lower()) if isinstance(m, str) else m
+        h = getattr(src, "horizon_h", None)
+        if not h:
+            continue
+        reach = [float(h)]
+        for hr in range(24):
+            try:
+                reach.append(float(src.horizon_for(_dt.datetime(2000, 1, 1, hr,
+                                                                tzinfo=_dt.timezone.utc))))
+            except Exception:  # noqa: BLE001 — a source without per-cycle runs: horizon_h
+                break
+        hs.append(max(reach))
+    return max(hs) if hs else 72.0
+
+
+def estimate_hours(definition: dict, course_id=None, polar=None, models=None, margin=1.6,
+                   cap=None, kn=None):
+    """Rough course duration (h) from summed direct mark-to-mark distance / the boat's pace —
+    used to size the wind-field time window before the route is known. The pace comes from the
+    boat's `polar` block (`estimate_speed_kn`; `kn` overrides it), the cap is the longest
+    forecast among `models` (#473: it was a fixed 72 h, so long races sailed on frozen wind)."""
     marks, _skip, _cid = race_def.course_to_marks(definition, course_id)
     dist = sum(_hav_nm(marks[i][2], marks[i][3], marks[i + 1][2], marks[i + 1][3])
                for i in range(len(marks) - 1))
-    return min(cap, max(2.0, dist / max(1.0, kn) * margin))
+    speed = float(kn) if kn else estimate_speed_kn(polar)
+    cap = float(cap) if cap else models_horizon_h(models)
+    return min(cap, max(2.0, dist / max(1.0, speed) * margin))
 
 
 # --- briefing ----------------------------------------------------------------

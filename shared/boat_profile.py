@@ -68,6 +68,11 @@ class BoatProfile:
     loa_m: Optional[float] = None
     # Seconds a tack or gybe costs this boat on a route (#305). None → the optimizer's default.
     tack_cost_s: Optional[float] = None
+    # Seconds a sail change (peel) costs this boat on a route (#483). None -> the optimizer's
+    # default (ROUTE_PEEL_COST_S). `peel_hold_tol`: how far (fraction of speed, 0-0.5) the sail up
+    # may fall below the best sail before the route changes it. None -> ROUTE_PEEL_HOLD_TOL.
+    peel_cost_s: Optional[float] = None
+    peel_hold_tol: Optional[float] = None
     # Leeway model coefficient (#469): leeway deg = this x heel deg / boat speed kn^2. The engine
     # takes leeway off before it reads the current. None -> a generic keelboat value.
     leeway_coeff: Optional[float] = None
@@ -144,6 +149,7 @@ def summary(d: dict) -> dict:
         "safety_depth_m": round(safety_depth_m(d), 2) if draft_m is not None else None,
         "hull_type": d.get("hull_type", "mono"),
         "helm_factor": d.get("helm_factor", 1.0),
+        "peel_cost_s": d.get("peel_cost_s"),      # None = the router's default (#483)
         "air_draft_m": d.get("air_draft_m"),      # masthead height (the debrief's 10 m wind, #434)
         "polar_adjustments": d.get("polar_adjustments", []),
         "wave_coeffs": d.get("wave_coeffs") or {},
@@ -183,7 +189,8 @@ def shape_errors(d) -> list:
         errs.append("bad boat_id")
     if not _num(d.get("draft_m")):
         errs.append("bad draft_m")
-    for k in ("safety_margin_m", "helm_factor", "loa_m", "tack_cost_s", "leeway_coeff"):
+    for k in ("safety_margin_m", "helm_factor", "loa_m", "tack_cost_s", "leeway_coeff",
+              "peel_cost_s", "peel_hold_tol"):
         opt(k, _num)
     for k in ("name", "boat_class", "hull_type"):
         opt(k, lambda v: isinstance(v, str))
@@ -241,6 +248,16 @@ def validate(d: dict):
         if v is not None:
             try:
                 if not 0 < float(v) <= hi:
+                    errors.append(f"{k} must be between 0 and {hi:g}")
+            except (TypeError, ValueError):
+                errors.append(f"{k} is not a number")
+    # zero is a real choice here: a free sail change, or change the moment another sail is faster
+    for k, hi in (("peel_cost_s", 600.0), ("peel_hold_tol", 0.5)):
+        v = d.get(k)
+        if v is not None:
+            try:
+                fv = float(v)
+                if isinstance(v, bool) or not 0 <= fv <= hi:
                     errors.append(f"{k} must be between 0 and {hi:g}")
             except (TypeError, ValueError):
                 errors.append(f"{k} is not a number")

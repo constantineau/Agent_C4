@@ -39,6 +39,13 @@ for _b in (os.path.join(REPO, "vps", "lab", "boats"), "/srv/boats"):
     if os.path.isdir(_b):
         os.environ["BOATS_DIR"] = _b
         break
+# sr33's profile put aboard by hand (the Orin's edited copy): the bundled seed alone is never
+# routed on (#483), see 3e5
+os.makedirs(os.path.join(_tmp, "ingested", "boats"))
+import shutil  # noqa: E402
+
+shutil.copy(os.path.join(os.environ["BOATS_DIR"], "sr33.json"),
+            os.path.join(_tmp, "ingested", "boats", "sr33.json"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "plume"))
 
@@ -760,15 +767,60 @@ out9b = job.run(dict(REQ, models=["gfs", "nam"]), now=NOW, is_online=lambda: Fal
 check("retired nam dropped quietly", out9b["weather"]["missing"] == []
       and not any("nam" in w for w in out9b["warnings"]) and out9b["weather"]["models"])
 
-print("3e5) no boat profile → no polar → refused, never another boat's polar (#304)")
+print("3e5) no boat profile aboard → refused, never another boat's or the repo's (#304, #483)")
 _bid = job.BOAT_ID
 job.BOAT_ID = "no-such-boat"
 try:
     job.run(REQ, now=NOW, is_online=lambda: False)
     check("refused", False)
 except job.RunError as e:
-    check("refused: 'No polar for this boat.'", str(e) == job.NO_POLAR)
+    check("refused: 'No boat profile aboard. Deploy from the Lab.'", str(e) == job.NO_BOAT)
 job.BOAT_ID = _bid
+_edited = os.path.join(job.boats.EDITED_DIR, "sr33.json")
+check("the repo's bundled sr33 seed is there (the test's BOATS_DIR)",
+      job.boats._bundled("sr33") is not None)
+check("an edited copy put aboard → used", (job._get_boat() or {}).get("boat_id") == "sr33"
+      and job.pick_boat(None)[1]["source"] == "orin")
+_aside = _edited + ".aside"
+# the copy vanishes right after it is read (Codex on #486): the run keeps the copy it read, and
+# never looks again (a second lookup would find only the bundled seed)
+_orig_text = open(_edited).read()
+with open(_edited, "w") as _fh:
+    json.dump(dict(json.loads(_orig_text), helm_factor=0.88), _fh)
+_real_load = job.boats._load
+
+
+def _load_then_vanish(path):
+    d_ = _real_load(path)
+    if path == _edited and os.path.exists(_edited):
+        os.rename(_edited, _aside)
+    return d_
+
+
+job.boats._load = _load_then_vanish
+try:
+    _gb = job._get_boat()
+finally:
+    job.boats._load = _real_load
+    if os.path.exists(_aside):
+        os.rename(_aside, _edited)
+    with open(_edited, "w") as _fh:
+        _fh.write(_orig_text)
+check("the copy vanishes after it is read → the copy read is used, never the seed",
+      (_gb or {}).get("helm_factor") == 0.88 and _gb.get("polar_files"))
+os.rename(_edited, _aside)
+try:
+    check("only the bundled seed → no boat (NO_BOAT)", job._get_boat() is None
+          and job.pick_boat(None) == (None, None, job.NO_BOAT)
+          and job.pick_boat({"chart": None, "boat": None}) == (None, None, job.NO_BOAT))
+    try:
+        job.run(REQ, now=NOW, is_online=lambda: False)
+        check("…and the run is refused", False)
+    except job.RunError as e:
+        check("…and the run is refused, plainly", str(e) == job.NO_BOAT)
+finally:
+    os.rename(_aside, _edited)
+check("short: the refusal", len(job.NO_BOAT.split()) <= 12)
 check("with the profile: which one it used", out["boat"]["boat_id"] == "sr33")
 check("…and which polar: sr33's own files, from the Orin's checkout, said",
       out["polar"]["boat_id"] == "sr33" and out["polar"]["source"] == "files"
@@ -782,6 +834,16 @@ REVIEWED = dict(REPO_BOAT, helm_factor=0.931,
                 polar_adjustments=[{"tws": 10, "twa": 90, "mult": 1.04}] * 24)
 CARRY = {"chart": good, "boat": REVIEWED, "boat_version": boat_profile.version(REVIEWED),
          "received_at": NOW - 600}
+os.rename(_edited, _aside)
+try:
+    _bb, _info, _note = job.pick_boat(CARRY)
+    check("no copy aboard, only the bundled seed: the Deploy's profile is used (#483)",
+          _bb == REVIEWED and _info["source"] == "deploy" and _note is None)
+    _bb, _info, _note = job.pick_boat(dict(CARRY, boat_version="0" * 12))
+    check("…a bad one from Deploy, no copy aboard → no boat, never the seed",
+          _bb is None and _note == job.NO_BOAT)
+finally:
+    os.rename(_aside, _edited)
 
 
 def lo_carried(defn, chart, boat=None):
@@ -988,8 +1050,9 @@ for name, carry in (
         job.run(dict(REQ, assets=carry), now=NOW, is_online=lambda: False)
         check(f"{name} → refused", False)
     except job.RunError as e:
-        check(f"{name} → refused: 'No polar for this boat.', never the Orin's own files",
-              str(e) == job.NO_POLAR)
+        # no profile at all → "No boat profile aboard." (#483); a profile but no polar → no polar
+        want = job.NO_BOAT if carry.get("boat") is None else job.NO_POLAR
+        check(f"{name} → refused ({want!r}), never the Orin's own files", str(e) == want)
 check("the same boat from the Deploy push is named as such",
       job.pick_boat(dict(SB, session_boat=dict(SB["session_boat"], **{"from": "deploy"})))[1]["source"]
       == "deploy")
