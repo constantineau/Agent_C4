@@ -308,6 +308,13 @@ def test_rolling_downwind_is_not_read_as_leeway(src):
     assert c and c["rough"] is False and abs(c["drift_kn"] - 0.5) < 0.02 and near(c["set_deg"], 90.0)
 
 
+def test_a_reach_with_no_heel_is_rough_too(src):
+    # TWA 100, no heel: 5 deg of leeway reads as ~0.52 kn, under the rough floor (#471 round 5)
+    src(beat(heel=None, hdg=0.0, twd=100.0, track=5.0))
+    out = NAV._layline_extras(100.0, 12.0, 100.0, now=NOW)
+    assert out["current"] is None and out["current_note"] == "No current measured.", out
+
+
 def test_a_wind_shift_across_the_bow_keeps_each_moment_on_its_own_side(src):
     # Still water, heading 000, 20 deg heel. The wind is 045 for 70% of the window (sliding to
     # port, tracking 354.4) and 315 for the rest (sliding to starboard, 005.6). One window-mean TWD

@@ -608,8 +608,8 @@ _LEEWAY_PATH = "navigation.leewayAngle"        # Signal K, radians: a boat that 
 _HEEL_PATH = "navigation.attitude.roll"
 LEEWAY_COEFF_DEFAULT = float(os.environ.get("NAV_LEEWAY_COEFF", "10"))
 CURRENT_MIN_ROUGH_KN = float(os.environ.get("NAV_CURRENT_MIN_ROUGH_KN", "0.8"))
-UPWIND_TWA = 90.0              # closer to the wind than this, leeway is big enough to matter
-LEEWAY_MODEL_MAX_TWA = 110.0   # the heel model holds to a reach; downwind, heel is roll, not leeway
+LEEWAY_MODEL_MAX_TWA = 110.0   # closer than this, leeway matters (the heel model holds to a reach);
+                               # past it, heel is roll in a seaway, not leeway
 _STW_PATH = "navigation.speedThroughWater"
 _KN = 1.943844
 
@@ -654,7 +654,7 @@ def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff
     and ground averaged apart read a tack between a GPS gap and a compass gap as current (#467).
     The water velocity runs along the heading slid to leeward of the nearest `twd` row by the
     measured `leeway` rows, else the heel rows through the model with `coeff` (#469). `how` says
-    which: "measured", "model", "none" (upwind or no wind within PAIR_TOL_S, with neither), "" (off the
+    which: "measured", "model", "none" (closer than LEEWAY_MODEL_MAX_TWA or no wind within PAIR_TOL_S, with neither), "" (off the
     wind with neither, or past LEEWAY_MODEL_MAX_TWA where heel is roll: leeway is small there)."""
     look = {k: _nearest(r, [t for t, _ in r]) for k, r in (("stw", stw), ("cog", cog), ("sog", sog))}
     twd_at = _nearest(twd, [t for t, _ in twd]) if twd else (lambda t: None)
@@ -677,7 +677,7 @@ def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff
             hl = heel_at(t)
             lee, how = LL.leeway_model(None if hl is None else math.degrees(hl), kn, coeff), "model"
         if lee is None or w is None:
-            upwind = w is None or abs(LL.wrap180(w - hd)) < UPWIND_TWA
+            upwind = w is None or abs(LL.wrap180(w - hd)) < LEEWAY_MODEL_MAX_TWA
             lee, how = 0.0, ("none" if upwind else "")
         wx, wy = LL.vec(LL.course_through_water(hd, w, lee), kn)
         gx, gy = LL.vec(math.degrees(c), g * _KN)
