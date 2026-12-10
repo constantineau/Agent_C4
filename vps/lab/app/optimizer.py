@@ -1947,6 +1947,33 @@ RESOLUTIONS = {
     "auto": {"hstep": 12, "dt_cap": 1.0, "budget": 90},
     "fine": {"hstep": 8, "dt_cap": 0.6, "budget": 200},
 }
+# #483 (c): the budget grows with the course. A leg's search grows about with the square of its
+# length (more steps, each with more lanes), so a course whose legs are no longer than BUDGET_REF_NM
+# (measured as the root of the summed squared legs: one 300 nm leg counts more than ten 30 nm ones)
+# keeps the preset budget, and a longer one gets it times (that / BUDGET_REF_NM) squared, up to
+# BUDGET_MAX_S. The budget only caps a search: a route that finishes sooner still stops at once.
+BUDGET_REF_NM = float(os.environ.get("ROUTE_BUDGET_REF_NM", "250"))
+BUDGET_MAX_S = float(os.environ.get("ROUTE_BUDGET_MAX_S", "3600"))
+
+
+def scaled_budget_s(base_s, leg_nms):
+    """The time budget (s) for a course with legs `leg_nms` (nm), from a preset `base_s` (#483 c)."""
+    eq = math.sqrt(sum(float(x) ** 2 for x in leg_nms if x))
+    if BUDGET_REF_NM <= 0 or eq <= BUDGET_REF_NM:
+        return float(base_s)
+    return min(max(float(base_s), BUDGET_MAX_S), base_s * (eq / BUDGET_REF_NM) ** 2)
+
+
+def _legs_nm(marks):
+    """Mark-to-mark distances (nm) of `course_to_marks` rows; a mark with no position is skipped."""
+    pts = [(m[2], m[3]) for m in marks if m[2] is not None and m[3] is not None]
+    return [_hav_nm(*a, *b) for a, b in zip(pts, pts[1:])]
+
+
+def course_budget_s(definition, course_id, base_s, from_mark=0):
+    """`scaled_budget_s` for a course as it will be routed (from mark `from_mark` on)."""
+    marks = race_def.course_to_marks(definition, course_id)[0][int(from_mark or 0):]
+    return scaled_budget_s(base_s, _legs_nm(marks))
 
 
 def _stop_reason(leg):
@@ -2101,8 +2128,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     wave_uniform_hs, wave_reshape, wave_reshape_note = _wave_reshape_decision(waves, wave_stats)
 
     rp = _resolution(resolution)
-    if time_budget_s is None:                          # caller didn't pin a budget → use the preset's
-        time_budget_s = rp["budget"]
+    if time_budget_s is None:      # caller didn't pin a budget → the preset's, scaled to the course
+        time_budget_s = scaled_budget_s(rp["budget"], _legs_nm(marks))
     deadline = time.time() + time_budget_s
     legs = []
     t = float(start_epoch)
@@ -2330,6 +2357,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "min_confidence": round(min(confs), 2) if confs else None,
         "wind_coverage": coverage,
         "resolution": (resolution or "auto").strip().lower(),
+        "time_budget_s": round(time_budget_s),    # #483 (c): the cap this run had, scaled to the course
         "degraded": degraded,
         "forecast_end": forecast_end,      # #473: {epoch, hours_short} when the route outran it
         "complete": incomplete is None,
