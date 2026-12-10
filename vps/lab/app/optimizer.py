@@ -2532,17 +2532,25 @@ def forecast_ends_text(end, finish):
 
 
 def forecast_end_epoch(wf, full_path):
-    """When the forecast the route sailed on ended: the last frame of the series that ran
-    longest before the route went onto held wind; without frames to look at (a scenario's view),
+    """When the forecast the route sailed on ended: the last frame of the series that held the
+    wind at the first held point (borrowed nearby wind included, as `_forecast_held`), not a
+    model off the boat's position (Codex on #487). Without frames to look at (a scenario's view),
     the first held point's time."""
-    first_held = None
+    first_held, used = None, None
     for p in full_path or []:
         d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if not d:
+            q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
+            d = wf.detail_at(*q, p["t"]) if q else None
         if d and d.get("held") and d.get("held_side", "end") == "end":
             first_held = float(p["t"])
+            used = {str(m).lower() for m in d.get("models") or []}
             break
     series = getattr(wf, "series", None)
-    ends = [fr[-1].valid_time for fr in series.values() if fr] if isinstance(series, dict) else []
+    if not isinstance(series, dict):
+        series = {}
+    ends = [fr[-1].valid_time for k, fr in series.items()
+            if fr and (not used or str(k[0]).lower() in used)]
     if first_held is None:
         return max(ends) if ends else float((full_path or [{"t": 0}])[-1]["t"])
     before = [e for e in ends if e <= first_held]
@@ -2753,14 +2761,25 @@ def estimate_speed_kn(polar=None):
 
 
 def models_horizon_h(models=None):
-    """The longest forecast (h) among these models: names or ModelSource instances (#473)."""
+    """The longest forecast (h) among these models: names or ModelSource instances (#473). Each
+    model's longest run counts (HRRR's `horizon_h` is its 18 h hourly runs; its synoptic runs
+    reach 48 h, and those are the ones a long window picks, Codex on #487)."""
+    import datetime as _dt
     from .wind.models import DEFAULT_MODELS, MODELS
     hs = []
     for m in models or DEFAULT_MODELS:
         src = MODELS.get(m.lower()) if isinstance(m, str) else m
         h = getattr(src, "horizon_h", None)
-        if h:
-            hs.append(float(h))
+        if not h:
+            continue
+        reach = [float(h)]
+        for hr in range(24):
+            try:
+                reach.append(float(src.horizon_for(_dt.datetime(2000, 1, 1, hr,
+                                                                tzinfo=_dt.timezone.utc))))
+            except Exception:  # noqa: BLE001 — a source without per-cycle runs: horizon_h
+                break
+        hs.append(max(reach))
     return max(hs) if hs else 72.0
 
 

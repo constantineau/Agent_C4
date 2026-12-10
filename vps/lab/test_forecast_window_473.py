@@ -58,7 +58,9 @@ def test_a_faster_boat_gets_a_shorter_window():
 def test_the_cap_is_the_longest_model_forecast():
     huge = _course(3000)
     assert OPT.estimate_hours(huge, "c", polar=_polar(6.0), models=["gfs"]) == 384
-    assert OPT.estimate_hours(huge, "c", polar=_polar(6.0), models=["hrrr"]) == 18
+    # HRRR's synoptic runs reach 48 h (its hourly ones 18): a long window picks those (Codex #487)
+    assert OPT.estimate_hours(huge, "c", polar=_polar(6.0), models=["hrrr"]) == 48
+    assert OPT.estimate_hours(huge, "c", polar=_polar(6.0), models=["rrfs"]) == 84
     assert OPT.estimate_hours(huge, "c", polar=_polar(6.0), models=["hrrr", "ecmwf"]) == 240
 
 
@@ -296,3 +298,24 @@ def test_lmhofs_fallback_cycle_uses_its_own_reach(monkeypatch):
     assert f.current_at(43.5, -85.5, reach + 2 * H) == (0.0, 0.0)       # not held to the finish
     notes = seasource.data_block(f, None)["notes"]
     assert any(n.startswith("Current ends ") and "No current after that." in n for n in notes)
+
+
+def test_forecast_end_comes_from_the_model_at_the_boat():
+    # GFS covers the boat and ends +12 h; HRRR ends +20 h but its grid misses the boat. A route
+    # first held at +21 h sailed on frozen wind from +12 h, not +20 h (Codex on #487)
+    import numpy as np
+    from app.wind import grib
+    from app.wind.windfield import WindField
+    lat = np.arange(43.0, 45.01, 0.25)
+    lon = np.arange(-83.5, -80.49, 0.25)
+    narrow = np.arange(-81.5, -80.49, 0.25)                    # HRRR misses -82.0
+
+    def frames(model, lons, hours):
+        return [grib.GribFrame(model, "det", T0 + k * H, lat, lons,
+                               np.full((lat.size, lons.size), 6.0),
+                               np.full((lat.size, lons.size), 0.0), True) for k in range(hours + 1)]
+    wf = WindField({("gfs", "det"): frames("gfs", lon, 12), ("hrrr", "det"): frames("hrrr", narrow, 20)},
+                   [{"model": "gfs"}, {"model": "hrrr"}], (45, 43, -83.5, -80.5), T0, T0 + 30 * H)
+    path = [{"lat": 44.0, "lon": -82.0, "t": T0 + k * H} for k in (10, 21, 25)]
+    assert wf.detail_at(44.0, -82.0, T0 + 21 * H).get("held")
+    assert OPT.forecast_end_epoch(wf, path) == T0 + 12 * H
