@@ -2219,9 +2219,15 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if any(l.get("wind_filled") for l in legs):
         warnings.append(GAPS_FILLED)
     held = _forecast_held(wf, full_path, float(start_epoch))
+    forecast_end = None
     if held:                       # #51: wind past every model's end is the last frame, held
         degraded = True
-        warnings.append(FORECAST_ENDS if held == "end" else FORECAST_STARTS_LATE)
+        if held == "end":          # #473: when, and how far short, first after any "don't use"
+            end = forecast_end_epoch(wf, full_path)
+            forecast_end = {"epoch": round(end), "hours_short": hours_short(end, t)}
+            warnings.insert(bool(incomplete) + bool(land_failed), forecast_ends_text(end, t))
+        else:
+            warnings.append(FORECAST_STARTS_LATE)
     for name, n in _leg_self_crossings(full_path, legs, start_epoch).items():
         warnings.append(f"Route crosses itself {n}x on the leg to {name}. Light, shifty wind. "
                         "Don't trust that leg's line. Sail the shifts.")
@@ -2297,6 +2303,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "wind_coverage": coverage,
         "resolution": (resolution or "auto").strip().lower(),
         "degraded": degraded,
+        "forecast_end": forecast_end,      # #473: {epoch, hours_short} when the route outran it
         "complete": incomplete is None,
         "leg_end_idx": leg_end_idx,
         "incomplete": incomplete,
@@ -2508,6 +2515,40 @@ FORECAST_ENDS = "Forecast ends before the finish: last hours use the final forec
 FORECAST_STARTS_LATE = "Forecast starts after the gun: first hours use the first forecast."
 
 
+def is_forecast_end(w):
+    """Is this warning the forecast-ended one (#473: it now names the time), a play's included?"""
+    return isinstance(w, str) and "Forecast ends " in w
+
+
+def hours_short(end, finish):
+    return max(1, round((float(finish) - float(end)) / 3600.0))
+
+
+def forecast_ends_text(end, finish):
+    """'Forecast ends 12 Dec 06:00Z, 30 h before the finish.' (#473)"""
+    import datetime as _dt
+    when = _dt.datetime.fromtimestamp(float(end), _dt.timezone.utc)
+    return f"Forecast ends {when:%d %b %H:%MZ}, {hours_short(end, finish)} h before the finish."
+
+
+def forecast_end_epoch(wf, full_path):
+    """When the forecast the route sailed on ended: the last frame of the series that ran
+    longest before the route went onto held wind; without frames to look at (a scenario's view),
+    the first held point's time."""
+    first_held = None
+    for p in full_path or []:
+        d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if d and d.get("held") and d.get("held_side", "end") == "end":
+            first_held = float(p["t"])
+            break
+    series = getattr(wf, "series", None)
+    ends = [fr[-1].valid_time for fr in series.values() if fr] if isinstance(series, dict) else []
+    if first_held is None:
+        return max(ends) if ends else float((full_path or [{"t": 0}])[-1]["t"])
+    before = [e for e in ends if e <= first_held]
+    return max(before) if before else first_held
+
+
 def _forecast_held(wf, full_path, start_epoch=None):
     """Did the route sail on a held edge frame (no model's forecast reached that time)? → "end"
     (past the last frame), "start" (before the first) or None. A wind field without the `held`
@@ -2692,13 +2733,49 @@ def course_bbox(definition: dict, course_id=None, pad=0.5):
     return (max(lats) + pad, min(lats) - pad, w - pad, e + pad)
 
 
-def estimate_hours(definition: dict, course_id=None, kn=5.0, margin=1.6, cap=72):
-    """Rough course duration (h) from summed direct mark-to-mark distance / a nominal speed —
-    used to size the wind-field time window before the route is known."""
+ESTIMATE_TWS_KN = 8.0             # #473: the boat's pace for sizing = its polar at 8 kn of wind,
+ESTIMATE_TWA = (45.0, 150.0)       # averaged over these angles, then
+ESTIMATE_PACE = 0.8                # this share of it (light spots, tacks, marks)
+NO_POLAR_KN = 5.0                  # no polar at all: a nominal 5 kn
+
+
+def estimate_speed_kn(polar=None):
+    """The boat's sizing pace (kn) from its polar block (#473): the mean polar speed at
+    ESTIMATE_TWS_KN over ESTIMATE_TWA x ESTIMATE_PACE. No polar (or nothing on it there) → 5 kn."""
+    P = POL.polars_stw(polar) if polar else []
+    if P:
+        lo, hi = ESTIMATE_TWA
+        sp = [_polar_speed(P, ESTIMATE_TWS_KN, a) for a in range(int(lo), int(hi) + 1, 5)]
+        sp = [v for v in sp if v and v > 0]
+        if sp:
+            return sum(sp) / len(sp) * ESTIMATE_PACE
+    return NO_POLAR_KN
+
+
+def models_horizon_h(models=None):
+    """The longest forecast (h) among these models: names or ModelSource instances (#473)."""
+    from .wind.models import DEFAULT_MODELS, MODELS
+    hs = []
+    for m in models or DEFAULT_MODELS:
+        src = MODELS.get(m.lower()) if isinstance(m, str) else m
+        h = getattr(src, "horizon_h", None)
+        if h:
+            hs.append(float(h))
+    return max(hs) if hs else 72.0
+
+
+def estimate_hours(definition: dict, course_id=None, polar=None, models=None, margin=1.6,
+                   cap=None, kn=None):
+    """Rough course duration (h) from summed direct mark-to-mark distance / the boat's pace —
+    used to size the wind-field time window before the route is known. The pace comes from the
+    boat's `polar` block (`estimate_speed_kn`; `kn` overrides it), the cap is the longest
+    forecast among `models` (#473: it was a fixed 72 h, so long races sailed on frozen wind)."""
     marks, _skip, _cid = race_def.course_to_marks(definition, course_id)
     dist = sum(_hav_nm(marks[i][2], marks[i][3], marks[i + 1][2], marks[i + 1][3])
                for i in range(len(marks) - 1))
-    return min(cap, max(2.0, dist / max(1.0, kn) * margin))
+    speed = float(kn) if kn else estimate_speed_kn(polar)
+    cap = float(cap) if cap else models_horizon_h(models)
+    return min(cap, max(2.0, dist / max(1.0, speed) * margin))
 
 
 # --- briefing ----------------------------------------------------------------

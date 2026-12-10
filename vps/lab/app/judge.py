@@ -378,7 +378,8 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
     start = tac.get("start_epoch") or ((t or {}).get("window") or {}).get("start_ts") or 0
     gun = None
     if pb and tac.get("start_epoch"):
-        gun = (start, start + optimizer.estimate_hours(d, pb.get("course_id")) * 3600)
+        gun = (start, start + optimizer.estimate_hours(
+            d, pb.get("course_id"), polar=boats.polar_for(boat), models=models) * 3600)
     cur, wv = _own_speed_fields(t, tac, gun, start, log)
     log("scoring the boat's track…")
     scored = _score_actual_track(t, tac.get("oracle") or {}, tac.get("marks") or [], start,
@@ -659,7 +660,8 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     bbox = optimizer.course_bbox(d, course_id)
     if not bbox:
         return {"available": False, "start_epoch": start, "note": "course has no geocoded marks"}
-    hours = optimizer.estimate_hours(d, course_id)
+    hours = optimizer.estimate_hours(d, course_id, polar=boats.polar_for(boat),
+                                     models=models or (pb.get("provenance") or {}).get("models"))
     t_end = start + hours * 3600
     if finish_hint and start < finish_hint <= start + MAX_RACE_S:
         t_end = max(t_end, float(finish_hint) + 3600)

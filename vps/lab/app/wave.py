@@ -400,13 +400,14 @@ def _gfswave_url(cyc, fhr, sub, grid):
 
 def _gfswave_hours(cyc_ep, t_start, t_end):
     """Forecast hours over the window: every GFSWAVE_STEP_H on the files that exist (hourly to
-    f120, 3-hourly after), one before and one after, capped."""
+    f120, 3-hourly after), one before and one after. Over GFSWAVE_MAX_FILES the window is thinned
+    the wind's way (#473: 3 h near the start, coarser later, both ends kept), only then capped."""
     def exists(f):
         return 0 <= f <= GFSWAVE_MAX_FHR and (f <= 120 or f % 3 == 0)
     lo = int(math.floor((t_start - cyc_ep) / 3600.0)) - int(GFSWAVE_STEP_H)
     hi = int(math.ceil((t_end - cyc_ep) / 3600.0)) + int(GFSWAVE_STEP_H)
     out, f, step = [], max(lo, 0), max(1, int(GFSWAVE_STEP_H))
-    while f <= min(hi, GFSWAVE_MAX_FHR) and len(out) < GFSWAVE_MAX_FILES:
+    while f <= min(hi, GFSWAVE_MAX_FHR):
         g = f
         while not exists(g) and g <= GFSWAVE_MAX_FHR:
             g += 1
@@ -415,7 +416,13 @@ def _gfswave_hours(cyc_ep, t_start, t_end):
             continue
         out.append(g)
         f = g + step
-    return out
+    if len(out) <= GFSWAVE_MAX_FILES:
+        return out
+    from .wind.windfield import thin
+    s = float(step)
+    picked = thin(out, lambda h: (cyc_ep + h * 3600.0 - t_start) / 3600.0, GFSWAVE_MAX_FILES,
+                  tiers=((s, 2 * s, 4 * s), (2 * s, 4 * s, 8 * s)))
+    return picked if picked is not None else out[:GFSWAVE_MAX_FILES]
 
 
 def _build_gfswave(bbox, t_start, t_end, log, grid, label, now=None):

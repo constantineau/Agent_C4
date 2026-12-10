@@ -240,6 +240,19 @@ def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None)
     return out
 
 
+def cached_until(names, bbox, known=()):
+    """The last valid time (epoch) any of these models has on disk for this box (or a cached box
+    holding it), or None. The re-route sizes its window no further than this (#473)."""
+    boxes = [tuple(bbox)] + [tuple(b) for b in known if tuple(b) != tuple(bbox) and _contains(b, bbox)]
+    best = None
+    for n in names:
+        for b in boxes:
+            for cyc, fhrs in cached_fhrs(n, "det", b).items():
+                t = cyc.timestamp() + max(fhrs) * 3600.0
+                best = t if best is None or t > best else best
+    return best
+
+
 # ---- which box ----------------------------------------------------------------------------------
 def _contains(outer, inner, tol=1e-6):
     return (outer[0] >= inner[0] - tol and outer[1] <= inner[1] + tol

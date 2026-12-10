@@ -27,7 +27,8 @@ from . import seasource
 
 ENABLED = os.environ.get("CURRENTS_ENABLED", "1").strip().lower() in ("1", "true", "yes", "on")
 STEP_H = float(os.environ.get("CURRENTS_STEP_H", "6"))         # sample cadence across the race window
-MAX_SLICES = int(os.environ.get("CURRENTS_MAX_SLICES", "8"))   # cap OPeNDAP reads per build
+MAX_SLICES = int(os.environ.get("CURRENTS_MAX_SLICES", "12"))  # cap OPeNDAP reads per build
+LMHOFS_HORIZON_H = 120                                         # the model's forecast reach
 FETCH_TIMEOUT = float(os.environ.get("CURRENTS_FETCH_TIMEOUT", "20"))   # per-slice OPeNDAP open+read (s)
 CYCLE_LAG_H = float(os.environ.get("CURRENTS_CYCLE_LAG_H", "5"))        # availability lag after a cycle
 CYCLE_FALLBACKS = int(os.environ.get("CURRENTS_CYCLE_FALLBACKS", "2"))  # step back if a cycle isn't posted
@@ -159,6 +160,9 @@ class GLOFSCurrent(CurrentField):
         sl = self.slices
         if not sl:
             return (0.0, 0.0)
+        ends = (self.meta or {}).get("ends")
+        if ends is not None and epoch > ends + 1:     # #473: past the forecast, no current
+            return (0.0, 0.0)
         # bracket in time
         k = bisect.bisect_left(self.epochs, epoch)
         if k <= 0:
@@ -286,6 +290,35 @@ def _cache_put(key, field, exact, now):
     _cache[key] = (field, now, exact)
 
 
+def _hm(epoch):
+    import datetime
+    return f"{datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc):%d %b %H:%MZ}"
+
+
+def _slice_times(t_start, t_end, cycle):
+    """→ (times, ends): the LMHOFS read times over the window, within the cycle's forecast reach.
+    Every STEP_H while they fit MAX_SLICES; a longer window is thinned the wind's way (#473:
+    dense near the start, coarser later, both ends kept); only past that cut. `ends` = the reach
+    when the window runs past it (no current after it), else None."""
+    import datetime
+    from .wind.windfield import thin
+    reach = cycle.replace(tzinfo=datetime.timezone.utc).timestamp() + LMHOFS_HORIZON_H * 3600.0
+    ends = reach if t_end > reach >= t_start else None
+    t_end = min(t_end, reach) if ends is not None else t_end
+    step = max(1.0, STEP_H) * 3600.0
+    times = []
+    t = t_start
+    while t < t_end - 1:
+        times.append(t); t += step
+    times.append(t_end)
+    s = max(1.0, STEP_H)
+    picked = thin(times, lambda x: (x - t_start) / 3600.0, MAX_SLICES,
+                  tiers=((s, 2 * s, 4 * s), (2 * s, 4 * s, 8 * s)))
+    if picked is None:                       # still too many: the first ones, then the end
+        picked = times[:MAX_SLICES - 1] + [t_end]
+    return picked, ends
+
+
 def _build_lmhofs(bbox, t_start, t_end, log):
     """LMHOFS surface-current field over the course bbox + window, or None on any miss."""
     n, s, w, e = bbox[0], bbox[1], bbox[2], bbox[3]
@@ -293,17 +326,9 @@ def _build_lmhofs(bbox, t_start, t_end, log):
         n, s = s, n
     sub_bbox = (s - 0.05, n + 0.05, w - 0.05, e + 0.05)
 
-    # build the list of target times across the window (capped)
-    step = max(1.0, STEP_H) * 3600.0
-    times = []
-    t = t_start
-    while t <= t_end + 1 and len(times) < MAX_SLICES:
-        times.append(t); t += step
-    if times[-1] < t_end:
-        times[-1] = t_end
-
     import time
     want = _cycle_for(t_start)              # the newest posted cycle: a new one is a new key
+    times, ends = _slice_times(t_start, t_end, want)
     key = (CACHE_VERSION, want.strftime("%Y%m%d%H"), round(s, 2), round(n, 2), round(w, 2),
            round(e, 2), int(t_start), int(t_end), STEP_H, MAX_SLICES)
     hit = _cache_get(key, time.time())
@@ -342,6 +367,9 @@ def _build_lmhofs(bbox, t_start, t_end, log):
         if slices and lons:
             meta = {"cycle": cyc.strftime("%Y-%m-%d %HZ"), "fhr_span": [int(round((times[0]-cyc_ep)/3600)),
                     int(round((times[-1]-cyc_ep)/3600))], "domain": "lmhofs"}
+            if ends is not None:
+                meta["ends"] = slices[-1][0]
+                log(f"currents: LMHOFS ends {_hm(slices[-1][0])}; no current after that")
             field = GLOFSCurrent(lons, lats, slices, meta)
             if not hung:                      # a cut-short field is used once, not kept
                 _cache_put(key, field, back == 0, time.time())

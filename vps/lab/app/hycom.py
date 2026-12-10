@@ -161,6 +161,10 @@ def fetch(bbox, t_start, t_end, log, now=None):
         return hit[0]
 
     epochs = _time_axis()
+    ends = None
+    if epochs and epochs[0] <= t_start < epochs[-1] < t_end:
+        # #473: a long race outruns the forecast: read to its end, no current after it
+        ends, t_end = epochs[-1], epochs[-1]
     pick = _pick_times(epochs, t_start, t_end)
     if pick is None:
         log("currents: HYCOM has no forecast for the race time")
@@ -215,6 +219,9 @@ def fetch(bbox, t_start, t_end, log, now=None):
         return datetime.datetime.fromtimestamp(x, datetime.timezone.utc).strftime("%Y-%m-%d %HZ")
     meta = {"from": utc(slices[0][0]), "to": utc(slices[-1][0]),
             "stride": hs, "domain": "global"}
+    if ends is not None:
+        meta["ends"] = slices[-1][0]
+        log(f"currents: HYCOM ends {utc(slices[-1][0])}; no current after that")
     field = GLOFSCurrent(out_lons, out_lats, slices, meta, source="hycom-espc",
                          label="HYCOM ESPC (global)")
     _cache[key] = (field, now)

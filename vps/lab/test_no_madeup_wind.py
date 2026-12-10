@@ -95,11 +95,11 @@ SHORT = WindField({("gfs", "det"): [grib.GribFrame(
     np.full((LAT.size, LON.size), 0.0), True) for k in range(2)]},
     [{"model": "gfs"}], (45, 43, -83.5, -82.0), T0, T0 + H)
 check("(control) inside the grid: says the forecast ends",
-      OPT.FORECAST_ENDS in route(-82.5, SHORT).get("warnings", []))
+      any(map(OPT.is_forecast_end, route(-82.5, SHORT).get("warnings", []))))
 r4 = route(-81.94, SHORT)
 print(f"     complete={r4.get('complete')} degraded={r4.get('degraded')} warnings={r4.get('warnings')}")
 check("outside the grid, on borrowed wind: still says the forecast ends",
-      OPT.FORECAST_ENDS in r4.get("warnings", []) and r4.get("degraded"))
+      any(map(OPT.is_forecast_end, r4.get("warnings", []))) and r4.get("degraded"))
 check("…the held-edge check sees the borrowed frame",
       OPT._forecast_held(SHORT, [{"lat": 43.9, "lon": -81.94, "t": T0 + 5 * H}]) == "end")
 

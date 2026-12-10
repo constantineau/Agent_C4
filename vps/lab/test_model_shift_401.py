@@ -96,7 +96,8 @@ def test_the_offline_orin_says_the_gap_too():
     assert m["cycle"] == f"{NEWEST:%Y-%m-%d %HZ}" and "shift_note" in m
 
 
-def test_the_cap_note_gives_route_time():
+def test_the_cap_note_gives_route_time(monkeypatch):
+    monkeypatch.setattr(WF, "MAX_FRAMES_PER_MEMBER", 20)   # #473: thinned 64 now fit
     src = _Src(_at(T0 - 12 * H))
     t1 = T0 + 70 * H                                      # 70 h route + 6 h shift: over 64 frames
     _f, capped = WF._pick_fhrs(src, src.newest, T0 - 6 * H, t1)
@@ -113,7 +114,8 @@ def test_no_cap_note_when_the_shifted_model_reaches_the_end():
     assert "cap_note" not in m and WF.coverage_notes([m]) == []
 
 
-def test_the_cap_note_allows_for_the_fade():
+def test_the_cap_note_allows_for_the_fade(monkeypatch):
+    monkeypatch.setattr(WF, "MAX_FRAMES_PER_MEMBER", 20)   # #473: thinned 64 now fit
     src = _Src(_at(T0 - 12 * H))
     t1 = T0 + 70 * H
     _f, capped = WF._pick_fhrs(src, src.newest, T0 - 6 * H, t1)

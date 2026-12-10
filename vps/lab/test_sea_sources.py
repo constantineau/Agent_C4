@@ -309,8 +309,14 @@ check("a race past the forecast's reach → None, without asking the server", fa
 
 late = H.fetch((26.4, 26.0, -80.2, -79.8), ref + 390 * 3600, ref + 410 * 3600, lambda *_: None,
                now=ref + 300 * 3600)
-check("a series that ends before the race does → None, not its last frame held (Codex on #331)",
-      late is None)
+# #473: a long race outruns the series: it reads to the series' end and there is no current
+# after it (never the last frame held, Codex on #331)
+check("a series that ends before the race does: read to its end, said",
+      late is not None and late.status().get("ends") == late.epochs[-1] < ref + 410 * 3600,
+      late and late.status())
+check("…and no current after that end, not its last frame held (Codex on #331)",
+      late is not None and late.current_at(26.2, -80.0, late.epochs[-1] + 3 * 3600) == (0.0, 0.0)
+      and late.current_at(26.2, -80.0, late.epochs[-1])[1] > 0)
 early = H.fetch((26.4, 26.0, -80.2, -79.8), ref - 6 * 3600, ref + 6 * 3600, lambda *_: None,
                 now=ref)
 check("…nor one that starts after the gun", early is None)
