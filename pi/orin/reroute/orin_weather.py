@@ -189,8 +189,9 @@ class GribSource:
 class ApiSource:
     """RRFS/ICON/GEM (Open-Meteo): no files to reuse, so online only, inside the budget."""
 
-    def __init__(self, src, budget):
+    def __init__(self, src, budget, download_until=None):
         self._src, self._budget = src, budget
+        self._dl_until = download_until   # #473: the request stops here (all of it is network)
 
     def __getattr__(self, k):
         return getattr(self._src, k)
@@ -205,6 +206,8 @@ class ApiSource:
             if on_progress:
                 on_progress(f"{self._src.name}: skipped (offline)")
             return self._empty("offline")
+        if self._dl_until is not None and t_end > self._dl_until:
+            t_end = max(t_start, self._dl_until)
         box = {}
 
         def work():
@@ -238,7 +241,7 @@ def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None,
         src = M.MODELS.get(n)
         if src is None or src.kind != "deterministic":
             continue
-        out.append(ApiSource(src, budget) if hasattr(src, "load_series")
+        out.append(ApiSource(src, budget, download_until) if hasattr(src, "load_series")
                    else GribSource(src, budget, bbox, t_start, t_end, alt_boxes=known,
                                    download_until=download_until,
                                    window=WFM.corr_mod.sampled_window(corr.get(n.lower()),

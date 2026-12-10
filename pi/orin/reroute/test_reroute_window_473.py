@@ -91,3 +91,21 @@ def test_live_downloads_stop_at_the_download_cap():
     assert NET == [30]
     _cache([150])
     assert src.fetch(CYCLE, 150, "det", BOX)            # but read from the cache when aboard
+
+
+def test_an_open_meteo_model_requests_no_more_than_the_cap():
+    asked = []
+
+    class FakeApi:
+        name, priority, kind = "rrfs", 1.0, "deterministic"
+
+        def load_series(self, bbox, t_start, t_end, on_progress=None):
+            asked.append((t_start, t_end))
+            return {}, {"model": "rrfs"}
+
+    src = W.ApiSource(FakeApi(), W.Budget(True), download_until=NOW + job.DOWNLOAD_H * H)
+    src.load_series(BOX, NOW, NOW + 200 * H)           # cached GFS widened the window to 200 h
+    assert asked == [(NOW, NOW + job.DOWNLOAD_H * H)]
+    asked.clear()
+    W.ApiSource(FakeApi(), W.Budget(True)).load_series(BOX, NOW, NOW + 30 * H)
+    assert asked == [(NOW, NOW + 30 * H)]              # no cap given: the window as asked

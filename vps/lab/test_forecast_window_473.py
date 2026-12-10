@@ -319,3 +319,36 @@ def test_forecast_end_comes_from_the_model_at_the_boat():
     path = [{"lat": 44.0, "lon": -82.0, "t": T0 + k * H} for k in (10, 21, 25)]
     assert wf.detail_at(44.0, -82.0, T0 + 21 * H).get("held")
     assert OPT.forecast_end_epoch(wf, path) == T0 + 12 * H
+
+
+def test_a_partial_reload_keeps_the_first_route(monkeypatch):
+    # the longer reload came back short (a partial download): its forecast ends SOONER than the
+    # first window's, so the first route stands (Codex on #487)
+    from app import routerun as RR, wind as W, current as CUR, wave as WAV
+    start = _cyc_epoch() + 6 * H
+    calls = []
+
+    def fake_build(bbox, t0, t1, **k):
+        calls.append(t1)
+        return _WF(t1 if len(calls) == 1 else start + 40 * H)      # the reload: frames to +40 h
+
+    def fake_opt(definition, cid, start_epoch, wf, **k):
+        finish = start_epoch + 120 * H
+        return {"available": True, "complete": True, "finish_epoch": finish, "path": [], "legs": [],
+                "warnings": [OPT.forecast_ends_text(wf.t_end, finish)],
+                "forecast_end": {"epoch": wf.t_end, "hours_short": round((finish - wf.t_end) / H)}}
+
+    monkeypatch.setattr(W, "build_windfield", fake_build)
+    monkeypatch.setattr(RR.optimizer, "optimize_course", fake_opt)
+    monkeypatch.setattr(RR, "sea_fields", lambda *a, **k: (CUR.ZeroCurrent(), WAV.ZeroWave()))
+    monkeypatch.setattr(RR.optimizer, "estimate_hours", lambda *a, **k: 72.0)
+    r = RR.run_course(_course(600), "c", start, ["gfs"], boat_polar=_polar(6.0),
+                      model_skill=False, briefing=False, grids=False)
+    assert len(calls) == 2
+    assert r["forecast_end"]["epoch"] == start + 72 * H                 # the first route
+    assert any("kept the first route" in m for m in r["log"])
+    # and a reload that does reach further replaces it
+    assert RR.reaches_further({"forecast_end": {"epoch": 10}}, {"available": True,
+                                                                 "forecast_end": {"epoch": 20}})
+    assert not RR.reaches_further({"complete": True, "forecast_end": {"epoch": 10}},
+                                  {"available": True, "complete": False})

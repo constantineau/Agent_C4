@@ -165,11 +165,11 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
             log.append(f"Route outran the weather window: loading to {_hm(longer)} and routing again")
             phase("weather")
             got = weather_and_route(longer)
-            if got[3] is not None and got[3].get("available"):
+            if reaches_further(result, got[3]):
                 wf, cur, waves, result = got
                 t_end = longer
             else:
-                log.append("Longer weather window didn't load: kept the first route")
+                log.append("Longer weather window didn't reach further: kept the first route")
     except Exception as exc:  # noqa: BLE001
         log.append(f"Longer weather window failed ({type(exc).__name__}): kept the first route")
     result["current"] = cur.status()
@@ -222,6 +222,20 @@ def model_reach(wf):
             continue
         best = t if best is None or t > best else best
     return best
+
+
+def reaches_further(first, second):
+    """Is the second-pass route better covered than the first (Codex on #487)? Available,
+    complete if the first was, and either no held end or a later forecast end. A partial reload
+    that ends sooner keeps the first route."""
+    if not (second and second.get("available")):
+        return False
+    if first.get("complete", True) and not second.get("complete", True):
+        return False
+    fe1, fe2 = first.get("forecast_end") or {}, second.get("forecast_end")
+    if not fe2:
+        return True
+    return float(fe2.get("epoch") or 0) > float(fe1.get("epoch") or 0)
 
 
 def longer_window(wf, result, start_epoch, t_end):
