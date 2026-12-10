@@ -834,10 +834,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             # sail change, so the isochrone disfavors a course needing an extra peel and predicted times
             # carry the change-down. The PEEL_HOLD_TOL hysteresis already stops boundary thrash.
             peel_s = 0.0
-            if is_peel and PEEL_COST_S > 0:
-                pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
-                peel_s = PEEL_COST_S
-                pl += 1
+            if is_peel:
+                pl += 1                                   # counted even when free (#483)
+                if PEEL_COST_S > 0:
+                    pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
+                    peel_s = PEEL_COST_S
             nlat, nlon = _advance(node["lat"], node["lon"], hdg, step_nm)   # displacement through the water
             if cur is not None:                                              # + drift over the ground (set/drift)
                 cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
@@ -1125,10 +1126,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             tk, pl = node.get("tk", 0), node.get("pl", 0)
             extra_s = 0.0
             for peel, sp in ((peel1, sp1), (peel2, sp2)):
+                pl += 1 if peel else 0                   # counted even when free (#483)
                 if peel and PEEL_COST_S > 0:
                     pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
                     extra_s += PEEL_COST_S
-                    pl += 1
             tack_s = 0.0
             if TACK_COST_S > 0:                          # priced like a tacking fan step in expand
                 pen += sp2 * (tack_prune_s / 3600.0)
@@ -1210,10 +1211,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             tk, pl = node.get("tk", 0), node.get("pl", 0)
             extra_s = 0.0
             for peel, sp in ((peel1, sp1), (peel2, sp2)):
+                pl += 1 if peel else 0                   # counted even when free (#483)
                 if peel and PEEL_COST_S > 0:
                     pen += sp * (PEEL_PRUNE_S * maneuver_prune_mult / 3600.0)
                     extra_s += PEEL_COST_S
-                    pl += 1
             tack_s = 0.0
             if TACK_COST_S > 0:
                 pen += sp2 * (tack_prune_s / 3600.0)
@@ -1333,10 +1334,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     def lay_arrival(node, twd, dmark, lay):
         """(arrival time, is_peel) for sailing `lay` (a `direct_lay`) from `node` to the mark: the
         board at its speed over the ground plus the clock cost of a tack or peel onto it."""
-        is_peel = lay["peel"] and PEEL_COST_S > 0
+        is_peel = bool(lay["peel"])                  # counted even when free (#483)
         is_tack = (node["hdg"] is not None and
                    (_wrap180(lay["hdg"] - twd) > 0) != (_wrap180(node["hdg"] - twd) > 0))
-        return (node["t"] + (dmark / lay["gs"]) * 3600 + (PEEL_COST_S if is_peel else 0.0)
+        return (node["t"] + (dmark / lay["gs"]) * 3600
+                + (PEEL_COST_S if is_peel and PEEL_COST_S > 0 else 0.0)
                 + (TACK_COST_S if is_tack and TACK_CUMULATIVE else 0.0)), is_peel
 
     def close_out(node):
@@ -1388,8 +1390,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if p is None:
             return None
         sail, sp, is_peel = p
-        is_peel = is_peel and PEEL_COST_S > 0
-        peel_s = PEEL_COST_S if is_peel else 0.0
+        peel_s = PEEL_COST_S if is_peel and PEEL_COST_S > 0 else 0.0   # counted even when free
         pl = node.get("pl", 0) + (1 if is_peel else 0)
         # the order changes the tack point, not the time
         cx = cdrift * math.sin(math.radians(cset))

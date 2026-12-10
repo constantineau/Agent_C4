@@ -18,8 +18,9 @@ EDITED_DIR = os.path.join(os.environ.get("INGESTED_DIR", "/srv/ingested"), "boat
 ACTIVE_KEY = "active_boat"
 _SAVE_LOCK = threading.RLock()        # one writer at a time; update_fields reads + writes under it
 # profile fields added after edited copies existed (#305): a copy without one takes its seed's
-SEED_CONSTANTS = ("loa_m", "tack_cost_s", "peel_cost_s", "peel_hold_tol",  # peel: #483
-                  "sail_families", "hardware")  # hardware: #313
+# (not peel_cost_s / peel_hold_tol, #483: cleared in the Lab, they mean the router's default, and
+# a seed top-up would bring the seed's value back)
+SEED_CONSTANTS = ("loa_m", "tack_cost_s", "sail_families", "hardware")  # hardware: #313
 
 
 def _files():

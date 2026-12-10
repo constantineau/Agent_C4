@@ -163,3 +163,31 @@ def test_optimize_course_takes_the_boat_values(monkeypatch):
     assert seen == {"tack": 40.0, "peel": 150.0, "tol": 0.02}
     OPT.optimize_course({}, "c", 0, W)
     assert seen == {"tack": OPT.TACK_COST_S, "peel": OPT.PEEL_COST_S, "tol": OPT.PEEL_HOLD_TOL}
+
+
+def test_a_free_sail_change_is_still_counted(sail_aware):
+    """Cost 0 means the change costs no clock, not that it didn't happen (Codex on #486)."""
+    P, SP = sail_aware
+    dlat, dlon = SLAT - 12.0 / 60.0, SLON
+    with OPT.boat_costs(peel_s=0):
+        free = leg(P, SP, dlat, dlon, "J1")
+    paid = leg(P, SP, dlat, dlon, "J1")
+    assert free["peels"] >= 1 and free.get("sail_end") != "J1"
+    assert free["peels"] == paid["peels"]
+
+
+def test_clearing_the_field_means_the_default_even_if_the_seed_sets_one(tmp_path, monkeypatch):
+    """A bundled profile with its own sail change cost: an edited copy without one (the Lab field
+    cleared) routes on the router's default, not the seed's (Codex on #486)."""
+    import json
+    bundled, edited = tmp_path / "bundled", tmp_path / "edited"
+    bundled.mkdir()
+    edited.mkdir()
+    monkeypatch.setattr(boats, "BUNDLED_DIR", str(bundled))
+    monkeypatch.setattr(boats, "EDITED_DIR", str(edited))
+    (bundled / "b1.json").write_text(json.dumps(dict(BASE, peel_cost_s=200, peel_hold_tol=0.1)))
+    assert boats.get_boat("b1")["peel_cost_s"] == 200            # the seed alone: its own value
+    (edited / "b1.json").write_text(json.dumps(BASE))
+    b = boats.get_boat("b1")
+    assert "peel_cost_s" not in b and "peel_hold_tol" not in b
+    assert routerun.boat_inputs(b)["peel_cost_s"] is None
