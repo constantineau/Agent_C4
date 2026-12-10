@@ -50,6 +50,16 @@ MODELS = tuple(m.strip() for m in os.environ.get("REROUTE_MODELS", "gfs,hrrr,rrf
                if m.strip())
 BOAT_ID = boat_id_setting.require("REROUTE_BOAT")   # no default: never re-route as another boat (#307)
 ROUTE_BUDGET_S = float(os.environ.get("REROUTE_ROUTE_BUDGET_S", "300"))   # optimizer time cap (grows on a long course, #483 c)
+# the service kills a job at REROUTE_JOB_TIMEOUT_S (service.py); a scaled route cap must leave room
+# for the forecast downloads (W.DOWNLOAD_BUDGET_S) plus loading and saving, or the route is lost
+JOB_TIMEOUT_S = float(os.environ.get("REROUTE_JOB_TIMEOUT_S", "600"))
+JOB_HEADROOM_S = 60.0
+
+
+def route_budget_s(d, cid):
+    """#483 (c): the course-scaled route cap, never past what the job timeout leaves for routing."""
+    room = JOB_TIMEOUT_S - W.DOWNLOAD_BUDGET_S - JOB_HEADROOM_S
+    return min(optimizer.course_budget_s(d, cid, ROUTE_BUDGET_S), max(ROUTE_BUDGET_S, room))
 RESOLUTION = os.environ.get("REROUTE_RESOLUTION", "auto")
 # current / sea state: the Lab's sources, picked by the course area (#308); network only
 USE_CURRENT = os.environ.get("REROUTE_CURRENT", "0") == "1"
@@ -561,7 +571,7 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
         use_waves=USE_WAVES, use_current=USE_CURRENT, offline=not online,
         on_progress=say, on_phase=phase, boat=boat, model_skill=False, obstacles=field,
         leg_obstacles=leg_fields,
-        time_budget_s=optimizer.course_budget_s(d, cid, ROUTE_BUDGET_S),   # #483 (c): scaled
+        time_budget_s=route_budget_s(d, cid),   # #483 (c): scaled, fits the job timeout
         fallback_tries=None if online else 0,
         bbox=bbox, t_end=t_end, briefing=False, grids=False, boat_polar=polar,
         corrections=req.get("corrections"))          # #384: manual per-model fix, if asked

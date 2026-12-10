@@ -1137,8 +1137,10 @@ job.optimizer.BUDGET_REF_NM = 0.01           # every course is "long" against th
 job.run(REQ, now=NOW, is_online=lambda: False)
 job.optimizer.BUDGET_REF_NM = _ref
 job.routerun.run_course = _orig
-check("…a long one gets more, up to the cap",
-      seen.get("budget") == max(job.ROUTE_BUDGET_S, job.optimizer.BUDGET_MAX_S))
+_room = job.JOB_TIMEOUT_S - job.W.DOWNLOAD_BUDGET_S - job.JOB_HEADROOM_S
+check("…a long one gets more, but never past what the job timeout leaves",
+      seen.get("budget") == max(job.ROUTE_BUDGET_S, min(job.optimizer.BUDGET_MAX_S, _room))
+      and seen.get("budget") + job.W.DOWNLOAD_BUDGET_S < job.JOB_TIMEOUT_S)
 try:
     job.run(dict(REQ, position={}), now=NOW, is_online=lambda: False)
     check("no position → refused", False)
