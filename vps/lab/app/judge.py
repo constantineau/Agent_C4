@@ -614,7 +614,11 @@ def _oracle_boat_kwargs(boat, pb):
               "polar_adjustments": boats.polar_adjustments(r) or None,
               "wave_coeffs": boats.wave_coeffs(r),
               "jib_crossovers": r.get("jib_crossovers") or None,
-              "sail_config": r.get("sail_config") or None}
+              "sail_config": r.get("sail_config") or None,
+              # the maneuver costs the plan was routed with (#483); a bundle frozen before
+              # they were kept routes on the router's defaults, as it was built
+              "tack_cost_s": boats.tack_cost_s(r), "peel_cost_s": boats.peel_cost_s(r),
+              "peel_hold_tol": boats.peel_hold_tol(r)}
         boat_from = "plan"
     else:
         kw = {"helm_factor": boats.helm_factor(boat),

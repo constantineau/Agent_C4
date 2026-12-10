@@ -191,3 +191,34 @@ def test_clearing_the_field_means_the_default_even_if_the_seed_sets_one(tmp_path
     b = boats.get_boat("b1")
     assert "peel_cost_s" not in b and "peel_hold_tol" not in b
     assert routerun.boat_inputs(b)["peel_cost_s"] is None
+
+
+# ---- the playbook keeps them, and the debrief's best route pays the same (Codex on #486) ------
+def test_playbook_freezes_the_costs_it_routed_with(monkeypatch):
+    from app import synthesis
+    seen = {}
+
+    def fake(*a, **k):
+        seen.update(synthesis._maneuver_costs())
+        return {}
+
+    monkeypatch.setattr(synthesis, "_synthesize", fake)
+    synthesis.synthesize({"courses": []}, "c", 0, [], boat=dict(BASE, peel_cost_s=600,
+                                                                  peel_hold_tol=0.1,
+                                                                  tack_cost_s=40),
+                         boat_polar={"x": 1})
+    assert seen == {"tack_cost_s": 40.0, "peel_cost_s": 600.0, "peel_hold_tol": 0.1}
+    synthesis.synthesize({"courses": []}, "c", 0, [], boat=dict(BASE), boat_polar={"x": 1})
+    assert seen == {"tack_cost_s": OPT.TACK_COST_S, "peel_cost_s": OPT.PEEL_COST_S,
+                    "peel_hold_tol": OPT.PEEL_HOLD_TOL}
+
+
+def test_debrief_oracle_routes_on_the_frozen_costs():
+    from app import judge
+    routing = {"helm_factor": 1.0, "tack_cost_s": 40.0, "peel_cost_s": 600.0, "peel_hold_tol": 0.1}
+    kw, src = judge._oracle_boat_kwargs(dict(BASE, peel_cost_s=30), {"routing": routing})
+    assert src == "plan"
+    assert (kw["tack_cost_s"], kw["peel_cost_s"], kw["peel_hold_tol"]) == (40.0, 600.0, 0.1)
+    # a bundle frozen before the costs were kept: the router's defaults, as it was routed
+    kw, _ = judge._oracle_boat_kwargs(dict(BASE, peel_cost_s=30), {"routing": {"helm_factor": 1}})
+    assert kw["tack_cost_s"] is None and kw["peel_cost_s"] is None and kw["peel_hold_tol"] is None
