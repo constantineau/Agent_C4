@@ -702,6 +702,17 @@ def _twd_bounds(now=None):
     return LL.twd_range([math.degrees(v) % 360 for _, v in rows], LAYLINE_BOUNDS_PCT)
 
 
+def _thin(pts, end):
+    """Why current samples `pts` are too few or too old to measure a current, or None (#467)."""
+    if len(pts) < 10 or staleness.coverage([p[0] for p in pts], CURRENT_WINDOW_MIN * 60.0,
+                                           end) < staleness.MIN_WINDOW_COVERAGE:
+        return "Current unknown: not enough readings."
+    # each channel fresh on its own is not enough: the newest moment with all four must be
+    if end - max(p[0] for p in pts) > staleness.consumer_s("laylines"):
+        return "Current unknown: readings too old."
+    return None
+
+
 def _measured_current(now=None):
     """The current the boat has measured over the window (ground velocity minus water velocity):
     ({set_deg, drift_kn, stw_kn, window_min, source}, None), or (None, why) when there is none to
@@ -721,12 +732,18 @@ def _measured_current(now=None):
                            leeway=_window(_LEEWAY_PATH, CURRENT_WINDOW_MIN, now),
                            coeff=_leeway_coeff())
     end = time.time() if now is None else now
-    if len(pts) < 10 or staleness.coverage([p[0] for p in pts], CURRENT_WINDOW_MIN * 60.0,
-                                           end) < staleness.MIN_WINDOW_COVERAGE:
-        return None, "Current unknown: not enough readings."
-    # each channel fresh on its own is not enough: the newest moment with all four must be (#467)
-    if end - max(p[0] for p in pts) > staleness.consumer_s("laylines"):
-        return None, "Current unknown: readings too old."
+    why = _thin(pts, end)
+    if why:
+        return None, why
+    # Moments upwind with no leeway to take off still carry it (#469). Leave them out when the rest
+    # are enough on their own; else keep them all, mark it rough and raise the floor (#471).
+    rough = False
+    if any(p[3] == "none" for p in pts):
+        good = [p for p in pts if p[3] != "none"]
+        if _thin(good, end):
+            rough = True
+        else:
+            pts = good
     stw = sum(p[2] for p in pts) / len(pts)
     if stw < CURRENT_MIN_STW:
         return None, "Current unknown: boat too slow to measure it."
@@ -734,11 +751,9 @@ def _measured_current(now=None):
                             sum(p[1][1] for p in pts) / len(pts))
     if drift > CURRENT_MAX_KN:
         return None, "Current unknown: reading too strong to trust."
-    hows = [p[3] for p in pts]
-    # mostly upwind with no leeway to take off: the leeway is still in it, so a higher floor (#469)
-    rough = hows.count("none") * 2 > len(hows)
     if drift < (CURRENT_MIN_ROUGH_KN if rough else CURRENT_MIN_KN):
         return None, "No current measured."
+    hows = [p[3] for p in pts]
     leeway = max(("measured", "model", "none"), key=hows.count) if any(hows) else "none"
     return {"set_deg": round(cset, 1), "drift_kn": round(drift, 2), "stw_kn": round(stw, 2),
             "window_min": CURRENT_WINDOW_MIN, "source": "boat", "leeway": leeway,

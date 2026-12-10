@@ -311,3 +311,23 @@ def test_a_wind_shift_across_the_bow_keeps_each_moment_on_its_own_side(src):
     src(fns)
     out = NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)
     assert out["current"] is None and out["current_note"] == "No current measured.", out
+
+
+def test_upwind_moments_with_no_heel_are_left_out_when_the_rest_are_enough(src):
+    # Still water upwind, 10 deg of leeway at 6 kn. Heel reads for 51% of the window (the start
+    # and the last few seconds, so the newest is fresh). Kept in, the other 49% carried 0.51 kn of
+    # leeway as current: under the rough switch, over the plain floor (Codex round 2 on #471).
+    # The heel moments alone cover enough: use only them.
+    track = 10.0
+    fns = beat(heel=track * 36.0 / 10.0, track=track)       # model: 10 * 36 / 36 = 10 deg
+    roll = fns["navigation.attitude.roll"]
+    fns["navigation.attitude.roll"] = lambda i, n: roll(i, n) if i < 0.51 * n or i >= n - 5 else None
+    src(fns)
+    out = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None and out["current_note"] == "No current measured.", out
+    # a real 1 kn current on the same boat is found from the heel moments, and is not rough
+    fns2 = beat(heel=track * 36.0 / 10.0, track=track, drift_e=1.0)
+    fns2["navigation.attitude.roll"] = fns["navigation.attitude.roll"]
+    src(fns2)
+    c = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)["current"]
+    assert c and c["rough"] is False and c["leeway"] == "model" and abs(c["drift_kn"] - 1.0) < 0.02, c
