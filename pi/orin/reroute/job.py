@@ -378,7 +378,9 @@ def _get_boat():
     for f in sorted(glob.glob(os.path.join(boats.EDITED_DIR, "*.json"))):
         d = boats._load(f)
         if d and (d.get("boat_id") or os.path.splitext(os.path.basename(f))[0]) == BOAT_ID:
-            return boats.get_boat(BOAT_ID)      # the edited copy, with the Lab's seed top-ups
+            # the copy just read, with the Lab's seed top-ups; never read again (a file gone by
+            # then would let a second lookup land on the bundled seed)
+            return boats.top_up(d, BOAT_ID)
     return None
 
 

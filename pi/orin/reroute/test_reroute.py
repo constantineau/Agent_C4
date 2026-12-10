@@ -782,6 +782,32 @@ check("the repo's bundled sr33 seed is there (the test's BOATS_DIR)",
 check("an edited copy put aboard → used", (job._get_boat() or {}).get("boat_id") == "sr33"
       and job.pick_boat(None)[1]["source"] == "orin")
 _aside = _edited + ".aside"
+# the copy vanishes right after it is read (Codex on #486): the run keeps the copy it read, and
+# never looks again (a second lookup would find only the bundled seed)
+_orig_text = open(_edited).read()
+with open(_edited, "w") as _fh:
+    json.dump(dict(json.loads(_orig_text), helm_factor=0.88), _fh)
+_real_load = job.boats._load
+
+
+def _load_then_vanish(path):
+    d_ = _real_load(path)
+    if path == _edited and os.path.exists(_edited):
+        os.rename(_edited, _aside)
+    return d_
+
+
+job.boats._load = _load_then_vanish
+try:
+    _gb = job._get_boat()
+finally:
+    job.boats._load = _real_load
+    if os.path.exists(_aside):
+        os.rename(_aside, _edited)
+    with open(_edited, "w") as _fh:
+        _fh.write(_orig_text)
+check("the copy vanishes after it is read → the copy read is used, never the seed",
+      (_gb or {}).get("helm_factor") == 0.88 and _gb.get("polar_files"))
 os.rename(_edited, _aside)
 try:
     check("only the bundled seed → no boat (NO_BOAT)", job._get_boat() is None
