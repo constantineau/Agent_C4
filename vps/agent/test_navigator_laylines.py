@@ -297,6 +297,17 @@ def test_downwind_is_unaffected(src):
     assert c and c["rough"] is False and abs(c["drift_kn"] - 0.5) < 0.02 and near(c["set_deg"], 90.0)
 
 
+def test_rolling_downwind_is_not_read_as_leeway(src):
+    # running at 6 kn with 20 deg of roll in still water: the heel model must not apply (#471)
+    src(beat(heel=20.0, hdg=180.0, twd=0.0, track=0.0))
+    out = NAV._layline_extras(0.0, 12.0, 150.0, now=NOW)
+    assert out["current"] is None and out["current_note"] == "No current measured.", out
+    # and a real current downwind with roll still reads true
+    src(beat(heel=20.0, hdg=180.0, twd=0.0, track=0.0, drift_e=0.5))
+    c = NAV._layline_extras(0.0, 12.0, 150.0, now=NOW)["current"]
+    assert c and c["rough"] is False and abs(c["drift_kn"] - 0.5) < 0.02 and near(c["set_deg"], 90.0)
+
+
 def test_a_wind_shift_across_the_bow_keeps_each_moment_on_its_own_side(src):
     # Still water, heading 000, 20 deg heel. The wind is 045 for 70% of the window (sliding to
     # port, tracking 354.4) and 315 for the rest (sliding to starboard, 005.6). One window-mean TWD

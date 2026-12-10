@@ -609,6 +609,7 @@ _HEEL_PATH = "navigation.attitude.roll"
 LEEWAY_COEFF_DEFAULT = float(os.environ.get("NAV_LEEWAY_COEFF", "10"))
 CURRENT_MIN_ROUGH_KN = float(os.environ.get("NAV_CURRENT_MIN_ROUGH_KN", "0.8"))
 UPWIND_TWA = 90.0              # closer to the wind than this, leeway is big enough to matter
+LEEWAY_MODEL_MAX_TWA = 110.0   # the heel model holds to a reach; downwind, heel is roll, not leeway
 _STW_PATH = "navigation.speedThroughWater"
 _KN = 1.943844
 
@@ -654,7 +655,7 @@ def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff
     The water velocity runs along the heading slid to leeward of the nearest `twd` row by the
     measured `leeway` rows, else the heel rows through the model with `coeff` (#469). `how` says
     which: "measured", "model", "none" (upwind or no wind within PAIR_TOL_S, with neither), "" (off the
-    wind with neither: leeway is small there)."""
+    wind with neither, or past LEEWAY_MODEL_MAX_TWA where heel is roll: leeway is small there)."""
     look = {k: _nearest(r, [t for t, _ in r]) for k, r in (("stw", stw), ("cog", cog), ("sog", sog))}
     twd_at = _nearest(twd, [t for t, _ in twd]) if twd else (lambda t: None)
     lee_at = _nearest(leeway, [t for t, _ in leeway]) if leeway else (lambda t: None)
@@ -670,6 +671,8 @@ def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff
         lee, how = lee_at(t), "measured"
         if lee is not None:
             lee = abs(math.degrees(lee))
+        elif w is not None and abs(LL.wrap180(w - hd)) >= LEEWAY_MODEL_MAX_TWA:
+            lee, how = 0.0, ""             # running: roll in a seaway is not leeway (#471)
         else:
             hl = heel_at(t)
             lee, how = LL.leeway_model(None if hl is None else math.degrees(hl), kn, coeff), "model"
