@@ -651,11 +651,12 @@ def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff
     """[(t, (east, north) current, stw_kn, how)]: one per heading reading that has STW, COG and
     SOG within PAIR_TOL_S of it — the current at that moment (ground minus water velocity). Water
     and ground averaged apart read a tack between a GPS gap and a compass gap as current (#467).
-    The water velocity runs along the heading slid to leeward of the wind `twd` (deg) by the
+    The water velocity runs along the heading slid to leeward of the nearest `twd` row by the
     measured `leeway` rows, else the heel rows through the model with `coeff` (#469). `how` says
-    which: "measured", "model", "none" (upwind, or no wind to tell, with neither), "" (off the
+    which: "measured", "model", "none" (upwind or no wind within PAIR_TOL_S, with neither), "" (off the
     wind with neither: leeway is small there)."""
     look = {k: _nearest(r, [t for t, _ in r]) for k, r in (("stw", stw), ("cog", cog), ("sog", sog))}
+    twd_at = _nearest(twd, [t for t, _ in twd]) if twd else (lambda t: None)
     lee_at = _nearest(leeway, [t for t, _ in leeway]) if leeway else (lambda t: None)
     heel_at = _nearest(heel, [t for t, _ in heel]) if heel else (lambda t: None)
     out = []
@@ -664,16 +665,18 @@ def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff
         if v is None or c is None or g is None:
             continue
         hd, kn = math.degrees(h), v * _KN
+        w = twd_at(t)                      # the wind at this moment: a shift flips the side (#471)
+        w = None if w is None else math.degrees(w) % 360.0
         lee, how = lee_at(t), "measured"
         if lee is not None:
             lee = abs(math.degrees(lee))
         else:
             hl = heel_at(t)
             lee, how = LL.leeway_model(None if hl is None else math.degrees(hl), kn, coeff), "model"
-        if lee is None or twd is None:
-            upwind = twd is None or abs(LL.wrap180(twd - hd)) < UPWIND_TWA
+        if lee is None or w is None:
+            upwind = w is None or abs(LL.wrap180(w - hd)) < UPWIND_TWA
             lee, how = 0.0, ("none" if upwind else "")
-        wx, wy = LL.vec(LL.course_through_water(hd, twd, lee), kn)
+        wx, wy = LL.vec(LL.course_through_water(hd, w, lee), kn)
         gx, gy = LL.vec(math.degrees(c), g * _KN)
         out.append((t, (gx - wx, gy - wy), kn, how))
     return out
@@ -712,9 +715,8 @@ def _measured_current(now=None):
     if not rows["cog"] or not rows["sog"]:
         return None, "Current unknown: no GPS track."
     # leeway inputs (#469): the wind side over the window, the boat's own leeway or its heel
-    twd_rows = _window(_PATHS["twd"], CURRENT_WINDOW_MIN, now)
-    twd = LL.circ_mean([math.degrees(v) for _, v in twd_rows]) if twd_rows else None
-    pts = _current_samples(rows["hdg"], rows["stw"], rows["cog"], rows["sog"], twd=twd,
+    pts = _current_samples(rows["hdg"], rows["stw"], rows["cog"], rows["sog"],
+                           twd=_window(_PATHS["twd"], CURRENT_WINDOW_MIN, now),
                            heel=_window(_HEEL_PATH, CURRENT_WINDOW_MIN, now),
                            leeway=_window(_LEEWAY_PATH, CURRENT_WINDOW_MIN, now),
                            coeff=_leeway_coeff())

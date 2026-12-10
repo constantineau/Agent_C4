@@ -295,3 +295,19 @@ def test_downwind_is_unaffected(src):
     src(beat(heel=None, hdg=180.0, twd=0.0, track=0.0, drift_e=0.5))
     c = NAV._layline_extras(0.0, 12.0, 150.0, now=NOW)["current"]
     assert c and c["rough"] is False and abs(c["drift_kn"] - 0.5) < 0.02 and near(c["set_deg"], 90.0)
+
+
+def test_a_wind_shift_across_the_bow_keeps_each_moment_on_its_own_side(src):
+    # Still water, heading 000, 20 deg heel. The wind is 045 for 70% of the window (sliding to
+    # port, tracking 354.4) and 315 for the rest (sliding to starboard, 005.6). One window-mean TWD
+    # (about 022) slid every moment to port, and the last 30% read as 0.35 kn of false current
+    # (Codex on #471): each moment must take the wind nearest it.
+    def half(a, b):
+        return lambda i, n: a(i, n) if i < 0.7 * n else b(i, n)
+    port, stbd = beat(twd=45.0), beat(twd=315.0, track=-LEE)
+    fns = dict(port)
+    for k in ("environment.wind.directionTrue", "navigation.courseOverGroundTrue"):
+        fns[k] = half(port[k], stbd[k])
+    src(fns)
+    out = NAV._layline_extras(0.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None and out["current_note"] == "No current measured.", out
