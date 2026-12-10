@@ -437,7 +437,7 @@ def window_hours(d, cid, polar, names, bbox, known, now):
     reach (#473), but no further than the forecasts already aboard, or DOWNLOAD_H when they hold
     less: the Orin never sets out to download a 10-day forecast."""
     hours = optimizer.estimate_hours(d, cid, polar=polar, models=names)
-    until = W.cached_until(names, bbox, known) if bbox else None
+    until = W.cached_until(names, bbox, known, now=now) if bbox else None
     held = (until - now) / 3600.0 if until else 0.0
     return min(hours, max(DOWNLOAD_H, held))
 
@@ -540,7 +540,8 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
     bbox, why = W.choose_bbox(need, known, online)
     t_end = now + window_hours(d, cid, polar, names_req, bbox, known, now) * 3600
     sources = W.sources_for(names_req, budget, bbox, now, t_end, known,
-                            corrections=req.get("corrections"))
+                            corrections=req.get("corrections"),
+                            download_until=now + DOWNLOAD_H * 3600)   # #473: live downloads ≤ 72 h
     # one load, one route: a model whose live download comes out short falls back to its best
     # cached cycle inside the loader (GribSource.prev_cycle); everything that loaded fine is kept
     res = routerun.run_course(

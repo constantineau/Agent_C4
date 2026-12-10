@@ -103,8 +103,10 @@ class GribSource:
     run's.
     The cached cycle is picked by the frames in that window; `now` stays the run's start."""
 
-    def __init__(self, src, budget, bbox, t_start, t_end, alt_boxes=(), window=None):
+    def __init__(self, src, budget, bbox, t_start, t_end, alt_boxes=(), window=None,
+                 download_until=None):
         self._src, self._budget = src, budget
+        self._dl_until = download_until   # #473: no live download past this valid time
         self._bbox, self._t0, self._t1 = bbox, t_start, t_end
         self._w0, self._w1 = window or (t_start, t_end)
         self._alt = [tuple(b) for b in alt_boxes if tuple(b) != tuple(bbox) and _contains(b, bbox)]
@@ -172,6 +174,8 @@ class GribSource:
                 return path
         if not self._budget.can_download():
             return None
+        if self._dl_until is not None and self._src.valid_time(cycle, fhr) > self._dl_until:
+            return None              # a long window reads what's aboard, downloads only near-term
         try:
             got = self._src.fetch(cycle, fhr, member, bbox,
                                   timeout=min(self._budget.request_s, max(1.0, self._budget.left())))
@@ -222,7 +226,8 @@ class ApiSource:
         return series, meta
 
 
-def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None):
+def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None,
+                download_until=None):
     """Wrapped sources for the model names (unknown names and ensembles are dropped). `known`:
     the other cached boxes; those that hold `bbox` serve files too. `corrections`: the run's
     manual model corrections (#401: a time-shifted model picks its cached cycle by the frames in
@@ -235,21 +240,50 @@ def sources_for(names, budget, bbox, t_start, t_end, known=(), corrections=None)
             continue
         out.append(ApiSource(src, budget) if hasattr(src, "load_series")
                    else GribSource(src, budget, bbox, t_start, t_end, alt_boxes=known,
+                                   download_until=download_until,
                                    window=WFM.corr_mod.sampled_window(corr.get(n.lower()),
                                                                       t_start, t_end)))
     return out
 
 
-def cached_until(names, bbox, known=()):
-    """The last valid time (epoch) any of these models has on disk for this box (or a cached box
-    holding it), or None. The re-route sizes its window no further than this (#473)."""
+def _gap_ok(fhr, gap, step):
+    """May a cached series skip `gap` h at forecast hour `fhr`? Up to the coarsest thinning step
+    the route itself would use there (windfield.THIN_TIERS), never less than the model's step."""
+    near, mid, far = WFM.THIN_TIERS[-1]
+    tier = near if fhr <= 48 else mid if fhr <= 120 else far
+    return gap <= max(tier, step)
+
+
+def cached_until(names, bbox, known=(), now=None):
+    """How far the forecasts aboard actually run for this box (or a cached box holding it):
+    the last valid time of an unbroken cached series, from a frame at or before `now` (or the
+    cycle's first frame) with no gap wider than the thinning step. One stray long-range file
+    (a lone f240) does not count (Codex on #487: it widened the window and the downloads).
+    None if nothing usable is cached."""
     boxes = [tuple(bbox)] + [tuple(b) for b in known if tuple(b) != tuple(bbox) and _contains(b, bbox)]
     best = None
     for n in names:
+        src = M.MODELS.get(n)
+        step = float(getattr(src, "fhr_step", 3) or 3)
+        per_cycle = {}
         for b in boxes:
             for cyc, fhrs in cached_fhrs(n, "det", b).items():
-                t = cyc.timestamp() + max(fhrs) * 3600.0
-                best = t if best is None or t > best else best
+                per_cycle.setdefault(cyc, set()).update(fhrs)
+        for cyc, fhrs in per_cycle.items():
+            hrs = sorted(fhrs)
+            c0 = cyc.timestamp()
+            if now is not None:          # the series must start at or before now
+                lead = [h for h in hrs if c0 + h * 3600.0 <= now]
+                if not lead:
+                    continue
+                hrs = hrs[hrs.index(lead[-1]):]
+            last = hrs[0]
+            for h in hrs[1:]:
+                if not _gap_ok(last, h - last, step):
+                    break
+                last = h
+            t = c0 + last * 3600.0
+            best = t if best is None or t > best else best
     return best
 
 
