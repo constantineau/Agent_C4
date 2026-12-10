@@ -61,6 +61,17 @@ test("the legend: short and plain", () => {
   ok(!/Shade/.test(noFan), noFan);
 });
 
+test("no fan: the legend gives the engine's note (#469)", () => {
+  const lg = L.legend(Object.assign({}, LAY, { bounds: null, bounds_note: "No wind range yet." }));
+  ok(lg.startsWith("No wind range yet · Dashed = laylines"), lg);
+  ok(!/ll-fan/.test(L.svg(Object.assign({}, LAY, { bounds: null }), [100, 100], 100)), "drew a fan");
+});
+
+test("a rough current says so (#469)", () => {
+  const lg = L.legend(Object.assign({}, LAY, { current: Object.assign({}, LAY.current, { rough: true }) }));
+  ok(/Solid = with current \(1\.0 kn to 090°, rough\)/.test(lg), lg);
+});
+
 test("nothing to draw: empty", () => {
   ok(L.svg(null, [0, 0], 10) === "" && L.legend(null) === "", "drew without laylines");
   ok(L.svg(LAY, [NaN, 0], 10) === "", "drew at a bad point");

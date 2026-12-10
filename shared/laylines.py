@@ -44,6 +44,29 @@ def ground_velocity(hdg, spd, cset=None, cdrift=None):
     return gx, gy
 
 
+LEEWAY_MAX_DEG = 15.0              # past this a heel/speed reading is noise, not leeway
+
+
+def leeway_model(heel_deg, stw_kn, coeff):
+    """Modelled leeway (deg, >= 0) from heel and speed through the water: coeff * heel / stw^2,
+    the usual keelboat form (#469). `coeff` is the boat's own (boat profile `leeway_coeff`).
+    None when there is no heel, no speed or no coefficient."""
+    if heel_deg is None or not stw_kn or stw_kn <= 0 or not coeff or coeff <= 0:
+        return None
+    return min(LEEWAY_MAX_DEG, coeff * abs(heel_deg) / (stw_kn * stw_kn))
+
+
+def course_through_water(hdg, twd, leeway_deg):
+    """The boat's course through the water (deg): the heading slid `leeway_deg` to leeward, the
+    side away from the wind `twd` (#469). Dead head to wind (no side) or no leeway: the heading."""
+    if not leeway_deg or twd is None:
+        return hdg % 360.0
+    twa = wrap180(twd - hdg)                 # > 0: wind on the starboard bow, the boat slides to port
+    if twa == 0 or abs(twa) == 180:
+        return hdg % 360.0
+    return (hdg - math.copysign(min(abs(leeway_deg), LEEWAY_MAX_DEG), twa)) % 360.0
+
+
 def wind_over_water(tws, twd, cset, cdrift):
     """The wind the sails feel in a current: the ground wind MINUS the current vector. Returns
     (tws, twd) over the water; no current (or no wind) returns the wind unchanged."""

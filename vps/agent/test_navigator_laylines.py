@@ -217,3 +217,81 @@ def test_navigator_endpoint_carries_the_fan_and_ground_lines(src, monkeypatch):
     lay = nav["leg"]["laylines"]
     assert lay["bounds"] and near(lay["bounds"]["twd_lo"], 352.0)
     assert lay["current"] and near(lay["ground"]["starboard_course"], 322.6)
+
+
+# --- leeway (#469) -----------------------------------------------------------------------------
+# A beat on starboard: wind from 045, heading 000 at 6 kn, 20 deg of heel. The generic model
+# (coeff 10) gives 10 * 20 / 36 = 5.56 deg of leeway, so in still water the boat tracks 354.4 over
+# the ground. Heading taken as the course through the water read that as a 0.58 kn current.
+LEE = 10.0 * 20.0 / 36.0
+
+
+def beat(heel=20.0, lee=None, drift_e=0.0, track=LEE, twd=45.0, hdg=0.0, stw=6.0):
+    """A boat on `hdg` sliding `track` deg to port, plus `drift_e` kn of current setting east."""
+    ce = stw * math.sin(math.radians(hdg - track)) + drift_e
+    cn = stw * math.cos(math.radians(hdg - track))
+    fns = {"navigation.headingTrue": steady(hdg), "navigation.speedThroughWater": steady(kn=stw),
+           "navigation.courseOverGroundTrue": steady(math.degrees(math.atan2(ce, cn)) % 360),
+           "navigation.speedOverGround": steady(kn=math.hypot(ce, cn)),
+           "environment.wind.directionTrue": steady(twd)}
+    if heel is not None:
+        fns["navigation.attitude.roll"] = steady(heel)
+    if lee is not None:
+        fns["navigation.leewayAngle"] = steady(lee)
+    return fns
+
+
+@pytest.fixture(autouse=True)
+def generic_boat(monkeypatch):
+    """No boat profile: the generic leeway coefficient."""
+    from app import boatinfo
+    monkeypatch.setattr(boatinfo, "profile", lambda: None)
+    monkeypatch.setattr(NAV, "LEEWAY_COEFF_DEFAULT", 10.0)
+
+
+def test_still_water_upwind_with_leeway_is_not_a_current(src):
+    src(beat())
+    out = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None and out["ground"] is None, out
+    assert out["current_note"] == "No current measured."
+
+
+def test_measured_leeway_is_used_when_the_boat_has_one(src):
+    src(beat(heel=None, lee=-5.0, track=5.0))      # sign ignored: leeway is always to leeward
+    out = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None, out
+
+
+def test_the_boat_profile_coefficient_is_used(src, monkeypatch):
+    from app import boatinfo
+    monkeypatch.setattr(boatinfo, "profile", lambda: {"leeway_coeff": 20.0})
+    src(beat(track=2 * LEE))                         # twice the leeway: still no current
+    assert NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)["current"] is None
+    monkeypatch.setattr(boatinfo, "profile", lambda: None)
+    c = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)["current"]   # generic: half left as current
+    assert c and abs(c["drift_kn"] - 6.0 * math.sin(math.radians(LEE))) < 0.03
+
+
+def test_a_real_current_is_still_found_with_leeway_taken_off(src):
+    src(beat(drift_e=1.0))
+    c = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)["current"]
+    assert c and near(c["set_deg"], 90.0) and abs(c["drift_kn"] - 1.0) < 0.02, c
+    assert c["leeway"] == "model" and c["rough"] is False
+
+
+def test_upwind_with_no_heel_raises_the_floor_and_marks_it_rough(src):
+    # no heel, no leeway sensor: 5.56 deg of leeway reads as 0.58 kn, under the rough floor
+    src(beat(heel=None))
+    out = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)
+    assert out["current"] is None and out["current_note"] == "No current measured.", out
+    # a real 1 kn current on top still shows, marked rough
+    src(beat(heel=None, track=0.0, drift_e=1.0))
+    c = NAV._layline_extras(45.0, 12.0, 45.0, now=NOW)["current"]
+    assert c and c["rough"] is True and c["leeway"] == "none" and abs(c["drift_kn"] - 1.0) < 0.02
+
+
+def test_downwind_is_unaffected(src):
+    # running: heading 180, wind from 000, no heel. A 0.5 kn current is over the normal floor.
+    src(beat(heel=None, hdg=180.0, twd=0.0, track=0.0, drift_e=0.5))
+    c = NAV._layline_extras(0.0, 12.0, 150.0, now=NOW)["current"]
+    assert c and c["rough"] is False and abs(c["drift_kn"] - 0.5) < 0.02 and near(c["set_deg"], 90.0)

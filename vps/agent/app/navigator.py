@@ -594,10 +594,21 @@ def _smoothed_wind(minutes=None, now=None):
 LAYLINE_BOUNDS_MIN = float(os.environ.get("NAV_LAYLINE_BOUNDS_MIN", "10"))   # TWD window (min)
 LAYLINE_BOUNDS_PCT = float(os.environ.get("NAV_LAYLINE_BOUNDS_PCT", "10"))   # fan = this..100-this pct
 CURRENT_WINDOW_MIN = float(os.environ.get("NAV_CURRENT_WINDOW_MIN", "5"))    # set/drift window (min)
-# Below this the "current" is leeway and compass error, not water moving: the plain laylines stand.
+# Below this the "current" is compass error and leftover leeway, not water moving: plain laylines.
 CURRENT_MIN_KN = float(os.environ.get("NAV_CURRENT_MIN_KN", "0.3"))
 CURRENT_MAX_KN = float(os.environ.get("NAV_CURRENT_MAX_KN", "6"))     # past this: a bad sensor
 CURRENT_MIN_STW = 1.0          # under this through the water, heading vs track is noise
+# Leeway (#469). The heading is where the bow points; the boat slides to leeward of it, so heading
+# taken as the course through the water reads leeway as current (6 kn with 5 deg of leeway is
+# 0.52 kn, over the floor, on every beat). Each moment is corrected first: the boat's measured
+# leeway if it sends one, else a model from heel and speed with the boat profile's `leeway_coeff`
+# (this generic keelboat value when the profile has none). Upwind with neither, the floor rises to
+# CURRENT_MIN_ROUGH_KN and the current is marked rough.
+_LEEWAY_PATH = "navigation.leewayAngle"        # Signal K, radians: a boat that measures it
+_HEEL_PATH = "navigation.attitude.roll"
+LEEWAY_COEFF_DEFAULT = float(os.environ.get("NAV_LEEWAY_COEFF", "10"))
+CURRENT_MIN_ROUGH_KN = float(os.environ.get("NAV_CURRENT_MIN_ROUGH_KN", "0.8"))
+UPWIND_TWA = 90.0              # closer to the wind than this, leeway is big enough to matter
 _STW_PATH = "navigation.speedThroughWater"
 _KN = 1.943844
 
@@ -636,20 +647,48 @@ def _nearest(rows, ts):
     return at
 
 
-def _current_samples(hdg, stw, cog, sog):
-    """[(t, (east, north) current, stw_kn)]: one per heading reading that has STW, COG and SOG
-    within PAIR_TOL_S of it — the current at that moment (ground minus water velocity). Water
-    and ground averaged apart read a tack between a GPS gap and a compass gap as current (#467)."""
+def _current_samples(hdg, stw, cog, sog, twd=None, heel=None, leeway=None, coeff=None):
+    """[(t, (east, north) current, stw_kn, how)]: one per heading reading that has STW, COG and
+    SOG within PAIR_TOL_S of it — the current at that moment (ground minus water velocity). Water
+    and ground averaged apart read a tack between a GPS gap and a compass gap as current (#467).
+    The water velocity runs along the heading slid to leeward of the wind `twd` (deg) by the
+    measured `leeway` rows, else the heel rows through the model with `coeff` (#469). `how` says
+    which: "measured", "model", "none" (upwind, or no wind to tell, with neither), "" (off the
+    wind with neither: leeway is small there)."""
     look = {k: _nearest(r, [t for t, _ in r]) for k, r in (("stw", stw), ("cog", cog), ("sog", sog))}
+    lee_at = _nearest(leeway, [t for t, _ in leeway]) if leeway else (lambda t: None)
+    heel_at = _nearest(heel, [t for t, _ in heel]) if heel else (lambda t: None)
     out = []
     for t, h in hdg:
         v, c, g = look["stw"](t), look["cog"](t), look["sog"](t)
         if v is None or c is None or g is None:
             continue
-        wx, wy = LL.vec(math.degrees(h), v * _KN)
+        hd, kn = math.degrees(h), v * _KN
+        lee, how = lee_at(t), "measured"
+        if lee is not None:
+            lee = abs(math.degrees(lee))
+        else:
+            hl = heel_at(t)
+            lee, how = LL.leeway_model(None if hl is None else math.degrees(hl), kn, coeff), "model"
+        if lee is None or twd is None:
+            upwind = twd is None or abs(LL.wrap180(twd - hd)) < UPWIND_TWA
+            lee, how = 0.0, ("none" if upwind else "")
+        wx, wy = LL.vec(LL.course_through_water(hd, twd, lee), kn)
         gx, gy = LL.vec(math.degrees(c), g * _KN)
-        out.append((t, (gx - wx, gy - wy), v * _KN))
+        out.append((t, (gx - wx, gy - wy), kn, how))
     return out
+
+
+def _leeway_coeff():
+    """The boat's leeway coefficient (profile `leeway_coeff`), else the generic default."""
+    try:
+        from . import boatinfo
+        k = (boatinfo.profile() or {}).get("leeway_coeff")
+        if isinstance(k, (int, float)) and not isinstance(k, bool) and 0 < k <= 50:
+            return float(k)
+    except Exception:
+        pass
+    return LEEWAY_COEFF_DEFAULT
 
 
 def _twd_bounds(now=None):
@@ -672,25 +711,36 @@ def _measured_current(now=None):
         return None, "Current unknown: no heading or water speed."
     if not rows["cog"] or not rows["sog"]:
         return None, "Current unknown: no GPS track."
-    pts = _current_samples(rows["hdg"], rows["stw"], rows["cog"], rows["sog"])
+    # leeway inputs (#469): the wind side over the window, the boat's own leeway or its heel
+    twd_rows = _window(_PATHS["twd"], CURRENT_WINDOW_MIN, now)
+    twd = LL.circ_mean([math.degrees(v) for _, v in twd_rows]) if twd_rows else None
+    pts = _current_samples(rows["hdg"], rows["stw"], rows["cog"], rows["sog"], twd=twd,
+                           heel=_window(_HEEL_PATH, CURRENT_WINDOW_MIN, now),
+                           leeway=_window(_LEEWAY_PATH, CURRENT_WINDOW_MIN, now),
+                           coeff=_leeway_coeff())
     end = time.time() if now is None else now
-    if len(pts) < 10 or staleness.coverage([t for t, _, _ in pts], CURRENT_WINDOW_MIN * 60.0,
+    if len(pts) < 10 or staleness.coverage([p[0] for p in pts], CURRENT_WINDOW_MIN * 60.0,
                                            end) < staleness.MIN_WINDOW_COVERAGE:
         return None, "Current unknown: not enough readings."
     # each channel fresh on its own is not enough: the newest moment with all four must be (#467)
-    if end - max(t for t, _, _ in pts) > staleness.consumer_s("laylines"):
+    if end - max(p[0] for p in pts) > staleness.consumer_s("laylines"):
         return None, "Current unknown: readings too old."
-    stw = sum(v for _, _, v in pts) / len(pts)
+    stw = sum(p[2] for p in pts) / len(pts)
     if stw < CURRENT_MIN_STW:
         return None, "Current unknown: boat too slow to measure it."
-    cset, drift = LL.course(sum(c[0] for _, c, _ in pts) / len(pts),
-                            sum(c[1] for _, c, _ in pts) / len(pts))
+    cset, drift = LL.course(sum(p[1][0] for p in pts) / len(pts),
+                            sum(p[1][1] for p in pts) / len(pts))
     if drift > CURRENT_MAX_KN:
         return None, "Current unknown: reading too strong to trust."
-    if drift < CURRENT_MIN_KN:
+    hows = [p[3] for p in pts]
+    # mostly upwind with no leeway to take off: the leeway is still in it, so a higher floor (#469)
+    rough = hows.count("none") * 2 > len(hows)
+    if drift < (CURRENT_MIN_ROUGH_KN if rough else CURRENT_MIN_KN):
         return None, "No current measured."
+    leeway = max(("measured", "model", "none"), key=hows.count) if any(hows) else "none"
     return {"set_deg": round(cset, 1), "drift_kn": round(drift, 2), "stw_kn": round(stw, 2),
-            "window_min": CURRENT_WINDOW_MIN, "source": "boat"}, None
+            "window_min": CURRENT_WINDOW_MIN, "source": "boat", "leeway": leeway,
+            "rough": rough}, None
 
 
 def _layline_extras(twd, tws, angle, now=None):
