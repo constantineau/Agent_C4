@@ -200,6 +200,11 @@ def data_block(cur, waves, definition=None, bbox=None):
         if not getattr(field, "loaded", False):
             out["notes"].append(_NOTE.get(getattr(field, "why", None) or OFF,
                                           _NOTE[OFF]).format(k=k))
+    ends = (getattr(cur, "meta", None) or {}).get("ends") if getattr(cur, "loaded", False) else None
+    if ends:                         # #473: a long race outran the current forecast
+        import datetime as _dt
+        out["notes"].append(f"Current ends {_dt.datetime.fromtimestamp(float(ends), _dt.timezone.utc):%d %b %H:%MZ}."
+                            " No current after that.")
     cur_why = getattr(cur, "why", None) if not getattr(cur, "loaded", False) else None
     # a route that ignores the tide is said loudly, whatever the reason, turned off included
     # (Codex on #331: the Orin's current is off by default)

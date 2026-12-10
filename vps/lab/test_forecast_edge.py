@@ -103,12 +103,12 @@ print(f"     start +60 h, finish +{(r['finish_epoch'] - T0) / H:.0f} h, complete
 check("(control) the route runs past GFS's +72 h end", r["finish_epoch"] > T0 + 75 * H)
 check("the route is kept", r["available"] and r["complete"] and r["path"])
 check("degraded", r["degraded"] is True)
-check("with the plain warning", OPT.FORECAST_ENDS in r["warnings"])
+check("with the plain warning", any(map(OPT.is_forecast_end, r["warnings"])))
 
 r2 = OPT.optimize_course(DEF, "c", T0 + 2 * H, wf, avoid=False, emit_exploration=False,
                          time_budget_s=120, resolution="fast")
 check("(control) a route inside the forecast: no such warning",
-      r2["finish_epoch"] < T0 + 70 * H and OPT.FORECAST_ENDS not in r2["warnings"]
+      r2["finish_epoch"] < T0 + 70 * H and not any(map(OPT.is_forecast_end, r2["warnings"]))
       and OPT.FORECAST_STARTS_LATE not in r2["warnings"])
 r3 = OPT.optimize_course(DEF, "c", T0, LATE, avoid=False, emit_exploration=False,
                          time_budget_s=120, resolution="fast")
@@ -141,18 +141,18 @@ bundle = synthesis.synthesize(DEF, "c", T0 + 60 * H, ["gfs", "hrrr"], use_waves=
 print(f"     playbook: available={PB.get('available')} variants={len(PB.get('variants') or [])}")
 check("(control) a playbook was built", PB.get("available") and PB.get("variants"))
 check("the consensus carries degraded + the forecast warning",
-      PB["consensus"].get("degraded") and OPT.FORECAST_ENDS in PB["consensus"].get("warnings", []))
-check("every variant carries it", all(v.get("degraded") and OPT.FORECAST_ENDS in v.get("warnings", [])
+      PB["consensus"].get("degraded") and any(map(OPT.is_forecast_end, PB["consensus"].get("warnings", []))))
+check("every variant carries it", all(v.get("degraded") and any(map(OPT.is_forecast_end, v.get("warnings", [])))
                                       for v in PB["variants"]))
 check("the bundle: degraded, warning listed once",
-      bundle.get("degraded") and bundle.get("warnings", []).count(OPT.FORECAST_ENDS) == 1)
-check("…and on each bundle variant", all(OPT.FORECAST_ENDS in v.get("warnings", [])
+      bundle.get("degraded") and sum(w.startswith("Forecast ends ") for w in bundle.get("warnings", [])) == 1)
+check("…and on each bundle variant", all(any(map(OPT.is_forecast_end, v.get("warnings", [])))
                                           for v in bundle.get("variants") or [{}]))
 pbstore.PLAYBOOK_DIR = tempfile.mkdtemp()
 pbstore.save(bundle)
 row = pbstore.list_bundles()[0]
 check("the stored summary (what Deploy lists) carries it",
-      row.get("degraded") and OPT.FORECAST_ENDS in row.get("warnings", []))
+      row.get("degraded") and any(map(OPT.is_forecast_end, row.get("warnings", []))))
 
 print("5) the v2 plays' health reaches the bundle too (Codex on #200, round 3)")
 # the nominal finishes ~+11.6 h inside a forecast to +11 h (hourly, so it counts to +12 h); a
@@ -184,12 +184,12 @@ print(f"     consensus finish +{(PB['consensus'].get('total_hours') or 0):.1f} h
       f"{len(plays5)} plays, {len(bad)} past the forecast: {[e['id'] for e in bad]}")
 check("(control) the nominal stays inside the forecast", not PB["consensus"].get("degraded"))
 check("(control) at least one play runs past it", bad)
-check("each play keeps its own health", all(OPT.FORECAST_ENDS in e.get("warnings", []) for e in bad))
+check("each play keeps its own health", all(any(map(OPT.is_forecast_end, e.get("warnings", []))) for e in bad))
 check("the bundle is degraded because of it", b5.get("degraded") is True)
 check("…and names the play in its warning",
-      any(w.startswith(bad[0]["name"] + ":") and OPT.FORECAST_ENDS in w for w in b5.get("warnings", []))
+      any(w.startswith(bad[0]["name"] + ":") and OPT.is_forecast_end(w) for w in b5.get("warnings", []))
       if bad else False)
-check("the bundle's play carries it", any(p.get("degraded") and OPT.FORECAST_ENDS in p.get("warnings", [])
+check("the bundle's play carries it", any(p.get("degraded") and any(map(OPT.is_forecast_end, p.get("warnings", [])))
                                           for p in b5.get("plays") or []))
 
 print("6) the held side comes from the series actually used (Codex on #200, round 3)")
@@ -206,7 +206,34 @@ check("+30 h at the boat: GFS's last frame, held at its END", d6 and d6.get("hel
 r6 = OPT.optimize_course(DEF, "c", T0 + 16 * H, WF6, avoid=False, emit_exploration=False,
                          time_budget_s=120, resolution="fast")
 check("the route says the forecast ENDS (not that it starts late)",
-      OPT.FORECAST_ENDS in r6["warnings"] and OPT.FORECAST_STARTS_LATE not in r6["warnings"])
+      any(map(OPT.is_forecast_end, r6["warnings"])) and OPT.FORECAST_STARTS_LATE not in r6["warnings"])
+
+print("7) #473: the warning says when, the window follows the boat, long windows are thinned")
+fe = r.get("forecast_end") or {}
+check("the route says when the forecast ended: GFS's last frame (+72 h)", fe.get("epoch") == T0 + 72 * H)
+check("…and how many hours short", fe.get("hours_short") == round((r["finish_epoch"] - (T0 + 72 * H)) / H))
+check("…first in the warnings, in plain words",
+      r["warnings"][0] == OPT.forecast_ends_text(T0 + 72 * H, r["finish_epoch"])
+      and r["warnings"][0].startswith("Forecast ends ") and "h before the finish." in r["warnings"][0])
+check("(control) no forecast_end inside the forecast", r2.get("forecast_end") is None)
+LONG = {"race_id": "far", "name": "Far", "zones": [], "courses": [{
+    "id": "c", "start": {"lat": 20.0, "lon": -150.0}, "marks": [],
+    "finish": {"points": [{"lat": 30.0, "lon": -150.0}]}}]}          # 600 nm
+from app import routerun  # noqa: E402
+polar = routerun.boat_inputs({}, polar_fixture.sr33())["boat_polar"]
+hrs = OPT.estimate_hours(LONG, "c", polar=polar, models=["gfs"])
+print(f"     600 nm on the fixture polar: {hrs:.0f} h (pace {OPT.estimate_speed_kn(polar):.1f} kn)")
+check("a 600 nm course gets more than 72 h of weather", hrs > 72)
+check("…and no more than the model reaches", hrs <= 384)
+import datetime as _dt  # noqa: E402
+from app.wind import windfield as WFM  # noqa: E402
+from app.wind.models import MODELS as _M  # noqa: E402
+cyc = _dt.datetime.fromtimestamp(T0 - 6 * H, _dt.timezone.utc)
+fh, cap = WFM._pick_fhrs(_M["gfs"], cyc, T0, T0 + hrs * H)
+vt = [_M["gfs"].valid_time(cyc, f) for f in fh]
+check(f"the long window is thinned to the frame budget ({len(fh)} frames), not cut",
+      cap is None and len(fh) <= WFM.MAX_FRAMES_PER_MEMBER)
+check("…and brackets both ends", vt[0] <= T0 and vt[-1] >= T0 + hrs * H)
 
 print("PASS" if ok else "FAIL")
 raise SystemExit(0 if ok else 1)

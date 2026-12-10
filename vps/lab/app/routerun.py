@@ -115,8 +115,10 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
         return {"available": False, "note": str(exc)}
     if not bbox:
         return {"available": False, "note": "No mark positions yet. Fix them in Course & Marks."}
+    auto_window = t_end is None and windfield is None     # #473: we sized it, we may resize it
     if t_end is None:
-        t_end = start_epoch + optimizer.estimate_hours(definition, course_id) * 3600
+        t_end = start_epoch + optimizer.estimate_hours(
+            definition, course_id, polar=binputs["boat_polar"], models=models) * 3600
     log = _Log(on_progress)
     phase = on_phase or (lambda _p: None)
     phase("weather")
@@ -125,28 +127,51 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
     skill, mweights, mbias = (venue_skill(definition, course_id, bbox, start_epoch, models, log.append)
                               if model_skill and windfield is None else ({"enabled": False}, None, None))
     extra = {"corrections": corrections} if corrections else {}   # #384 (only when asked)
-    wf = windfield if windfield is not None else build_windfield(
-        bbox, start_epoch, t_end, models=models,
-        ensemble_members=ensemble_members, on_progress=log.append,
-        model_weights=mweights, model_bias=mbias, fallback_tries=fallback_tries, **extra)
-    if getattr(wf, "corrections", None):
-        for line in corr_text(wf):
-            log.append("correction: " + line)
-    if not wf.loaded:
+
+    def weather_and_route(t_end, wf=None):
+        wf = wf if wf is not None else build_windfield(
+            bbox, start_epoch, t_end, models=models,
+            ensemble_members=ensemble_members, on_progress=log.append,
+            model_weights=mweights, model_bias=mbias, fallback_tries=fallback_tries, **extra)
+        if getattr(wf, "corrections", None):
+            for line in corr_text(wf):
+                log.append("correction: " + line)
+        if not wf.loaded:
+            return wf, None, None, None
+        if currents is not None and seastate is not None:
+            cur, waves = currents, seastate
+        else:
+            cur, waves = sea_fields(bbox, start_epoch, t_end, use_current=use_current,
+                                    use_waves=use_waves, offline=offline, say=log.append)
+        phase("routing")
+        result = optimizer.optimize_course(definition, course_id, start_epoch, wf, avoid=avoid,
+                                           source=chart_source, obstacles=obstacles,
+                                           leg_obstacles=leg_obstacles,
+                                           time_budget_s=time_budget_s, per_model=per_model,
+                                           resolution=resolution, cur=cur, waves=waves,
+                                           criticality=criticality, **binputs)
+        return wf, cur, waves, result
+
+    wf, cur, waves, result = weather_and_route(t_end, windfield)
+    if result is None:
         return {"available": False, "note": "No forecast could be loaded (not out yet, or no "
                 "internet).", "windfield": wf.status(), "log": log}
-    if currents is not None and seastate is not None:
-        cur, waves = currents, seastate
-    else:
-        cur, waves = sea_fields(bbox, start_epoch, t_end, use_current=use_current,
-                                use_waves=use_waves, offline=offline, say=log.append)
-    phase("routing")
-    result = optimizer.optimize_course(definition, course_id, start_epoch, wf, avoid=avoid,
-                                       source=chart_source, obstacles=obstacles,
-                                       leg_obstacles=leg_obstacles,
-                                       time_budget_s=time_budget_s, per_model=per_model,
-                                       resolution=resolution, cur=cur, waves=waves,
-                                       criticality=criticality, **binputs)
+    # #473: the route outran a window we sized and a model reaches further: load to the route's
+    # own ETA + 20% (within the models' reach) and route once more. Never at the cost of the
+    # first route: any failure keeps it, with a note.
+    try:
+        longer = longer_window(wf, result, start_epoch, t_end) if auto_window else None
+        if longer:
+            log.append(f"Route outran the weather window: loading to {_hm(longer)} and routing again")
+            phase("weather")
+            got = weather_and_route(longer)
+            if reaches_further(result, got[3]):
+                wf, cur, waves, result = got
+                t_end = longer
+            else:
+                log.append("Longer weather window didn't reach further: kept the first route")
+    except Exception as exc:  # noqa: BLE001
+        log.append(f"Longer weather window failed ({type(exc).__name__}): kept the first route")
     result["current"] = cur.status()
     result["waves"] = waves.status()
     result["model_skill"] = skill                # venue model-skill weights + scorecard (UI panel)
@@ -170,6 +195,62 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                 result["wave_grid"] = sg
     result["log"] = log
     return result
+
+
+SECOND_PASS_MARGIN = 1.2      # #473: the reload reaches the first route's ETA x this
+
+
+def _hm(epoch):
+    return f"{datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc):%d %b %H:%MZ}"
+
+
+def model_reach(wf):
+    """The latest valid time any loaded model's run reaches (its cycle + its horizon), or None."""
+    from .wind.models import MODELS
+    best = None
+    for m in getattr(wf, "meta", None) or []:
+        cyc, src = m.get("cycle") if isinstance(m, dict) else None, None
+        if cyc:
+            src = MODELS.get(str(m.get("model") or "").lower())
+        if not (cyc and src):
+            continue
+        try:                    # an Open-Meteo model's cycle is words ("open-meteo … (latest run)")
+            c = datetime.datetime.strptime(cyc, "%Y-%m-%d %HZ").replace(
+                tzinfo=datetime.timezone.utc)
+            t = c.timestamp() + src.horizon_for(c) * 3600.0
+        except (TypeError, ValueError):
+            continue
+        best = t if best is None or t > best else best
+    return best
+
+
+def reaches_further(first, second):
+    """Is the second-pass route better covered than the first (Codex on #487)? Available,
+    complete if the first was, and either no held end or a later forecast end. A partial reload
+    that ends sooner keeps the first route."""
+    if not (second and second.get("available")):
+        return False
+    if first.get("complete", True) and not second.get("complete", True):
+        return False
+    fe1, fe2 = first.get("forecast_end") or {}, second.get("forecast_end")
+    if not fe2:
+        return True
+    return float(fe2.get("epoch") or 0) > float(fe1.get("epoch") or 0)
+
+
+def longer_window(wf, result, start_epoch, t_end):
+    """#473: the window to reload to (epoch) when the route ran past the forecast's end only
+    because the window was too short, and a model reaches further; else None."""
+    fe = (result or {}).get("forecast_end")
+    finish = (result or {}).get("finish_epoch")
+    if not fe or not finish:
+        return None
+    reach = model_reach(wf)
+    if reach is None or reach <= t_end + 3600:
+        return None
+    want = start_epoch + (float(finish) - start_epoch) * SECOND_PASS_MARGIN
+    new_end = min(max(want, float(finish) + 3600), reach)
+    return new_end if new_end > t_end + 3600 else None
 
 
 def sea_fields(bbox, t_start, t_end, *, use_current=True, use_waves=True, offline=False, say=None):
@@ -214,12 +295,14 @@ def wind_grid(wf, bbox, start_epoch, finish_epoch, n_cells=WIND_GRID_CELLS):
     step = max(0.05, max(n - s, e - w) / n_cells)
     span = max(1.0, float(finish_epoch) - float(start_epoch))
     step_s = max(900.0, WIND_GRID_STEP_H * 3600.0)               # >= 15 min between frames
+    if span / step_s + 1 > WIND_GRID_MAX_FRAMES:                 # #473: a long route spreads its
+        step_s = span / (WIND_GRID_MAX_FRAMES - 1)               # frames to the finish
     n_times = min(WIND_GRID_MAX_FRAMES, max(2, int(span / step_s) + 1))
     times = [round(start_epoch + min(span, i * step_s)) for i in range(n_times)]
     if times[-1] < round(start_epoch + span):
         times.append(round(start_epoch + span))                  # always include the finish time
     frames = [on_route_frame(wf.sample_grid(t, step, bbox), bbox) for t in times]
-    return {"step_deg": round(step, 3), "step_h": WIND_GRID_STEP_H, "bbox": [n, s, w, e],
+    return {"step_deg": round(step, 3), "step_h": round(step_s / 3600.0, 2), "bbox": [n, s, w, e],
             "times": times, "frames": frames}
 
 

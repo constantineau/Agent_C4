@@ -452,7 +452,8 @@ def own_cases(route=True, say=None, boat=None):
             continue
         say(f"own {label}: routing on the gun forecast")
         # the weather window: the usual estimate, stretched for a race that ran long (#404)
-        t_end = gun + max(2 * optimizer.estimate_hours(d, cid), 1.25 * sailed) * 3600
+        est = optimizer.estimate_hours(d, cid, polar=boats_mod.polar_for(boat))
+        t_end = gun + max(2 * est, 1.25 * sailed) * 3600
         try:
             r = routerun.run_course(d, cid, gun, gun_sources(gun, context=f"valsuite:{rid}"),
                                     boat=boat, model_skill=False, briefing=False,

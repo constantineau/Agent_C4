@@ -71,12 +71,15 @@ def _v2_entries(v2):
 
 
 def _merged_warnings(routes):
-    """The warnings of these routes, in order, each once."""
+    """The warnings of these routes, in order, each once. The forecast-ended one once too: each
+    route names its own hours short (#473), the first one listed (the consensus's) stands."""
     out = []
     for r in routes:
         for w in (r or {}).get("warnings") or []:
-            if w not in out:
-                out.append(w)
+            if w in out or (w.startswith("Forecast ends ")
+                            and any(x.startswith("Forecast ends ") for x in out)):
+                continue
+            out.append(w)
     return out
 
 
@@ -657,7 +660,7 @@ def build_playbook(definition, course_id, start_epoch, models, ensemble_members=
     if skipped:
         return {"available": False, "skipped_marks": skipped,
                 "note": MISSING_MARKS.format(names=", ".join(skipped))}
-    hours = optimizer.estimate_hours(definition, course_id)
+    hours = optimizer.estimate_hours(definition, course_id, polar=boat_polar, models=models)
     # the v2 pace plays re-route the remainder after a +4h-late mark arrival — the field must
     # reach past the nominal window or those runs fall onto fallback wind
     t_end = start_epoch + (hours + (6 if v2_scenarios else 0)) * 3600

@@ -61,6 +61,7 @@ OLD_CHART = "Chart is out of date. Route doesn't check the shore."
 NO_COVER = "Chart doesn't cover the boat. Route doesn't check the shore."
 NO_LAND = "Chart has no land in it. Route doesn't check the shore."
 CHANGED_ABOARD = "Course changed aboard. Route doesn't check the shore."
+DOWNLOAD_H = float(os.environ.get("REROUTE_DOWNLOAD_H", "72"))   # #473: window past the cache
 SHORT_FORECAST = "Forecast ends before the finish. Later legs use its last hour."
 NO_BOAT = "Boat profile missing."
 NOT_DEPLOYED_BOAT = "Boat profile not from Deploy."
@@ -431,6 +432,16 @@ def _boat_info(b, source, received_at):
             "polar_cells": len(boats.polar_adjustments(b)), "draft_m": b.get("draft_m")}
 
 
+def window_hours(d, cid, polar, names, bbox, known, now):
+    """The re-route's weather window (h): the Lab's estimate from the boat's polar and the models'
+    reach (#473), but no further than the forecasts already aboard, or DOWNLOAD_H when they hold
+    less: the Orin never sets out to download a 10-day forecast."""
+    hours = optimizer.estimate_hours(d, cid, polar=polar, models=names)
+    until = W.cached_until(names, bbox, known, now=now) if bbox else None
+    held = (until - now) / 3600.0 if until else 0.0
+    return min(hours, max(DOWNLOAD_H, held))
+
+
 def pick_polar(carried, boat, boat_info):
     """The polar to route on → (block, "deploy" | "orin") or (None, None) (#304).
 
@@ -522,14 +533,15 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
     if len(plan_pts) >= 2:
         known.append(lab_plume._bbox_for({"path": plan_pts}))      # the plume's own box
     known += W.load_boxes(STATE_DIR)
-    t_end = now + optimizer.estimate_hours(d, cid) * 3600
     names_req = [m for m in (req.get("models") or MODELS)]
 
     say("online — new forecasts may download" if online else "offline — using saved forecasts")
     budget = W.Budget(online)
     bbox, why = W.choose_bbox(need, known, online)
+    t_end = now + window_hours(d, cid, polar, names_req, bbox, known, now) * 3600
     sources = W.sources_for(names_req, budget, bbox, now, t_end, known,
-                            corrections=req.get("corrections"))
+                            corrections=req.get("corrections"),
+                            download_until=now + DOWNLOAD_H * 3600)   # #473: live downloads ≤ 72 h
     # one load, one route: a model whose live download comes out short falls back to its best
     # cached cycle inside the loader (GribSource.prev_cycle); everything that loaded fine is kept
     res = routerun.run_course(

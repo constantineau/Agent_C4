@@ -133,7 +133,9 @@ const Study = (function () {
     if (!r) return "";
     if (!r.available) return `<div class="placeholder">Study not run: ${esc(r.note || "unavailable")}</div>`;
     const spread = r.spread_min != null ? `Finish spread ${Math.round(r.spread_min)} min.` : "";
-    return `<div class="st-sum"><b>${r.finished} of ${r.rows.length} runs finished.</b> ${esc(spread)}
+    // #473: the forecast ran out before the finish: a banner on top
+    const fe = r.forecast_warning ? `<div class="pill bad fc-end" style="display:block;margin-bottom:8px;text-align:left;font-weight:600">⚠ ${esc(r.forecast_warning)}</div>` : "";
+    return `${fe}<div class="st-sum"><b>${r.finished} of ${r.rows.length} runs finished.</b> ${esc(spread)}
         ${esc(sidesText(r.sides))}</div>
       ${corrText(r) ? `<div class="muted st-note">Corrected: ${esc(corrText(r))}</div>` : ""}
       <div class="muted st-note">${esc(r.agreement_note || "")}</div>
