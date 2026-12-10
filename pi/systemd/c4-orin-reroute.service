@@ -21,7 +21,8 @@ Environment=REROUTE_ALLOW_FROM=10.10.10.1,127.0.0.1
 # One download layer on the boat: the onboard plume's GRIB cache.
 Environment=GRIB_CACHE=/home/agent-c4/c4-plume/gribcache
 Environment=REROUTE_DIR=/home/agent-c4/c4-reroute
-# Boat data from the checkout; an edited boat profile in c4-reroute/ingested/boats/ wins.
+# The boat profile comes from the Deploy push, else a copy put in c4-reroute/ingested/boats/.
+# The checkout's bundled profiles (BOATS_DIR) only top up such a copy, never stand in (#483).
 Environment=INGESTED_DIR=/home/agent-c4/c4-reroute/ingested
 Environment=BOATS_DIR=/home/agent-c4/Agent_C4/vps/lab/boats
 # The boat this Orin re-routes (its boat id) goes in /etc/c4/reroute.env as REROUTE_BOAT=<id>.

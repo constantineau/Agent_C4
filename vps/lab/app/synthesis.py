@@ -865,11 +865,20 @@ def synthesize(definition, course_id, start_epoch, models, ensemble_members=0, t
         boat_polar = boats.polar_for(boat)
     boat_model = _boat_model(boat, boat_polar)
     from . import boats as _boats, optimizer as _optm
-    with _optm.boat_tack_cost(_boats.tack_cost_s(boat)):     # the boat's own tack cost (#305)
+    # the boat's own tack cost (#305) and sail-change cost (#483)
+    with _optm.boat_costs(_boats.tack_cost_s(boat), _boats.peel_cost_s(boat),
+                          _boats.peel_hold_tol(boat)):
         return _synthesize(definition, course_id, start_epoch, models, ensemble_members,
                            time_budget_s, jib_crossovers, sail_config, helm_factor, use_waves,
                            polar_adjustments, wave_coeffs, fan_depth, chart, boat_polar, boat,
                            boat_model, routed_on)
+
+
+def _maneuver_costs():
+    """The tack and sail-change costs in effect for this run (set by `synthesize`)."""
+    from . import optimizer as _optm
+    return {"tack_cost_s": _optm.tack_cost_s(), "peel_cost_s": _optm.peel_cost_s(),
+            "peel_hold_tol": _optm.peel_hold_tol()}
 
 
 def _synthesize(definition, course_id, start_epoch, models, ensemble_members, time_budget_s,
@@ -957,7 +966,10 @@ def _synthesize(definition, course_id, start_epoch, models, ensemble_members, ti
         "routing": {"helm_factor": helm_factor, "polar_adjustments": polar_adjustments or [],
                     "wave_coeffs": wave_coeffs, "jib_crossovers": jib_crossovers or [],
                     "sail_config": sail_config, "use_waves": bool(use_waves),
-                    "polar": BPm.summary(boat_polar)},
+                    "polar": BPm.summary(boat_polar),
+                    # the maneuver costs in effect for these routes (the boat's, else the
+                    # router's): the debrief's best route pays the same (#305, #483)
+                    **_maneuver_costs()},
         # the chart and no-go depth every route above was built on (#149); Deploy sends this chart
         "chart": {"source": chart["source"], "safety_depth_m": chart["safety_depth"]},
         # the common forecast the plan was built on → the onboard forecast-drift branch trigger

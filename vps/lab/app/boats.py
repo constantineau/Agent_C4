@@ -18,6 +18,8 @@ EDITED_DIR = os.path.join(os.environ.get("INGESTED_DIR", "/srv/ingested"), "boat
 ACTIVE_KEY = "active_boat"
 _SAVE_LOCK = threading.RLock()        # one writer at a time; update_fields reads + writes under it
 # profile fields added after edited copies existed (#305): a copy without one takes its seed's
+# (not peel_cost_s / peel_hold_tol, #483: cleared in the Lab, they mean the router's default, and
+# a seed top-up would bring the seed's value back)
 SEED_CONSTANTS = ("loa_m", "tack_cost_s", "sail_families", "hardware")  # hardware: #313
 
 
@@ -67,27 +69,31 @@ def _bundled(bid):
     return None
 
 
+def top_up(d, bid):
+    """Edited copy `d` of boat `bid` with what its bundled seed adds (in place, returned): only
+    fields the copy lacks, never the copy itself replaced by the seed."""
+    # boat constants added to the profile after this copy was saved (#305): its
+    # bundled seed's values, until the owner sets their own
+    missing = [k for k in SEED_CONSTANTS if k not in d]
+    seed = _bundled(bid) if missing else None
+    for k in missing:
+        if seed and k in seed:
+            d[k] = seed[k]
+    if "polar_files" not in d and not d.get("cert_polar"):
+        # an edited copy saved before the profile named its own polar files (#303): the
+        # boat's polar files come from its bundled seed, never from a default. An
+        # explicit empty `polar_files` is the owner's word (no polar) and stands.
+        seed = _bundled(bid)
+        if seed and isinstance(seed.get("polar_files"), dict) and seed["polar_files"]:
+            d["polar_files"] = dict(seed["polar_files"])
+    return d
+
+
 def get_boat(bid):
     for f in _files():
         d = _load(f)
         if d and (d.get("boat_id") or os.path.splitext(os.path.basename(f))[0]) == bid:
-            if os.path.dirname(f) != BUNDLED_DIR:
-                # boat constants added to the profile after this copy was saved (#305): its
-                # bundled seed's values, until the owner sets their own
-                missing = [k for k in SEED_CONSTANTS if k not in d]
-                seed = _bundled(bid) if missing else None
-                for k in missing:
-                    if seed and k in seed:
-                        d[k] = seed[k]
-            if "polar_files" not in d and not d.get("cert_polar") \
-                    and os.path.dirname(f) != BUNDLED_DIR:
-                # an edited copy saved before the profile named its own polar files (#303): the
-                # boat's polar files come from its bundled seed, never from a default. An
-                # explicit empty `polar_files` is the owner's word (no polar) and stands.
-                seed = _bundled(bid)
-                if seed and isinstance(seed.get("polar_files"), dict) and seed["polar_files"]:
-                    d["polar_files"] = dict(seed["polar_files"])
-            return d
+            return d if os.path.dirname(f) == BUNDLED_DIR else top_up(d, bid)
     return None
 
 
@@ -225,6 +231,25 @@ def tack_cost_s(b):
     try:
         v = float((b or {}).get("tack_cost_s"))
         return v if 0 <= v <= 600 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def peel_cost_s(b):
+    """Boat `b`'s sail-change cost in seconds (#483), or None → the optimizer's ROUTE_PEEL_COST_S."""
+    try:
+        v = float((b or {}).get("peel_cost_s"))
+        return v if 0 <= v <= 600 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def peel_hold_tol(b):
+    """Boat `b`'s sail-change hysteresis (#483): the fraction of speed the sail up may fall below
+    the best sail before the route changes it, or None → the optimizer's ROUTE_PEEL_HOLD_TOL."""
+    try:
+        v = float((b or {}).get("peel_hold_tol"))
+        return v if 0 <= v <= 0.5 else None
     except (TypeError, ValueError):
         return None
 
