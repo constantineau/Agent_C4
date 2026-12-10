@@ -328,7 +328,6 @@ def _build_lmhofs(bbox, t_start, t_end, log):
 
     import time
     want = _cycle_for(t_start)              # the newest posted cycle: a new one is a new key
-    times, ends = _slice_times(t_start, t_end, want)
     key = (CACHE_VERSION, want.strftime("%Y%m%d%H"), round(s, 2), round(n, 2), round(w, 2),
            round(e, 2), int(t_start), int(t_end), STEP_H, MAX_SLICES)
     hit = _cache_get(key, time.time())
@@ -342,6 +341,7 @@ def _build_lmhofs(bbox, t_start, t_end, log):
         import datetime
         cyc = want - datetime.timedelta(hours=6 * back)
         cyc_ep = cyc.replace(tzinfo=datetime.timezone.utc).timestamp()
+        times, ends = _slice_times(t_start, t_end, cyc)    # this cycle's own reach (Codex #487)
         lons = lats = None
         slices = []
         for tt in times:

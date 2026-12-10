@@ -156,16 +156,22 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
     if result is None:
         return {"available": False, "note": "No forecast could be loaded (not out yet, or no "
                 "internet).", "windfield": wf.status(), "log": log}
-    longer = longer_window(wf, result, start_epoch, t_end) if auto_window else None
-    if longer:
-        # #473: the route outran a window we sized and a model reaches further: load to the
-        # route's own ETA + 20% (within the models' reach) and route once more
-        log.append(f"Route outran the weather window: loading to {_hm(longer)} and routing again")
-        phase("weather")
-        got = weather_and_route(longer)
-        if got[3] is not None and got[3].get("available"):
-            wf, cur, waves, result = got
-            t_end = longer
+    # #473: the route outran a window we sized and a model reaches further: load to the route's
+    # own ETA + 20% (within the models' reach) and route once more. Never at the cost of the
+    # first route: any failure keeps it, with a note.
+    try:
+        longer = longer_window(wf, result, start_epoch, t_end) if auto_window else None
+        if longer:
+            log.append(f"Route outran the weather window: loading to {_hm(longer)} and routing again")
+            phase("weather")
+            got = weather_and_route(longer)
+            if got[3] is not None and got[3].get("available"):
+                wf, cur, waves, result = got
+                t_end = longer
+            else:
+                log.append("Longer weather window didn't load: kept the first route")
+    except Exception as exc:  # noqa: BLE001
+        log.append(f"Longer weather window failed ({type(exc).__name__}): kept the first route")
     result["current"] = cur.status()
     result["waves"] = waves.status()
     result["model_skill"] = skill                # venue model-skill weights + scorecard (UI panel)
@@ -208,8 +214,12 @@ def model_reach(wf):
             src = MODELS.get(str(m.get("model") or "").lower())
         if not (cyc and src):
             continue
-        c = datetime.datetime.strptime(cyc, "%Y-%m-%d %HZ").replace(tzinfo=datetime.timezone.utc)
-        t = c.timestamp() + src.horizon_for(c) * 3600.0
+        try:                    # an Open-Meteo model's cycle is words ("open-meteo … (latest run)")
+            c = datetime.datetime.strptime(cyc, "%Y-%m-%d %HZ").replace(
+                tzinfo=datetime.timezone.utc)
+            t = c.timestamp() + src.horizon_for(c) * 3600.0
+        except (TypeError, ValueError):
+            continue
         best = t if best is None or t > best else best
     return best
 

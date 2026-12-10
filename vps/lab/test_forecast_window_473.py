@@ -239,3 +239,60 @@ def test_no_second_pass_when_the_caller_set_the_window(monkeypatch):
     RR.run_course(_course(600), "c", start, ["gfs"], boat_polar=_polar(6.0), t_end=start + 72 * H,
                   model_skill=False, briefing=False, grids=False)
     assert len(calls) == 1                                    # the Orin's own window stands
+
+
+# ---- Codex on #487 ---------------------------------------------------------------------------------
+def test_an_open_meteo_cycle_never_breaks_the_reach():
+    from app import routerun as RR
+    wf = _WF(T0, cycle="open-meteo ncep_rrfs_conus (latest run)", model="rrfs")
+    assert RR.model_reach(wf) is None
+    wf.meta.append({"model": "gfs", "cycle": "2027-01-15 00Z"})
+    assert RR.model_reach(wf) == _cyc_epoch() + 384 * H
+
+
+def test_a_failed_second_pass_keeps_the_first_route(monkeypatch):
+    from app import routerun as RR, wind as W, current as CUR, wave as WAV
+    start = _cyc_epoch() + 6 * H
+    calls = []
+
+    def fake_build(bbox, t0, t1, **k):
+        calls.append(t1)
+        if len(calls) > 1:
+            raise RuntimeError("download blew up")
+        return _WF(t1)
+
+    monkeypatch.setattr(W, "build_windfield", fake_build)
+    monkeypatch.setattr(RR.optimizer, "optimize_course", lambda d, c, s, wf, **k: {
+        "available": True, "finish_epoch": s + 120 * H, "path": [], "legs": [], "warnings": ["x"],
+        "forecast_end": {"epoch": wf.t_end, "hours_short": 48}})
+    monkeypatch.setattr(RR, "sea_fields", lambda *a, **k: (CUR.ZeroCurrent(), WAV.ZeroWave()))
+    monkeypatch.setattr(RR.optimizer, "estimate_hours", lambda *a, **k: 72.0)
+    r = RR.run_course(_course(600), "c", start, ["gfs"], boat_polar=_polar(6.0),
+                      model_skill=False, briefing=False, grids=False)
+    assert len(calls) == 2 and r["available"] and r["forecast_end"]["hours_short"] == 48
+    assert any("kept the first route" in m for m in r["log"])
+
+
+def test_lmhofs_fallback_cycle_uses_its_own_reach(monkeypatch):
+    from app import current as CUR, seasource
+    newest = dt.datetime(2027, 1, 15, 12)
+    older = newest - dt.timedelta(hours=6)
+    t0 = newest.replace(tzinfo=dt.timezone.utc).timestamp()
+    t1 = t0 + 118 * H                       # inside the newest cycle's 120 h, past the older one's
+    grid = [[0.5, 0.5], [0.5, 0.5]]
+
+    def fake_fetch(url, bbox, want_axes):
+        if f"t{newest.hour:02d}z" in url:
+            raise OSError("not posted")
+        return ([-86.0, -85.0], [43.0, 44.0], grid, grid) if want_axes else (grid, grid)
+
+    monkeypatch.setattr(CUR, "_fetch", fake_fetch)
+    monkeypatch.setattr(CUR, "_cycle_for", lambda epoch, now=None: newest)
+    monkeypatch.setattr(CUR, "_cache", {})
+    f = CUR._build_lmhofs((44.0, 43.0, -86.0, -85.0), t0, t1, lambda *_: None)
+    reach = older.replace(tzinfo=dt.timezone.utc).timestamp() + 120 * H
+    assert f is not None and f.meta["cycle"].endswith("06Z")
+    assert f.meta.get("ends") == reach == f.epochs[-1]
+    assert f.current_at(43.5, -85.5, reach + 2 * H) == (0.0, 0.0)       # not held to the finish
+    notes = seasource.data_block(f, None)["notes"]
+    assert any(n.startswith("Current ends ") and "No current after that." in n for n in notes)
