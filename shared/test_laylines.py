@@ -55,3 +55,23 @@ def test_wind_over_water_matches_the_optimizer_formula():
     tws, twd = LL.wind_over_water(10.0, 0.0, 180.0, 1.0)
     assert tws == pytest.approx(9.0) and near(twd, 0.0)
     assert LL.wind_over_water(10.0, 0.0, 180.0, 0.0) == (10.0, 0.0)
+
+
+def test_leeway_model_from_heel_and_speed():
+    # coeff 10, 20 deg heel at 6 kn -> 10 * 20 / 36 = 5.56 deg; heel either side gives the same
+    assert LL.leeway_model(20.0, 6.0, 10.0) == pytest.approx(5.556, abs=0.01)
+    assert LL.leeway_model(-20.0, 6.0, 10.0) == pytest.approx(5.556, abs=0.01)
+    assert LL.leeway_model(30.0, 1.0, 10.0) == LL.LEEWAY_MAX_DEG          # capped
+    assert LL.leeway_model(None, 6.0, 10.0) is None
+    assert LL.leeway_model(20.0, 6.0, None) is None
+
+
+def test_course_through_water_slides_to_leeward():
+    # wind on the starboard bow (from 045): the boat slides to port of its heading 000
+    assert near(LL.course_through_water(0.0, 45.0, 5.0), 355.0)
+    # wind on the port bow (from 315): to starboard
+    assert near(LL.course_through_water(0.0, 315.0, 5.0), 5.0)
+    # no leeway, no wind, or head to wind: the heading
+    assert near(LL.course_through_water(10.0, 45.0, 0.0), 10.0)
+    assert near(LL.course_through_water(10.0, None, 5.0), 10.0)
+    assert near(LL.course_through_water(10.0, 10.0, 5.0), 10.0)

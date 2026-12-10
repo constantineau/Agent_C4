@@ -3,7 +3,9 @@
        last N minutes (`bounds`): the range the laylines have swung through;
      - the plain laylines at the wind now, dashed;
      - the laylines over the ground with the measured current (`ground`), solid, in another colour.
-   With no current (or none the boat can measure) there are no solid lines and the legend says why.
+   With no current (or none the boat can measure) there are no solid lines and the legend says why;
+   with no fan the legend gives the engine's `bounds_note`. A current measured upwind with no
+   leeway to take off is marked rough (#469).
    The map is north-up with equal nm scales on both axes, so a bearing draws as itself: the caller
    passes the mark's pixel point (already on the course's longitude axis, lonaxis.js, so 180° is
    handled there) and the ray length in pixels. Loaded by index.html ahead of dashboard.js
@@ -55,11 +57,12 @@
     if (!lay || !num(lay.starboard_from_mark)) return "";
     const parts = [];
     if (lay.bounds) parts.push("Shade = wind range, last " + Math.round(lay.bounds.window_min) + " min");
+    else if (lay.bounds_note) parts.push(lay.bounds_note.replace(/\.$/, ""));   // why there is no shade (#469)
     parts.push("Dashed = laylines");
     const c = lay.current;
     if (c && lay.ground && (num(lay.ground.starboard_from_mark) || num(lay.ground.port_from_mark))) {
       parts.push("Solid = with current (" + c.drift_kn.toFixed(1) + " kn to " +
-        String(Math.round(c.set_deg) % 360).padStart(3, "0") + "°)");
+        String(Math.round(c.set_deg) % 360).padStart(3, "0") + "°" + (c.rough ? ", rough" : "") + ")");
     } else if (c) {
       parts.push("Current too strong to lay the mark");
     } else {

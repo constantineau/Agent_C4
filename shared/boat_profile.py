@@ -68,6 +68,9 @@ class BoatProfile:
     loa_m: Optional[float] = None
     # Seconds a tack or gybe costs this boat on a route (#305). None → the optimizer's default.
     tack_cost_s: Optional[float] = None
+    # Leeway model coefficient (#469): leeway deg = this x heel deg / boat speed kn^2. The engine
+    # takes leeway off before it reads the current. None -> a generic keelboat value.
+    leeway_coeff: Optional[float] = None
     # The boat's own sail names (#305). Logic keys on each sail's family (shared/sail_vocab.py),
     # read from the usual shorthand (J1 jib, G1 genoa, A3 asym, S2 sym, C0, SS) or set here in
     # `sail_families` {name: jib|genoa|code0|staysail|asym|sym} for a name that doesn't say.
@@ -180,7 +183,7 @@ def shape_errors(d) -> list:
         errs.append("bad boat_id")
     if not _num(d.get("draft_m")):
         errs.append("bad draft_m")
-    for k in ("safety_margin_m", "helm_factor", "loa_m", "tack_cost_s"):
+    for k in ("safety_margin_m", "helm_factor", "loa_m", "tack_cost_s", "leeway_coeff"):
         opt(k, _num)
     for k in ("name", "boat_class", "hull_type"):
         opt(k, lambda v: isinstance(v, str))
@@ -233,7 +236,7 @@ def validate(d: dict):
                 errors.append("safety_margin_m must be >= 0")
         except (TypeError, ValueError):
             errors.append("safety_margin_m is not a number")
-    for k, hi in (("loa_m", 100.0), ("tack_cost_s", 600.0)):
+    for k, hi in (("loa_m", 100.0), ("tack_cost_s", 600.0), ("leeway_coeff", 50.0)):
         v = d.get(k)
         if v is not None:
             try:
