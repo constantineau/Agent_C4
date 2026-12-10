@@ -345,7 +345,7 @@ body {
 .conf { font-size:12px; color:var(--muted); font-weight:600; }
 .briefme { margin-left:auto; background:var(--panel2); border:1px solid var(--accent);
   color:var(--accent); border-radius:9px; padding:8px 12px; font-size:12px; font-weight:700;
-  cursor:pointer; }
+  min-height:44px; min-width:44px; cursor:pointer; touch-action:manipulation; }   /* 44 px: Apple's min tap (#461) */
 .briefme.busy { opacity:.5; }
 
 /* ---------- detail slide-over (grid stays glanceable behind) ---------- */
@@ -357,7 +357,8 @@ body {
 .det-head { display:flex; align-items:center; gap:10px; padding:12px 14px;
   border-bottom:1px solid var(--line); }
 .det-back { background:var(--panel2); border:1px solid var(--line); color:var(--text);
-  border-radius:9px; padding:8px 14px; font-size:14px; font-weight:700; cursor:pointer; }
+  border-radius:9px; padding:8px 14px; font-size:14px; font-weight:700; cursor:pointer;
+  min-height:44px; min-width:44px; touch-action:manipulation; }   /* 44 px min tap (#461) */
 .det-name { font-size:15px; letter-spacing:1.5px; font-weight:800; }
 .det-status { margin-left:auto; display:inline-flex; align-items:center; gap:6px;
   font-size:11px; letter-spacing:1px; font-weight:800; }
@@ -386,10 +387,11 @@ body {
 @keyframes blink { 50% { opacity:0; } }
 .det-foot { display:flex; gap:8px; padding:12px 14px; border-top:1px solid var(--line); }
 .det-ask { flex:1; background:var(--panel2); border:1px solid var(--line); color:var(--text);
-  border-radius:9px; padding:10px 12px; font-size:14px; }
+  border-radius:9px; padding:10px 12px; font-size:14px; min-height:44px; }   /* 44 px (#461) */
 .det-ask::placeholder { color:var(--muted); }
 .det-send { background:var(--accent); color:#04121f; border:none; border-radius:9px;
-  padding:0 16px; font-size:18px; font-weight:800; cursor:pointer; }
+  padding:0 16px; font-size:18px; font-weight:800; cursor:pointer;
+  min-height:44px; min-width:44px; touch-action:manipulation; }   /* 44 px (#461) */
 :root[data-theme="night"] .det-send { color:#1a0000; }
 
 /* PORTRAIT iPad (820x1180, 1024x1366): four tile columns plus the copilot column left each
@@ -685,5 +687,18 @@ body {
 .rt-labels { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0; }
 .rt-label { font-size:12px; font-weight:800; letter-spacing:.4px; padding:2px 8px; border-radius:999px;
   border:1px solid var(--watch); color:var(--watch); }
-/* portrait: the half cell is short; the button keeps its 48 px, the line keeps one row */
-@media (orientation: portrait) { .rt-say { -webkit-line-clamp:1; } .rt-last { display:none; } }
+/* portrait: the half cell is short (about 87 px inside) — too short for name, line and a 48 px
+   button stacked. The button keeps its 48 px; the line moves up beside the name (#461). */
+@media (orientation: portrait) {
+  .rt-last { display:none; }
+  .tile.rt-tile { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto;
+    align-content:space-between; column-gap:10px; row-gap:3px; }
+  .rt-tile > .t-head { display:contents; }
+  .rt-tile > .t-head > * { grid-row:1; align-self:center; }
+  .rt-tile .t-name { grid-column:1; }
+  .rt-tile > .rt-say { grid-row:1; grid-column:2; align-self:center; -webkit-line-clamp:1; }
+  .rt-tile .t-age { grid-column:3; }
+  .rt-tile .t-chip { grid-column:4; }
+  .rt-tile > :not(.t-head):not(.rt-say) { grid-column:1 / -1; }
+  .rt-tile > .rt-btn { margin-top:0; }
+}
