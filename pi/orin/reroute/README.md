@@ -48,9 +48,11 @@ wall off its meridian). The Lab still routes every leg on one course-wide mask (
    which loaded only part of their frames (`partial`), and how far the GRIB forecast reaches
    (`forecast_until`); a finish later than that warns "Forecast ends before the finish. Later legs
    use its last hour." The boat profile is the Lab's reviewed one from the Deploy push; `boat` names
-   the one used (id, version, source). Without it the Orin's own copy is used and the result warns
-   "Boat profile not from Deploy."; with none at all the run is refused: "No polar for this boat.
-   Re-route not run." The polar is the deployed boat's own (#304), carried with the profile;
+   the one used (id, version, source). Without it a profile copied aboard by hand (the Orin's
+   `INGESTED_DIR/boats/`) is used and the result warns "Boat profile not from Deploy."; with
+   neither the run is refused: "No boat profile aboard. Deploy from the Lab." The repo's bundled
+   profile (`BOATS_DIR`) is never used on its own (#483). With a profile but no polar: "No polar
+   for this boat. Re-route not run." The polar is the deployed boat's own (#304), carried with the profile;
    `polar` in the result names it (boat, source `files`/`cert`, version, and `from`: `deploy`, or
    `orin` for the profile's own files in this checkout, with "Boat polar not from Deploy.").
    A Pi from #320 on names the boat being sailed (`assets.session_boat`: the LOG session's boat,
@@ -150,7 +152,7 @@ Result (`c4.reroute/v1`):
 ```
 
 `boat.version` is a short hash of the profile's content: any edit gives a new one. `source` is
-`deploy` (the Lab's reviewed profile, pushed) or `orin` (the Orin's own copy, with a warning).
+`deploy` (the Lab's reviewed profile, pushed) or `orin` (a copy put aboard by hand, with a warning).
 
 If the optimizer stalls short of the finish, `complete` is false, `finish_eta` and `total_hours`
 are null, `vs_plan` is `{"available": false, "note": "Route incomplete."}` and the first warning is
@@ -202,7 +204,8 @@ iPad Re-route ──▶ Pi ──POST /run {…, definition, assets}──▶ Or
 - The Deploy tab's boat check shows what the Pi holds: "re-route: chart for <course> · boat sr33
   <version>".
 - The Orin uses the carried profile only if it is this boat's (`REROUTE_BOAT`), valid, and matches
-  its version. Otherwise its own copy, and the result says so.
+  its version. Otherwise a copy put aboard by hand (`INGESTED_DIR/boats/`), and the result says
+  so; with none, no re-route. Never the repo's bundled profile.
 
 `prep_chart.py` prints the same chart from the Lab container, for a look or a test:
 

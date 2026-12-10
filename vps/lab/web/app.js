@@ -1802,6 +1802,7 @@ function optBoatControls() {
         <option value="m" ${u === "m" ? "selected" : ""}>m</option>
       </select></label>
     <label title="How much of the polar speed this crew sails. 100% = full polar.">Helm % <input type="number" id="optHelm" step="1" min="30" max="100" value="${Math.round((ab.helm_factor ?? 1) * 100)}" style="width:58px" onchange="optSaveHelm()"></label>
+    ${typeof pcControlHtml === "function" ? pcControlHtml(ab) : ""}
     ${typeof mhControlHtml === "function" ? mhControlHtml(ab) : ""}
     <label>Charts
       <select id="optChart" onchange="optSetChart(this.value)">

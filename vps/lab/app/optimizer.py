@@ -37,31 +37,56 @@ FILL_NM = float(os.environ.get("C4_FORECAST_FILL_NM", "10"))
 GAPS_FILLED = "Forecast gaps filled from nearby."
 ROUTE_CONE_DEG = float(os.environ.get("ROUTE_CONE_DEG", "120"))    # prune headings >this° off the mark
 TACK_COST_S = float(os.environ.get("ROUTE_TACK_COST_S", "30"))     # time a tack/gybe costs (anti-over-tack)
-# ...unless the boat's profile gives its own (`tack_cost_s`, #305): set for one run by
-# `boat_tack_cost` (or optimize_course's `tack_cost_s`), read by `tack_cost_s()`.
-_TACK_S = contextvars.ContextVar("route_tack_cost_s", default=None)
+# ...unless the boat's profile gives its own (`tack_cost_s`, #305; `peel_cost_s` + `peel_hold_tol`,
+# #483): set for one run by `boat_costs` / `boat_tack_cost` (or optimize_course's kwargs), read by
+# `tack_cost_s()`, `peel_cost_s()` and `peel_hold_tol()`. None = the env default.
+_BOAT_COSTS = contextvars.ContextVar("route_boat_costs", default={})
 
 
 def tack_cost_s():
     """Seconds a tack/gybe costs on this run: the boat's own, else ROUTE_TACK_COST_S."""
-    v = _TACK_S.get()
+    v = _BOAT_COSTS.get().get("tack")
     return TACK_COST_S if v is None else v
 
 
-@contextlib.contextmanager
-def boat_tack_cost(seconds):
-    """Route everything inside on this boat's tack cost (None = keep the current one)."""
-    tok = None
+def peel_cost_s():
+    """Seconds a sail change costs on this run: the boat's own, else ROUTE_PEEL_COST_S."""
+    v = _BOAT_COSTS.get().get("peel")
+    return PEEL_COST_S if v is None else v
+
+
+def peel_hold_tol():
+    """How far the sail up may fall off the best sail before a change: the boat's, else env."""
+    v = _BOAT_COSTS.get().get("peel_tol")
+    return PEEL_HOLD_TOL if v is None else v
+
+
+def _cost(v, hi=None):
     try:
-        if seconds is not None and math.isfinite(float(seconds)) and float(seconds) >= 0:
-            tok = _TACK_S.set(float(seconds))
+        f = float(v)
     except (TypeError, ValueError):
-        tok = None
+        return None
+    return f if math.isfinite(f) and f >= 0 and (hi is None or f <= hi) else None
+
+
+@contextlib.contextmanager
+def boat_costs(tack_s=None, peel_s=None, peel_tol=None):
+    """Route everything inside on this boat's tack + sail-change costs (None = keep the current)."""
+    new = {k: v for k, v in (("tack", _cost(tack_s)), ("peel", _cost(peel_s)),
+                             ("peel_tol", _cost(peel_tol, 1.0))) if v is not None}
+    tok = _BOAT_COSTS.set({**_BOAT_COSTS.get(), **new}) if new else None
     try:
         yield
     finally:
         if tok is not None:
-            _TACK_S.reset(tok)
+            _BOAT_COSTS.reset(tok)
+
+
+def boat_tack_cost(seconds):
+    """Route everything inside on this boat's tack cost (None = keep the current one)."""
+    return boat_costs(tack_s=seconds)
+
+
 ISO_CURVES = int(os.environ.get("ROUTE_ISO_CURVES", "10"))         # frontier polylines emitted per leg (viz)
 ISO_PTS = int(os.environ.get("ROUTE_ISO_PTS", "60"))               # max points kept per frontier curve
 ISO_MAX = int(os.environ.get("ROUTE_ISO_MAX", "80"))               # cap on total frontier curves in a result
@@ -667,6 +692,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     FILL_NM stands in (`wind_filled` counts the path nodes sailed from on it); past that the route doesn't sail from that node,
     so a leg that needs it comes back `reached: False`."""
     TACK_COST_S = tack_cost_s()        # this boat's (the nested steps below read it)
+    PEEL_COST_S, PEEL_HOLD_TOL = peel_cost_s(), peel_hold_tol()    # and its sail changes (#483)
     # a tack's price in the prune ranking (#410): the real cost plus the noise margin unless
     # overridden; the low-maneuver variant multiplies the fixed LOWMAN base instead
     if maneuver_prune_mult != 1.0:
@@ -1947,9 +1973,10 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                     resolution="auto", cur=None, waves=None, helm_factor=1.0,
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
-                    leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False):
-    """`_optimize_course` (below) on the boat's own tack cost when `tack_cost_s` is given (#305)."""
-    with boat_tack_cost(tack_cost_s):
+                    leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False,
+                    peel_cost_s=None, peel_hold_tol=None):
+    """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483)."""
+    with boat_costs(tack_cost_s, peel_cost_s, peel_hold_tol):
         return _optimize_course(
             definition, course_id, start_epoch, wf, time_budget_s=time_budget_s,
             obstacles=obstacles, avoid=avoid, source=source, safety_depth=safety_depth,

@@ -18,7 +18,8 @@ EDITED_DIR = os.path.join(os.environ.get("INGESTED_DIR", "/srv/ingested"), "boat
 ACTIVE_KEY = "active_boat"
 _SAVE_LOCK = threading.RLock()        # one writer at a time; update_fields reads + writes under it
 # profile fields added after edited copies existed (#305): a copy without one takes its seed's
-SEED_CONSTANTS = ("loa_m", "tack_cost_s", "sail_families", "hardware")  # hardware: #313
+SEED_CONSTANTS = ("loa_m", "tack_cost_s", "peel_cost_s", "peel_hold_tol",  # peel: #483
+                  "sail_families", "hardware")  # hardware: #313
 
 
 def _files():
@@ -225,6 +226,25 @@ def tack_cost_s(b):
     try:
         v = float((b or {}).get("tack_cost_s"))
         return v if 0 <= v <= 600 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def peel_cost_s(b):
+    """Boat `b`'s sail-change cost in seconds (#483), or None → the optimizer's ROUTE_PEEL_COST_S."""
+    try:
+        v = float((b or {}).get("peel_cost_s"))
+        return v if 0 <= v <= 600 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def peel_hold_tol(b):
+    """Boat `b`'s sail-change hysteresis (#483): the fraction of speed the sail up may fall below
+    the best sail before the route changes it, or None → the optimizer's ROUTE_PEEL_HOLD_TOL."""
+    try:
+        v = float((b or {}).get("peel_hold_tol"))
+        return v if 0 <= v <= 0.5 else None
     except (TypeError, ValueError):
         return None
 

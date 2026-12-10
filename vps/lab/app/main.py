@@ -920,7 +920,7 @@ def get_boat(bid: str):
 
 
 # the single fields Gameplan "Boat & charts" edits one at a time (#436)
-BOAT_FIELDS = ("draft_m", "helm_factor", "air_draft_m", "safety_margin_m")
+BOAT_FIELDS = ("draft_m", "helm_factor", "air_draft_m", "safety_margin_m", "peel_cost_s")
 
 
 @app.post("/api/boats/{bid}/fields")
@@ -928,7 +928,7 @@ def update_boat_fields(bid: str, body: dict):
     """Set a few fields of boat `bid` without sending the whole profile back (#436): the merge
     happens here, under the save lock, so quick edits to Draft, Helm % and Mast height can't
     overwrite each other. Body {draft_m|draft_ft?, helm_factor?, air_draft_m?, safety_margin_m|
-    safety_margin_ft?}; null clears an optional field. Checked like POST /api/boats."""
+    safety_margin_ft?, peel_cost_s?}; null clears an optional field. Checked like POST /api/boats."""
     body = dict(body or {})
     for ft, m in (("draft_ft", "draft_m"), ("safety_margin_ft", "safety_margin_m")):
         if body.get(ft) is not None and body.get(m) is None:
@@ -955,6 +955,9 @@ def update_boat_fields(bid: str, body: dict):
     ad = body.get("air_draft_m")
     if ad is not None and not (boat_profile._num(ad) and 2 <= ad <= 80):
         return JSONResponse({"detail": "air_draft_m must be 2–80 m"}, status_code=400)
+    pc = body.get("peel_cost_s")
+    if pc is not None and not (boat_profile._num(pc) and 0 <= pc <= 600):
+        return JSONResponse({"detail": "peel_cost_s must be 0–600 s"}, status_code=400)
     warns = []
 
     def check(merged):

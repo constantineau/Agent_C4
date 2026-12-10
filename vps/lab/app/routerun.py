@@ -34,6 +34,8 @@ def boat_inputs(boat, boat_polar=None):
         "polar_adjustments": boats.polar_adjustments(boat),
         "wave_coeffs": boats.wave_coeffs(boat),
         "tack_cost_s": boats.tack_cost_s(boat),
+        "peel_cost_s": boats.peel_cost_s(boat),
+        "peel_hold_tol": boats.peel_hold_tol(boat),
     }
 
 

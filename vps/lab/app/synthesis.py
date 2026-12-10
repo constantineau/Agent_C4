@@ -865,7 +865,9 @@ def synthesize(definition, course_id, start_epoch, models, ensemble_members=0, t
         boat_polar = boats.polar_for(boat)
     boat_model = _boat_model(boat, boat_polar)
     from . import boats as _boats, optimizer as _optm
-    with _optm.boat_tack_cost(_boats.tack_cost_s(boat)):     # the boat's own tack cost (#305)
+    # the boat's own tack cost (#305) and sail-change cost (#483)
+    with _optm.boat_costs(_boats.tack_cost_s(boat), _boats.peel_cost_s(boat),
+                          _boats.peel_hold_tol(boat)):
         return _synthesize(definition, course_id, start_epoch, models, ensemble_members,
                            time_budget_s, jib_crossovers, sail_config, helm_factor, use_waves,
                            polar_adjustments, wave_coeffs, fan_depth, chart, boat_polar, boat,
