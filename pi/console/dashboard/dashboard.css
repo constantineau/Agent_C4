@@ -702,3 +702,54 @@ body {
   .rt-tile > :not(.t-head):not(.rt-say) { grid-column:1 / -1; }
   .rt-tile > .rt-btn { margin-top:0; }
 }
+
+/* ---- the race-locked sail chart (#501): view only. Sail buttons lit (in range at the live
+   wind) or dimmed (out of range, still tappable); the chart panel; the advice line. ---- */
+.sb-chip.lit:not(.on) { color:var(--text); border-color:var(--text); }
+.sb-chip.dim { opacity:.45; }
+.sb-chip.on.dim { opacity:.7; border-style:dashed; }   /* the set sail out of range: still clear */
+.sb-chip.chart { color:var(--accent); border-color:var(--accent); letter-spacing:.8px; }
+.sb-chip.chart[hidden] { display:none; }
+.sb-note.sc-note { font-size:13px; font-weight:700; color:var(--text); }
+.sb-note.sc-note.warn { color:var(--watch); }
+.sb-note.sc-note.none { color:var(--na); }
+.detail.sc-panel { width:min(96%,1100px); }
+.sc-wind { margin-left:auto; display:inline-flex; gap:18px; align-items:baseline;
+  font-size:12px; font-weight:700; color:var(--muted); letter-spacing:.6px; }
+.sc-wind b { font-size:26px; font-weight:800; color:var(--text); letter-spacing:0; margin-left:4px; }
+.sc-advice { margin:0; font-size:22px; font-weight:800; line-height:1.25; padding:10px 14px;
+  border-radius:10px; border:1px solid var(--ok); background:var(--ok-fill); color:var(--text); }
+.sc-advice.warn { border-color:var(--watch); background:var(--watch-fill); color:var(--watch); }
+.sc-advice.none { border-color:var(--line); background:var(--panel2); color:var(--muted); }
+.sc-advice:empty { display:none; }
+.sc-main { display:flex; gap:14px; min-height:0; }
+.sc-chart { flex:1 1 auto; min-width:0; }
+.sc-side { flex:0 0 220px; display:flex; flex-direction:column; gap:10px; }
+.sc-chips { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.sc-chips .sb-chip { min-height:56px; font-size:18px; }
+.sc-key { margin:0; font-size:12px; color:var(--muted); line-height:1.4; }
+.sc-foot { margin:auto 0 0; padding-top:10px; border-top:1px solid var(--line);
+  font-size:12px; color:var(--muted); line-height:1.4; }
+@media (orientation:portrait) {
+  .sc-main { flex-direction:column; }
+  .sc-side { flex:none; }
+  .sc-chips { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+.sc-svg { width:100%; height:auto; display:block; background:var(--panel2);
+  border:1px solid var(--line); border-radius:8px; }
+.sc-grid { stroke:var(--line); stroke-width:1; }
+.sc-lbl { fill:var(--muted); font-size:12px; font-weight:600; }
+.sc-shape { stroke-linejoin:round; }
+.sc-shape.set { fill-opacity:.5; stroke-width:3.5; }
+.sc-shape.lit { fill-opacity:.32; stroke-width:1.5; }
+.sc-shape.dim { fill-opacity:.1; stroke-width:1; stroke-opacity:.45; }
+.sc-name { fill:var(--text); font-size:16px; font-weight:800; pointer-events:none; }
+.sc-name.dim { opacity:.45; }
+.sc-cross { stroke:var(--text); stroke-opacity:.45; stroke-width:1; stroke-dasharray:4 4; }
+.sc-halo { fill:var(--text); fill-opacity:.15; }
+.sc-dot { fill:var(--text); stroke:var(--bg); stroke-width:3; }
+.sc-live.stale .sc-dot, .sc-live.stale .sc-halo { fill:var(--na); }
+.sc-live.stale .sc-cross { stroke:var(--na); }
+/* night: sail colours would spoil night vision; the shapes go to the theme's red, the state is
+   carried by fill strength and stroke weight */
+:root[data-theme="night"] .sc-shape { fill:var(--text); stroke:var(--text); }

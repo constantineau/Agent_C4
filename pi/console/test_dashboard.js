@@ -68,7 +68,7 @@ function load(local) {
   vm.createContext(ctx);
   ctx.__clock = () => nowMs;
   vm.runInContext("Date.now = function () { return __clock(); };", ctx);
-  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "laylines.js", "reroute.js", "reclog.js"])
+  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "laylines.js", "reroute.js", "reclog.js", "sailchart.js"])
     vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx, { filename: f });
   let D = null;
   ctx.__C4DashTest = (api) => { D = api; };
@@ -714,6 +714,62 @@ test("#305 any sail name the boat uses gets a button (spaces, long names), built
   ok(!/onclick="toggle(Flying|Gear)\(/.test(src), "sail buttons must not be inline-HTML onclick strings");
   ok(tapped === null, "no tap yet");
 });
+/* ---------------- #501: the race-locked sail chart lights the sail buttons ---------------- */
+const SQ = (a0, a1, t0, t1) => [[a0, t0], [a0, t1], [a1, t1], [a1, t0]];
+const SCV = (over) => Object.assign({ available: true, label: "Chart v3 · locked for Race 1",
+  chart: { version: 3, sails: [{ name: "J1", color: "#4f6bed", polygon: SQ(30, 90, 0, 10) },
+    { name: "J2", color: "#3fbf5f", polygon: SQ(30, 90, 8, 16) }, { name: "J3", color: "#36b9d6", polygon: SQ(30, 90, 16, 24) }] },
+  wind: { tws: 20, twa: 45, live: true }, flying: ["J2"],
+  advice: { line: "J2 is out of range here. Chart says J3.", level: "warn", lit: ["J3"], set: "J2" } }, over || {});
+function sailsBar(T) {
+  const got = {};
+  ["sbChips", "scChips"].forEach((id) => { T.ctx.document.getElementById(id).replaceChildren = (...kids) => { got[id] = kids; }; });
+  T.D.App.src = "live";
+  T.D.App.sailList = ["J1", "J2", "J3", "MAIN"];
+  T.D.App.sailState = { flying: ["J2"] };
+  T.D.renderSailsBar();
+  return { chips: (got.sbChips || []).map((b) => b.className), note: T.ctx.document.getElementById("sbNote"),
+    chart: T.ctx.document.getElementById("sbChart") };
+}
+test("#501 no chart aboard: the sail buttons are exactly as before, no CHART button", () => {
+  const T = load();
+  let r = sailsBar(T);
+  ok(r.chips.join() === "sb-chip,sb-chip on,sb-chip,sb-chip", "chips: " + r.chips.join());
+  ok(r.chart.hidden === true, "CHART button shown with no chart");
+  ok(r.note.textContent === "flying J2", "note: " + r.note.textContent);
+  T.D.App.sc = { available: false, note: "No sail chart aboard." }; T.D.App.scAt = T.now();
+  r = sailsBar(T);
+  ok(r.chips.join() === "sb-chip,sb-chip on,sb-chip,sb-chip" && r.chart.hidden === true, "available:false changed the bar");
+});
+test("#501 a locked chart: in-range sails lit, the rest dimmed, every one still a button; amber advice", () => {
+  const T = load();
+  T.D.App.sc = SCV(); T.D.App.scAt = T.now();
+  const r = sailsBar(T);
+  ok(r.chips.join() === "sb-chip dim,sb-chip on dim,sb-chip lit,sb-chip", "chips: " + r.chips.join());
+  ok(r.chart.hidden === false, "CHART button hidden with a chart aboard");
+  ok(r.note.textContent === "J2 is out of range here. Chart says J3.", "note: " + r.note.textContent);
+  ok(/sc-note warn/.test(r.note.className), "advice not amber: " + r.note.className);
+});
+test("#501 an old chart answer reads as no live wind: grey line, buttons not judged", () => {
+  const T = load();
+  T.D.App.sc = SCV(); T.D.App.scAt = T.now();
+  T.tick(25000);
+  const r = sailsBar(T);
+  ok(r.chips.join() === "sb-chip,sb-chip on,sb-chip,sb-chip", "chips judged on old wind: " + r.chips.join());
+  ok(r.note.textContent === "No live wind" && /none/.test(r.note.className), "note: " + r.note.textContent);
+});
+test("#501 the chart is read from /sail/chart; a failed read keeps the last answer", async () => {
+  const T = load();
+  T.D.App.src = "live";
+  pollAnswers(T, { "sail/chart": SCV() });
+  await T.D.fetchSailChart();
+  ok(T.ctx.fetchLog.some((f) => f.url === "/api/sail/chart"), "no GET /api/sail/chart");
+  ok(T.D.App.sc && T.D.App.sc.label === "Chart v3 · locked for Race 1", "answer not kept");
+  pollAnswers(T, {});
+  await T.D.fetchSailChart();
+  ok(T.D.App.sc && T.D.App.sc.available, "a failed read dropped the chart");
+});
+
 test("#335 another boat sailed: the PLAYS block says the playbook is whose, plays off", () => {
   const T = load();
   T.D.App.plays = { available: false, plays_off: true, note: "Playbook is for C4. Plays off." };

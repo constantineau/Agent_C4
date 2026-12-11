@@ -1,0 +1,104 @@
+"""The locked sail chart aboard, for the iPad's view-only chart and its sail buttons (#501 part 2).
+
+The chart comes aboard only one way: a race locks it in the Lab, and the Deploy push carries that
+locked copy inside the boat profile (vps/lab/app/orinassets.py → POST /reroute/assets, kept in
+orin-assets.json). This reads it from there, never from the boat library (which leaves the Lab's
+draft ashore) and never anything without a lock on it. It serves only the boat being sailed now:
+a push for another boat shows nothing.
+
+`get()` answers GET /sail/chart:
+
+    {available: true, chart: {version, sails, locked}, label: "Chart v3 · locked for Race 1",
+     wind: {tws, twa, live, note?, window_s}, flying: [...], advice: shared.sail_chart.advice(...)}
+    {available: false, note: "No sail chart aboard."}
+
+The wind is the last WINDOW_S of true wind, averaged (TWA as a vector, folded 0-180), so the dot
+and the advice don't flicker across a boundary; the advice also keeps the set sail in range a
+little past its edge (shared/sail_chart.STICK_*). Past the wind's dead limit the wind is null and
+the iPad says "No live wind". Everything is on the Pi: it works with no shore link.
+"""
+import math
+import time
+
+from shared import sail_chart as SC
+from shared import units
+
+from . import boatlib, datasource, matcher, onboard_conditions
+
+WINDOW_S = 30.0
+NO_CHART = "No sail chart aboard."
+TWS_PATH = "environment.wind.speedTrue"
+TWA_PATH = "environment.wind.angleTrueWater"
+MS_TO_KN = 1.943844
+
+
+def locked_chart():
+    """The race-locked chart the Deploy push carried for the boat being sailed, or None."""
+    pushed = boatlib._pushed()
+    if not pushed:
+        return None
+    if pushed.get("boat_id") != boatlib.current().get("boat_id"):
+        return None
+    chart = (pushed.get("profile") or {}).get("sail_chart")
+    if not isinstance(chart, dict) or not chart.get("locked") or SC.errors(chart):
+        return None
+    return chart
+
+
+def label(chart):
+    """'Chart v3 · locked for Race 1'."""
+    lk = chart.get("locked") or {}
+    return f"Chart v{chart.get('version')} · locked for {lk.get('race_name') or lk.get('race_id')}"
+
+
+def _recent(path, now, window):
+    try:
+        rows = datasource.active().series(path, 1) or []
+    except Exception:  # noqa: BLE001 — no archive read: fall back to the live value
+        return []
+    return [v for t, v in rows if v is not None and now - t <= window]
+
+
+def smooth_wind(now=None, window=WINDOW_S):
+    """(tws kn, twa deg signed, note) averaged over the last `window` s; (None, None, note) when the
+    live wind is past its dead limit or missing."""
+    s = onboard_conditions.get_strip() or {}
+    if s.get("tws") is None or s.get("twa") is None:
+        return None, None, "No live wind"
+    now = time.time() if now is None else now
+    tws = [v * MS_TO_KN for v in _recent(TWS_PATH, now, window)]
+    twa = [units.rad_to_signed_twa_deg(v) for v in _recent(TWA_PATH, now, window)]
+    out_tws = sum(tws) / len(tws) if tws else float(s["tws"])
+    if twa:
+        x = sum(math.cos(math.radians(a)) for a in twa)
+        y = sum(math.sin(math.radians(a)) for a in twa)
+        out_twa = math.degrees(math.atan2(y, x)) if (x or y) else float(s["twa"])
+    else:
+        out_twa = float(s["twa"])
+    return out_tws, units.signed_twa(out_twa), None
+
+
+def _flying():
+    st = matcher.get_sail_state() or {}
+    fly = st.get("flying")
+    if isinstance(fly, list):
+        return [f for f in fly if isinstance(f, str)]
+    return [st["hoisted"]] if isinstance(st.get("hoisted"), str) and st["hoisted"] else []
+
+
+def get(now=None):
+    chart = locked_chart()
+    if chart is None:
+        return {"available": False, "note": NO_CHART}
+    tws, twa, note = smooth_wind(now)
+    flying = _flying()
+    wind = {"tws": None if tws is None else round(tws, 1),
+            "twa": None if twa is None else round(SC.fold(twa), 1),
+            "live": tws is not None, "window_s": WINDOW_S}
+    if note:
+        wind["note"] = note
+    return {"available": True,
+            "chart": {"version": chart.get("version"), "sails": chart.get("sails"),
+                      "locked": chart.get("locked")},
+            "label": label(chart), "wind": wind, "flying": flying,
+            "advice": SC.advice(chart, tws, twa, flying)}

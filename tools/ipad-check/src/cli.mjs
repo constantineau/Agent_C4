@@ -42,8 +42,24 @@ const DETAIL_CONTROLS = [
 // tile's status lines
 const TILE_TEXTS = [".t-name", ".t-val", ".t-word", ".t-sub", ".rt-say", ".rt-land", ".rt-last"];
 
-// grid, then the detail slide-over of three tiles that carry the most text
-export const STATES = [{ id: "grid" }, { id: "detail-wind", tile: "wind" }, { id: "detail-data", tile: "data" }, { id: "detail-eta", tile: "eta" }];
+// grid, then the detail slide-over of three tiles that carry the most text, then the race-locked
+// sail chart (#501: the timeline has none, so the check adds SAIL_CHART to the frame)
+export const STATES = [{ id: "grid" }, { id: "detail-wind", tile: "wind" }, { id: "detail-data", tile: "data" }, { id: "detail-eta", tile: "eta" }, { id: "sail-chart", chart: true }];
+
+// a made-up locked chart in the shape GET /sail/chart answers (sail names as the replayed boat's)
+const sq = (a0, a1, t0, t1) => [[a0, t0], [a0, t1], [a1, t1], [a1, t0]];
+export const SAIL_CHART = {
+  available: true, label: "Chart v3 · locked for Check race",
+  chart: { version: 3, locked: { race_id: "check", race_name: "Check race" }, sails: [
+    { name: "J1", color: "#4f6bed", polygon: sq(30, 95, 0, 14) },
+    { name: "J2", color: "#3fbf5f", polygon: sq(30, 90, 12, 20) },
+    { name: "C0", color: "#f2c230", polygon: [[55, 3], [60, 10], [95, 13], [110, 6], [90, 2]] },
+    { name: "A3", color: "#e04a5a", polygon: sq(95, 180, 0, 22) },
+    { name: "S1", color: "#b36ad9", polygon: sq(130, 180, 4, 30) }] },
+  wind: { tws: 13, twa: 52, live: true, window_s: 30 }, flying: ["J1"],
+  advice: { line: "J1 or J2: either is fine.", level: "ok", lit: ["J1", "J2"], set: "J1", overlap: true },
+};
+const CHART_CONTROLS = [["sail chart back button", "#scBack"]];
 
 const HELP = `iPad check: the race console in WebKit on iPad profiles, on a Race Rewind replay.
 
@@ -206,6 +222,10 @@ async function main() {
           await pushFrame(page, mo.index);
           await page.waitForTimeout(2500);
           for (const state of STATES) {
+            if (state.chart) {
+              await pushFrame(page, mo.index, { "/sail/chart": SAIL_CHART });
+              await page.waitForTimeout(1500);
+            }
             const label = `${devId} ${mo.id} ${state.id}`;
             const file = `shots/${devId}__${mo.id}__${state.id}.png`;
             const row = { label, device: devId, moment: mo.id, state: state.id, frame: mo.index, frame_t: mo.t, file, problems: [] };
@@ -218,6 +238,15 @@ async function main() {
                 await page.waitForTimeout(1200);
                 opened = detailProblems(await page.evaluate(readDetail), { tile: state.tile, name: want });
               }
+              if (state.chart) {
+                await tapCenter(page, "#sbChart");
+                await page.waitForTimeout(1200);
+                const shown = await page.evaluate(() => {
+                  const p = document.getElementById("scPanel");
+                  return !!p && !p.hidden && p.getBoundingClientRect().width > 0 && !!p.querySelector("svg");
+                });
+                if (!shown) opened = [{ check: "tap", what: "the CHART button did not open the sail chart" }];
+              }
               if (opened?.length) {
                 // the tap did not open this tile's detail: measuring would judge the wrong screen
                 row.problems.push(...opened);
@@ -225,7 +254,10 @@ async function main() {
                 await page.evaluate(() => document.getElementById("detBack")?.click()).catch(() => {});
                 await page.waitForTimeout(500);
               } else {
-                const m = await page.evaluate(probe, state.tile
+                const chips = state.chart ? await page.evaluate(() => document.querySelectorAll("#scChips .sb-chip").length) : 0;
+                const m = await page.evaluate(probe, state.chart
+                  ? { controls: [...CHART_CONTROLS, ...Array.from({ length: chips }, (_, i) => [`sail chart button ${i + 1}`, `#scChips .sb-chip:nth-child(${i + 1})`])], tileSel: null, texts: [["sail chart advice", "#scAdvice"], ["sail chart footer", "#scFoot"]], tileTexts: [], innerControls: "" }
+                  : state.tile
                   ? { controls: DETAIL_CONTROLS, tileSel: null, texts: [["detail title", "#detName"], ["detail status", "#detStatus"]], tileTexts: [], innerControls: "" }
                   : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: [["commentary line", "#commFocus"]], tileTexts: TILE_TEXTS, innerControls: ".rt-btn" });
                 row.problems = judge(state, m);
@@ -234,11 +266,22 @@ async function main() {
                   await tapCenter(page, "#detBack");
                   await page.waitForTimeout(500);
                 }
+                if (state.chart) {
+                  await tapCenter(page, "#scBack");
+                  await page.waitForTimeout(500);
+                }
               }
             } catch (e) {
               row.problems.push({ check: "broke", what: `could not walk this screen: ${e.message.split("\n")[0].slice(0, 200)}` });
               // get back to the grid for the next screen
               await page.evaluate(() => document.getElementById("detBack")?.click()).catch(() => {});
+              await page.evaluate(() => document.getElementById("scBack")?.click()).catch(() => {});
+            }
+            if (state.chart) {
+              // back to no chart aboard, so the next moment's screens are judged as the timeline is
+              await page.evaluate(() => document.getElementById("scBack")?.click()).catch(() => {});
+              await pushFrame(page, mo.index, { "/sail/chart": { available: false, note: "No sail chart aboard." } });
+              await page.waitForTimeout(800);
             }
             row.problems.push(...errorProblems(errors), ...requestProblems(requests));
             errors = [];

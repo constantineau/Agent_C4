@@ -1,0 +1,180 @@
+"""#501 part 2: GET /sail/chart — the race-locked sail chart aboard, for the iPad.
+
+Pinned:
+  * nothing pushed, or a push with no chart, or an unlocked (draft) chart → {available: false};
+  * a push carrying the race-locked chart for the boat being sailed → the chart, its label
+    ("Chart v3 · locked for Race 1"), the averaged live wind and the chart's advice;
+  * a push for another boat shows nothing for this one;
+  * the wind is averaged over the last WINDOW_S (TWA as a vector, so a port/starboard run doesn't
+    average to a beat), older samples are left out, and a dead wind gives "No live wind";
+  * the crew-set sails (multi-select) drive the advice; the endpoint answers through the engine.
+"""
+import copy
+import json
+import os
+import tempfile
+import time
+
+import pytest
+
+_tmp = tempfile.mkdtemp()
+os.environ["DATA_SOURCE"] = "onboard"
+os.environ["ENGINE_DB"] = os.path.join(_tmp, "engine.db")
+os.environ["ARCHIVE_DB"] = os.path.join(_tmp, "archive.db")
+os.environ["ONBOARD_LIVE_WS"] = "false"
+os.environ.pop("LAB_URL", None)
+os.environ["BOAT_ID"] = "sr33"
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+
+from shared import boat_profile  # noqa: E402
+from shared import sail_chart as SC  # noqa: E402
+from app import boatlib, orinassets, sailchart_aboard as SA  # noqa: E402
+
+
+def sq(a0, a1, t0, t1):
+    return [[a0, t0], [a0, t1], [a1, t1], [a1, t0]]
+
+
+CHART = {"version": 3, "sails": [
+    {"name": "J1", "color": "#4f6bed", "polygon": sq(30, 90, 0, 10)},
+    {"name": "J2", "color": "#3fbf5f", "polygon": sq(30, 90, 8, 16)},
+    {"name": "J3", "color": "#36b9d6", "polygon": sq(30, 90, 16, 24)},
+    {"name": "A3", "color": "#e04a5a", "polygon": sq(90, 180, 0, 20)}]}
+
+
+def profile(bid="sr33"):
+    with open(os.path.join(REPO, "vps", "lab", "boats", "sr33.json")) as f:
+        p = json.load(f)
+    p["boat_id"] = bid
+    return p
+
+
+def push(boat):
+    body = {"schema": orinassets.SCHEMA, "race_id": "r", "course_id": "c", "chart": None,
+            "boat_id": boat["boat_id"], "boat": boat, "boat_version": boat_profile.version(boat),
+            "polar": None}
+    ok, why = orinassets.validate(body)
+    assert ok, why
+    orinassets._write(json.dumps({"received_at": time.time(), "assets": body}))
+    boatlib.bump()
+
+
+def locked(chart=CHART):
+    return SC.locked_copy(chart, "race-1", "Race 1", at=1, boat_id="sr33")
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    try:
+        os.remove(orinassets._path())
+    except OSError:
+        pass
+    boatlib.bump()
+    state = {"tws": 12.0, "twa": 45.0, "series": {}, "flying": ["J2"]}
+    monkeypatch.setattr(SA.onboard_conditions, "get_strip",
+                        lambda: {"tws": state["tws"], "twa": state["twa"]})
+
+    class Src:
+        def series(self, path, minutes):
+            return state["series"].get(path, [])
+    monkeypatch.setattr(SA.datasource, "active", lambda: Src())
+    monkeypatch.setattr(SA.matcher, "get_sail_state",
+                        lambda: {"flying": state["flying"], "hoisted": (state["flying"] or [None])[0]})
+    yield state
+    try:
+        os.remove(orinassets._path())
+    except OSError:
+        pass
+
+
+def test_nothing_aboard():
+    assert SA.get() == {"available": False, "note": SA.NO_CHART}
+
+
+def test_a_push_with_no_chart_or_a_draft_shows_nothing():
+    push(profile())
+    assert SA.get()["available"] is False
+    p = profile()
+    p["sail_chart"] = copy.deepcopy(CHART)          # the Lab's draft: never shown aboard
+    push(p)
+    assert SA.get()["available"] is False
+
+
+def test_the_locked_chart_with_wind_and_advice():
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p)
+    out = SA.get()
+    assert out["available"] is True
+    assert out["label"] == "Chart v3 · locked for Race 1"
+    assert [s["name"] for s in out["chart"]["sails"]] == ["J1", "J2", "J3", "A3"]
+    assert out["wind"]["live"] is True and out["wind"]["tws"] == 12.0 and out["wind"]["twa"] == 45.0
+    assert out["flying"] == ["J2"]
+    assert out["advice"]["line"] == "In J2. J3 from 16 kn. J1 below 10 kn."
+    assert out["advice"]["lit"] == ["J2"]
+
+
+def test_out_of_range_and_multi_select(clean):
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p)
+    clean["tws"] = 20.0
+    a = SA.get()["advice"]
+    assert a["line"] == "J2 is out of range here. Chart says J3." and a["level"] == "warn"
+    clean["flying"] = ["A3", "J2"]
+    clean["twa"] = -140.0                          # a port run
+    a = SA.get()["advice"]
+    assert a["set"] == "A3" and a["level"] == "ok"
+
+
+def test_another_boats_push_shows_nothing():
+    p = profile("bravo-x")
+    p["sail_chart"] = locked()
+    body_boat = p
+    push(body_boat)
+    # the kit is sr33, nothing else is sailing: current() is the pushed boat → shown
+    assert SA.get()["available"] is True
+    # a LOG on sr33 now: the push is for another boat
+    orig = boatlib.current
+    try:
+        boatlib.current = lambda: {"boat_id": "sr33", "name": "SR33", "from": "session"}
+        assert SA.get()["available"] is False
+    finally:
+        boatlib.current = orig
+
+
+def test_wind_is_averaged_and_old_samples_dropped(clean):
+    now = 1_800_000_000.0
+    kn = 1 / SA.MS_TO_KN
+    clean["series"] = {
+        SA.TWS_PATH: [(now - 100, 30 * kn), (now - 20, 10 * kn), (now - 10, 14 * kn)],
+        # a dead run wobbling port/starboard (radians, +/-178 deg): the vector mean stays a run
+        SA.TWA_PATH: [(now - 20, 3.1066), (now - 10, -3.1066)],
+    }
+    tws, twa, note = SA.smooth_wind(now)
+    assert note is None and abs(tws - 12.0) < 0.01
+    assert abs(abs(twa) - 180.0) < 0.5
+
+
+def test_dead_wind_says_no_live_wind(clean):
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p)
+    clean["tws"] = None
+    out = SA.get()
+    assert out["wind"]["live"] is False and out["wind"]["note"] == "No live wind"
+    assert out["advice"]["line"] == "No live wind" and out["advice"]["lit"] == []
+
+
+def test_the_engine_serves_it():
+    import sys
+    sys.path.insert(0, os.path.join(REPO, "pi", "engine"))
+    try:
+        import engine_app
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"engine app not importable here ({type(exc).__name__})")
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p)
+    assert engine_app.sail_chart_ep()["label"] == "Chart v3 · locked for Race 1"
