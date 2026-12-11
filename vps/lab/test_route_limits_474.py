@@ -257,6 +257,8 @@ def test_debrief_oracle_routes_on_the_frozen_limits():
     kw, _ = judge._oracle_boat_kwargs({"route_limits": {"max_hs_m": 1}},
                                       {"routing": {"helm_factor": 1.0}})
     assert kw["route_limits"] == {}          # frozen before limits: none, as it was routed
+    kw, src = judge._oracle_boat_kwargs({"route_limits": {"max_hs_m": 1}}, {})
+    assert src == "now" and kw["route_limits"] == {}     # no routing block at all: none either
 
 
 # ---- the Lab endpoints -------------------------------------------------------------------------
@@ -411,3 +413,82 @@ def test_a_boxed_in_branch_does_not_win_over_a_compliant_detour():
     assert r["reached"] and not r["limits"]["relaxed"]
     assert not r["limits"]["broken_s"]
     assert not any(band(p["lat"], p["lon"], p["t"]) for p in r["path"])
+
+
+
+# ---- Codex round 2 on #500 ---------------------------------------------------------------------
+def _fine(path, step_nm=0.02):
+    """Points every `step_nm` along a path (the patches below are narrower than a step)."""
+    out = []
+    for a, b in zip(path, path[1:]):
+        n = max(1, int(OPT._hav_nm(a["lat"], a["lon"], b["lat"], b["lon"]) / step_nm))
+        out += [(a["lat"] + (b["lat"] - a["lat"]) * k / n, a["lon"] + (b["lon"] - a["lon"]) * k / n)
+                for k in range(n + 1)]
+    return out
+
+
+def test_the_board_into_the_mark_keeps_out_of_big_seas():
+    """A mark under a mile away, fetched in one board, with a wall of 5 m sea across the middle of
+    that board and smaller sea round it: the route goes round, not straight through."""
+    mlat, mlon = SLAT, SLON + 0.8 / (60.0 * 0.7193)       # 0.8 nm east (cos 44 deg)
+
+    def patch(lat, lon):        # a wall of big sea 1.2 nm tall across the middle of the board
+        return abs(lat - SLAT) < 0.01 and SLON + 0.3 * (mlon - SLON) < lon < SLON + 0.7 * (mlon - SLON)
+
+    sea = PatchWaves(lambda lat, lon: 5.0 if patch(lat, lon) else 0.5)
+    free = OPT.route_leg(Field(lambda *a: False), OPT.POL.polars_stw(), SLAT, SLON, 0.0, mlat, mlon,
+                         waves=sea)
+    assert any(patch(*p) for p in _fine(free["path"]))     # unlimited: straight through it
+    with run_limits({"max_hs_m": 3}):
+        r = OPT.route_leg(Field(lambda *a: False), OPT.POL.polars_stw(), SLAT, SLON, 0.0,
+                          mlat, mlon, waves=sea)
+    assert r["reached"] and not r["limits"]["relaxed"]
+    # round it: nothing through its core (the checks sample a board every LIMIT_SAMPLE_NM, so a
+    # corner can be clipped by less than that)
+    core = lambda lat, lon: patch(lat, lon) and abs(lat - SLAT) < 0.005    # noqa: E731
+    assert not any(core(*p) for p in _fine(r["path"]))
+    assert not r["limits"]["broken_s"]
+
+
+def test_every_check_reads_the_wind_over_the_water():
+    """26 kn from the north over the ground, a 2 kn stream running south: 24 kn over the water,
+    which the boat sails in. A 25 kn limit is never hit, at the step start or its end."""
+    from app import current as CUR
+
+    class North26(Field):
+        def wind_at(self, lat, lon, t):
+            return (26.0, 0.0)
+
+    with run_limits({"max_tws_up_kn": 25, "max_tws_down_kn": 25}):
+        r = OPT.route_leg(North26(lambda *a: False), OPT.POL.polars_stw(), SLAT, SLON, 0.0,
+                          DLAT, DLON, cur=CUR.ConstantCurrent(180.0, 2.0))
+    assert r["reached"] and r["limits"]["hits"] == {} and r["limits"]["broken_s"] == {}
+
+
+def test_debrief_routes_on_the_frozen_limits_without_todays_race_override(monkeypatch):
+    from app import judge as JD
+    from app import current as CURMOD, wave as WAVEMOD
+    seen = []
+    t0 = 1_752_840_000.0
+    path = [{"lat": SLAT, "lon": SLON, "t": t0}, {"lat": DLAT, "lon": DLON, "t": t0 + 3600}]
+    oracle = {"available": True, "complete": True, "total_hours": 1.0, "path": path, "legs": []}
+
+    def spy(definition, *a, **k):
+        seen.append((definition.get("route_limits"), k.get("route_limits")))
+        return dict(oracle)
+
+    monkeypatch.setattr(JD, "_oracle_windfield", lambda *a, **k: (Blob(), "analyses"))
+    monkeypatch.setattr(JD.optimizer, "estimate_hours", lambda *a, **k: 4.0)
+    monkeypatch.setattr(JD.optimizer, "optimize_course", spy)
+    monkeypatch.setattr(CURMOD, "build_currentfield", lambda *a, **k: CURMOD.ConstantCurrent(0, 0))
+    monkeypatch.setattr(WAVEMOD, "build_wavefield", lambda *a, **k: WAVEMOD.ConstantWave(0.0))
+    race = dict(course(), route_limits={"max_tws_up_kn": 10})     # changed since the freeze
+    pb = {"course_id": "x", "start_epoch": t0, "recommended": "m",
+          "variants": [{"id": "m", "total_hours": 1.0, "route": {"path": path}}],
+          "routing": {"helm_factor": 1.0, "route_limits": {"max_hs_m": 3.0}}}
+    JD._tactics(race, "r", pb, None, lambda *_: None, boat={"boat_id": "b"})
+    assert seen and all(s == (None, {"max_hs_m": 3.0}) for s in seen)
+    seen.clear()
+    pb["routing"].pop("route_limits")                              # frozen before limits
+    JD._tactics(race, "r", pb, None, lambda *_: None, boat={"boat_id": "b"})
+    assert seen and all(s == (None, {}) for s in seen)
