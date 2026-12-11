@@ -1121,6 +1121,26 @@ check("…and the route warns it ran on a corrected forecast",
 out7 = job.run(REQ, now=NOW, is_online=lambda: False)
 check("no corrections asked → raw forecasts, nothing said", out7.get("corrections") is None
       and not any(w.startswith("Corrected forecast") for w in out7.get("warnings") or []))
+# #483 (c): the route's time cap is the Orin's REROUTE_ROUTE_BUDGET_S, scaled to what's left
+
+
+def budget_spy(*a, **k):
+    seen["budget"] = k.get("time_budget_s")
+    return _orig(*a, **k)
+
+
+job.routerun.run_course = budget_spy
+job.run(REQ, now=NOW, is_online=lambda: False)
+check("a short course keeps the Orin's own time cap", seen.get("budget") == job.ROUTE_BUDGET_S)
+_ref = job.optimizer.BUDGET_REF_NM
+job.optimizer.BUDGET_REF_NM = 0.01           # every course is "long" against this
+job.run(REQ, now=NOW, is_online=lambda: False)
+job.optimizer.BUDGET_REF_NM = _ref
+job.routerun.run_course = _orig
+_room = job.JOB_TIMEOUT_S - job.W.DOWNLOAD_BUDGET_S - job.JOB_HEADROOM_S
+check("…a long one gets more, but never past what the job timeout leaves",
+      seen.get("budget") == max(job.ROUTE_BUDGET_S, min(job.optimizer.BUDGET_MAX_S, _room))
+      and seen.get("budget") + job.W.DOWNLOAD_BUDGET_S < job.JOB_TIMEOUT_S)
 try:
     job.run(dict(REQ, position={}), now=NOW, is_online=lambda: False)
     check("no position → refused", False)

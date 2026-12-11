@@ -351,7 +351,7 @@ Remove: `sudo systemctl disable --now c4-orin-reroute`, delete the unit, `rm -rf
 | `REROUTE_BOAT` | required (no default) | boat profile id; missing → the service won't start; a carried profile for another boat isn't used |
 | `REROUTE_DOWNLOAD_BUDGET_S` / `REROUTE_REQUEST_TIMEOUT_S` | `180` / `20` | downloads, when online |
 | `REROUTE_API_TIMEOUT_S` | `60` | one ICON/GEM load, in all (capped by what's left of the budget) |
-| `REROUTE_ROUTE_BUDGET_S` | `300` | optimizer time cap |
+| `REROUTE_ROUTE_BUDGET_S` | `300` | optimizer time cap; a long course gets more (`ROUTE_BUDGET_REF_NM`, #483) |
 | `REROUTE_JOB_TIMEOUT_S` | `600` | a run is killed after this, with its whole process group (job.py + its GRIB parser); no new run starts until that group is gone |
 | `REROUTE_CURRENT` / `REROUTE_WAVES` | `0` / `0` | Water current / sea state, online only, from the source that covers the course (LMHOFS or HYCOM ESPC; GLWU or GFS-Wave, #308). Offline the route says "No current data: no internet." |
 | Pi: `ORIN_REROUTE_URL` | `http://10.10.10.2:8210` | |
