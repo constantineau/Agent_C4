@@ -654,3 +654,41 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .vc-table th, .vc-table td { padding: 3px 6px; text-align: left; white-space: nowrap; }
 .vc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .vc-skip { font-size: 12px; margin-top: 6px; }
+
+/* Sail chart (#501, sailchart.js) */
+.sc-head, .sc-lockrow, .sc-chips, .sc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sc-head h2 { margin: 0 6px 0 0; font-size: 22px; }
+.sc-grow { flex: 1 1 auto; }
+.sc-file { display: inline-flex; align-items: center; }
+.sc-lockrow { margin: 12px 0; }
+.sc-lockbar { flex: 1 1 300px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+  border: 1px solid var(--warn); color: var(--warn); }
+.sc-lockbar.ok { border-color: var(--accent2); color: var(--accent2); }
+.sc-msg { font-size: 13px; color: var(--cyan); margin-bottom: 10px; }
+.sc-cols { display: grid; grid-template-columns: 170px minmax(0, 1fr) 250px; gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .sc-cols { grid-template-columns: 1fr; } }
+.sc-sail { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.sc-sail .muted { margin-left: auto; font-size: 12px; }
+.sc-sail.sel { background: var(--panel2); outline: 1px solid var(--cyan); }
+.sc-sw { width: 14px; height: 14px; border-radius: 4px; flex: none; opacity: .9; }
+.sc-sw.big { width: 20px; height: 20px; }
+.sc-add { margin-top: 8px; width: 100%; }
+.sc-chip.on { box-shadow: inset 0 -2px 0 var(--cyan); color: var(--ink); }
+.sc-chip { color: var(--muted); border: 1px solid var(--line); }
+.sc-svg { width: 100%; height: auto; display: block; margin-top: 8px; user-select: none; }
+.sc-bg { fill: var(--panel2); stroke: var(--line); }
+.sc-gl { stroke: var(--line); stroke-width: 1; }
+.sc-lab { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
+.sc-name { fill: var(--ink); font-size: 12px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: rgba(0,0,0,.6); stroke-width: 3px; }
+.sc-tgt { stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 6 4; pointer-events: none; }
+.sc-dot { stroke: #fff; stroke-width: .6; fill-opacity: .9; pointer-events: none; }
+.sc-edge { stroke: transparent; stroke-width: 10; cursor: copy; }
+.sc-h { fill: #fff; stroke: #111; stroke-width: 2; cursor: move; }
+.sc-h.sel { fill: var(--cyan); }
+.sc-selhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.sc-selname { font-size: 20px; }
+.sc-selhead input[type=color] { margin-left: auto; width: 34px; height: 26px; padding: 0; border: none; background: none; }
+.sc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; }
+.sc-pts { margin-top: 10px; width: 100%; font-size: 12px; }
+.sc-pts tr.sel td { background: var(--panel2); }
+.sc-imp label { font-size: 13px; }

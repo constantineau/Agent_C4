@@ -76,6 +76,10 @@ class BoatProfile:
     # Router wind + wave limits (#474, shared/route_limits.py): {max_gust_kn, min/max_tws_up_kn,
     # min/max_tws_down_kn, max_hs_m}, each optional. None -> no limits (a race may override).
     route_limits: Optional[dict] = None
+    # The sail crossover chart (#501, shared/sail_chart.py): {version, sails: [{name, color,
+    # polygon: [[twa, tws]]}]}, drawn in the Lab. On a profile carried aboard it is the copy the
+    # race locked (with `locked`), never a later draft. None -> no chart: the crossover table rules.
+    sail_chart: Optional[dict] = None
     # Leeway model coefficient (#469): leeway deg = this x heel deg / boat speed kn^2. The engine
     # takes leeway off before it reads the current. None -> a generic keelboat value.
     leeway_coeff: Optional[float] = None
@@ -154,6 +158,8 @@ def summary(d: dict) -> dict:
         "helm_factor": d.get("helm_factor", 1.0),
         "peel_cost_s": d.get("peel_cost_s"),      # None = the router's default (#483)
         "route_limits": d.get("route_limits") or {},   # {} = no limits (#474)
+        "sail_chart_version": (d.get("sail_chart") or {}).get("version")  # None = no chart (#501)
+        if isinstance(d.get("sail_chart"), dict) else None,
         "air_draft_m": d.get("air_draft_m"),      # masthead height (the debrief's 10 m wind, #434)
         "polar_adjustments": d.get("polar_adjustments", []),
         "wave_coeffs": d.get("wave_coeffs") or {},
@@ -217,6 +223,9 @@ def shape_errors(d) -> list:
     from shared import route_limits
     if route_limits.errors(d.get("route_limits")):
         errs.append("bad route_limits")
+    from shared import sail_chart
+    if sail_chart.errors(d.get("sail_chart")):
+        errs.append("bad sail_chart")
     from shared import boat_polar
     errs += boat_polar.files_errors(d.get("polar_files"))
     from shared import boat_hardware
@@ -273,6 +282,9 @@ def validate(d: dict):
         warnings.append(f"hull_type '{ht}' not in {sorted(HULL_TYPES)}")
     from shared import route_limits
     errors += route_limits.errors(d.get("route_limits"))
+    from shared import sail_chart, sail_vocab
+    # names from the boat's sail list (#305); a boat that lists none may name any sail
+    errors += sail_chart.errors(d.get("sail_chart"), sail_vocab.names(d))
     from shared import boat_hardware
     errors += boat_hardware.errors(d)
     return errors, warnings

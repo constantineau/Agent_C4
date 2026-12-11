@@ -129,6 +129,9 @@ def library(now=None):
         if errs:
             skipped.append({"boat_id": bid, "why": errs[0]})
             continue
+        # a sail chart goes aboard only as a race locked it, with the Deploy push (#501): the
+        # Lab's working draft stays here
+        b = {k: v for k, v in b.items() if k != "sail_chart"}
         out.append({"boat_id": bid, "name": b.get("name") or bid, "profile": b,
                     "boat_version": boat_profile.version(b), "polar": boat_polar.resolve(b)})
     return {"schema": LIBRARY_SCHEMA, "built_at": int(time.time() if now is None else now),

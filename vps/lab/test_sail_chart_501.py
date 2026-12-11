@@ -1,0 +1,246 @@
+"""#501 part 1: the sail chart in the Lab: save (versioned), build from the polar, Expedition table
+import/export, the race lock, the playbook freeze and the Deploy push.
+
+No network: a temp boat library and race store.
+"""
+import json
+import os
+import shutil
+import tempfile
+
+import pytest
+
+_tmp = tempfile.mkdtemp()
+os.environ["INGESTED_DIR"] = _tmp
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+from app import boats, labstate, sailchart  # noqa: E402
+
+labstate._PATH = os.path.join(_tmp, "_labstate.json")
+
+
+def sq(a0, a1, t0, t1):
+    return [[a0, t0], [a0, t1], [a1, t1], [a1, t0]]
+
+
+J1 = {"name": "J1", "color": "#4f6bed", "polygon": sq(30, 100, 0, 30)}
+A3 = {"name": "A3", "color": "#e04a5a", "polygon": sq(90, 180, 0, 30)}
+
+
+@pytest.fixture()
+def lab(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import auth, main
+    root = tempfile.mkdtemp(dir=_tmp)
+    monkeypatch.setattr(boats, "EDITED_DIR", os.path.join(root, "edited"))
+    monkeypatch.setattr(boats, "BUNDLED_DIR", os.path.join(root, "bundled"))
+    os.makedirs(boats.BUNDLED_DIR)
+    shutil.copy(os.path.join(HERE, "testdata", "boats", "bravo.json"), boats.BUNDLED_DIR)
+    # sr33 has sail polars and a sail list (the build); bravo has neither (a cert-only boat)
+    shutil.copy(os.path.join(HERE, "boats", "sr33.json"), boats.BUNDLED_DIR)
+    main._write_race({"race_id": "r1", "name": "Race 1", "courses": []})
+    main._write_race({"race_id": "r2", "name": "Race 2", "courses": []})
+    c = TestClient(main.app)
+    c.headers.update({"Authorization": "Bearer " + auth.issue_token()})
+    return c, main
+
+
+def stored(bid):
+    with open(os.path.join(boats.EDITED_DIR, f"{bid}.json")) as f:
+        return json.load(f)
+
+
+def save(c, bid, sails, base=None, **kw):
+    return c.post(f"/api/boats/{bid}/sail-chart",
+                  json=dict({"chart": {"sails": sails}, "base_version": base}, **kw))
+
+
+# ---- save + versions ----------------------------------------------------------------------------
+def test_get_with_no_chart(lab):
+    c, _ = lab
+    r = c.get("/api/boats/sr33/sail-chart").json()
+    assert r["chart"] is None and r["locks"] == []
+    assert "J1" in r["sails"] and r["has_sail_polars"]
+    assert r["targets"]["up"] and r["targets"]["down"]
+    assert c.get("/api/boats/nobody/sail-chart").status_code == 404
+
+
+def test_save_bumps_the_version_only_on_a_change(lab):
+    c, _ = lab
+    r = save(c, "sr33", [J1, A3])
+    assert r.status_code == 200, r.text
+    assert r.json()["chart"]["version"] == 1 and stored("sr33")["sail_chart"]["version"] == 1
+    assert save(c, "sr33", [J1, A3], base=1).json()["chart"]["version"] == 1     # same shapes
+    moved = dict(J1, polygon=sq(30, 95, 0, 30))
+    assert save(c, "sr33", [moved, A3], base=1).json()["chart"]["version"] == 2
+    assert r.json()["summary"]["sail_chart_version"] == 1
+
+
+def test_save_refuses_a_stale_page_and_bad_charts(lab):
+    c, _ = lab
+    save(c, "sr33", [J1])
+    assert save(c, "sr33", [J1, A3], base=None).status_code == 409        # opened before v1
+    bad = save(c, "sr33", [dict(J1, name="X9")], base=1)
+    assert bad.status_code == 400 and "sail list" in bad.json()["detail"]
+    assert save(c, "sr33", [dict(J1, polygon=[[30, 0]])], base=1).status_code == 400
+    assert c.post("/api/boats/sr33/sail-chart", json={"chart": "x"}).status_code == 400
+    assert save(c, "nobody", [J1]).status_code == 404
+    assert stored("sr33")["sail_chart"]["sails"] == [J1]                    # untouched
+
+
+def test_save_null_removes_and_add_sails_extends_the_list(lab):
+    c, _ = lab
+    r = save(c, "sr33", [J1, dict(A3, name="BIGKITE")], add_sails=["bigkite"])
+    assert r.status_code == 200, r.text
+    assert stored("sr33")["sail_inventory"][-1] == "BIGKITE"
+    assert c.post("/api/boats/sr33/sail-chart",
+                  json={"chart": None, "base_version": 1}).status_code == 200
+    assert "sail_chart" not in stored("sr33")
+
+
+def test_build_from_polar_endpoint(lab):
+    c, _ = lab
+    r = c.post("/api/boats/sr33/sail-chart/build")
+    assert r.status_code == 200, r.text
+    ch = r.json()["chart"]
+    assert ch["from"] == "polar" and {"J1", "A3"} <= {s["name"] for s in ch["sails"]}
+    assert "sail_chart" not in stored_or_empty("sr33")                     # nothing saved
+    assert c.post("/api/boats/bravo/sail-chart/build").status_code == 400  # cert only: no sails
+    # what it built saves as is
+    assert save(c, "sr33", ch["sails"], **{"chart": dict(ch)}).status_code == 200
+
+
+def stored_or_empty(bid):
+    try:
+        return stored(bid)
+    except OSError:
+        return {}
+
+
+# ---- Expedition table ---------------------------------------------------------------------------
+TABLE = "TWS\\TWA\t40\t90\t140\n4\tJ1\tJ1\tA3\n12\tJ1\tXK\tA3\n20\tJ1\tA3\tA3\n"
+
+
+def test_import_asks_for_unknown_names_then_traces(lab):
+    c, _ = lab
+    r = c.post("/api/boats/sr33/sail-chart/import", json={"text": TABLE}).json()
+    assert r["chart"] is None and r["unknown"] == ["XK"]
+    r = c.post("/api/boats/sr33/sail-chart/import",
+               json={"text": TABLE, "mapping": {"XK": "A3"}}).json()
+    assert [s["name"] for s in r["chart"]["sails"]] == ["J1", "A3"]
+    assert c.post("/api/boats/sr33/sail-chart/import", json={"text": ""}).status_code == 400
+    assert c.post("/api/boats/sr33/sail-chart/import", json={}).status_code == 400
+
+
+def test_export(lab):
+    c, _ = lab
+    assert c.get("/api/boats/sr33/sail-chart/export").status_code == 404
+    save(c, "sr33", [J1, A3])
+    r = c.get("/api/boats/sr33/sail-chart/export")
+    assert r.status_code == 200
+    assert "sr33-sailchart-v1.txt" in r.headers["content-disposition"]
+    lines = r.text.split("\r\n")
+    assert lines[0].startswith("TWS\\TWA\t30\t35") and lines[1].startswith("0\tJ1")
+
+
+# ---- the lock -----------------------------------------------------------------------------------
+def test_lock_freezes_a_copy_and_relock_is_explicit(lab):
+    c, main = lab
+    from app import store
+    save(c, "sr33", [J1, A3])
+    assert c.post("/api/races/r1/sail-chart-lock",
+                  json={"boat_id": "sr33", "version": 2}).status_code == 409     # not that version
+    r = c.post("/api/races/r1/sail-chart-lock", json={"boat_id": "sr33", "version": 1})
+    assert r.status_code == 200, r.text
+    assert r.json()["label"] == "Locked for Race 1 (v1)"
+    # edit the boat's chart: the race keeps v1
+    save(c, "sr33", [dict(J1, polygon=sq(30, 95, 0, 30)), A3], base=1)
+    lk = store.get_race("r1")["sail_chart"]
+    assert lk["version"] == 1 and lk["sails"][0]["polygon"] == sq(30, 100, 0, 30)
+    assert lk["locked"]["boat_id"] == "sr33"
+    # another save of the race (another tab, older copy) keeps the lock
+    main._write_race({"race_id": "r1", "name": "Race 1", "courses": []})
+    assert store.get_race("r1")["sail_chart"]["version"] == 1
+    main._write_race({"race_id": "r1", "name": "Race 1", "courses": [], "sail_chart": None})
+    assert store.get_race("r1")["sail_chart"]["version"] == 1
+    # locks are listed on the boat
+    locks = c.get("/api/boats/sr33/sail-chart").json()["locks"]
+    assert [(x["race_id"], x["version"]) for x in locks] == [("r1", 1)]
+    # re-lock: explicit
+    assert c.post("/api/races/r1/sail-chart-lock",
+                  json={"boat_id": "sr33", "version": 2}).json()["label"] == "Locked for Race 1 (v2)"
+    assert c.post("/api/races/r1/sail-chart-lock", json={"unlock": True}).status_code == 200
+    assert "sail_chart" not in store.get_race("r1")
+    assert c.post("/api/races/nope/sail-chart-lock", json={"unlock": True}).status_code == 404
+    assert c.post("/api/races/r1/sail-chart-lock",
+                  json={"boat_id": "bravo", "version": 1}).status_code == 400   # no chart
+
+
+# ---- the playbook freezes it; Deploy carries it -------------------------------------------------
+def lock_of(version=3, boat="sr33"):
+    from shared import sail_chart as SC
+    return SC.locked_copy({"version": version, "sails": [J1, A3]}, "r1", "Race 1", 100, boat)
+
+
+def test_playbook_freezes_the_race_lock(monkeypatch):
+    from app import synthesis
+    seen = {}
+
+    def fake(definition, *a, **k):
+        seen["chart"] = synthesis._locked_sail_chart(definition, k.get("boat") or a[15])
+        return {}
+
+    monkeypatch.setattr(synthesis, "_synthesize", fake)
+    boat = {"boat_id": "sr33", "draft_m": 2.0}
+    synthesis.synthesize({"courses": [], "sail_chart": lock_of()}, "c", 0, [], boat=boat,
+                         boat_polar={"x": 1})
+    assert seen["chart"]["version"] == 3
+    synthesis.synthesize({"courses": [], "sail_chart": lock_of(boat="other")}, "c", 0, [],
+                         boat=boat, boat_polar={"x": 1})
+    assert seen["chart"] is None                    # locked for another boat: not this one's
+    synthesis.synthesize({"courses": []}, "c", 0, [], boat=boat, boat_polar={"x": 1})
+    assert seen["chart"] is None
+    # and the bundle carries it under `sail_chart`
+    import inspect
+    assert '"sail_chart": _locked_sail_chart(definition, boat)' in inspect.getsource(synthesis)
+
+
+def test_carried_chart_rules():
+    d = {"sail_chart": lock_of(3)}
+    assert sailchart.carried_chart(None, d, "sr33")[0]["version"] == 3      # no playbook: the lock
+    assert sailchart.carried_chart(None, {}, "sr33") == (None, None)
+    assert sailchart.carried_chart(None, d, "other") == (None, None)
+    pb = {"sail_chart": lock_of(3)}
+    assert sailchart.carried_chart(pb, d, "sr33")[1] is None
+    ch, why = sailchart.carried_chart({"sail_chart": lock_of(2)}, d, "sr33")
+    assert ch["version"] == 2 and why == sailchart.LOCK_CHANGED            # the signed one goes
+    ch, why = sailchart.carried_chart({"sail_chart": None}, d, "sr33")
+    assert ch is None and why == sailchart.LOCK_CHANGED
+    assert sailchart.carried_chart({"plays": []}, d, "sr33")[0]["version"] == 3   # older bundle
+
+
+def test_deploy_carries_the_locked_chart_not_the_draft(lab, monkeypatch):
+    c, _ = lab
+    from app import orinassets as OA
+    from shared import boat_profile
+    save(c, "sr33", [J1, A3])
+    save(c, "sr33", [dict(J1, polygon=sq(30, 95, 0, 30)), A3], base=1)     # draft v2
+    monkeypatch.setattr(OA, "build_chart", lambda *a, **k: ({"x": 1}, None))
+    monkeypatch.setenv("DEPLOY_BOAT_ID", "sr33")
+    d = {"race_id": "r1", "sail_chart": lock_of(1)}
+    p, problems = OA.build(d, "c", now=1)
+    assert p["boat"]["sail_chart"]["version"] == 1 and p["boat"]["sail_chart"]["locked"]
+    assert p["boat_version"] == boat_profile.version(p["boat"])
+    assert boat_profile.validate(p["boat"])[0] == [] and boat_profile.shape_errors(p["boat"]) == []
+    assert not any("chart" in x.lower() for x in problems if "Sail" in x)
+    p, _ = OA.build({"race_id": "r1"}, "c", now=1)                          # nothing locked
+    assert "sail_chart" not in p["boat"]
+    assert stored("sr33")["sail_chart"]["version"] == 2                     # the draft stays put
+
+
+def test_library_leaves_the_draft_ashore(lab):
+    c, _ = lab
+    save(c, "sr33", [J1, A3])
+    lib = boats.library()
+    prof = next(b for b in lib["boats"] if b["boat_id"] == "sr33")["profile"]
+    assert "sail_chart" not in prof

@@ -883,6 +883,12 @@ def _maneuver_costs():
             "peel_hold_tol": _optm.peel_hold_tol()}
 
 
+def _locked_sail_chart(definition, boat):
+    """The race's locked sail chart when it was locked for `boat` (#501), else None."""
+    from . import sailchart
+    return sailchart.race_lock(definition, (boat or {}).get("boat_id"))
+
+
 def _route_limits(definition):
     """The wind + wave limits these routes kept to (#474): the boat's (set by `synthesize`) with the
     race's override on top, as optimize_course applies them. {} = none."""
@@ -971,6 +977,8 @@ def _synthesize(definition, course_id, start_epoch, models, ensemble_members, ti
         # #308: the current and wave sources every route above used, or "none: why", in words
         "data": _with_station_notes(playbook.get("data"), definition, course_id),
         "boat_model": boat_model,      # polars/sail crossovers + draft frozen into the homework
+        # the sail chart this race locked for this boat (#501), frozen as locked; Deploy carries it
+        "sail_chart": _locked_sail_chart(definition, boat),
         # the speed-model inputs every route above was built with, so the debrief's best route can
         # be sailed by the same boat (#244) even after the boat's settings change
         "routing": {"helm_factor": helm_factor, "polar_adjustments": polar_adjustments or [],
