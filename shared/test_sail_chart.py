@@ -370,9 +370,24 @@ def test_advice_multi_select_and_names_off_the_chart():
     # a main or staysail on the bar is not on the chart: ignored; case doesn't matter
     a = SC.advice(LADDER, 12, 45, ["MAIN", "j2"])
     assert a["set"] == "J2" and a["in_range"] is True
-    # kite + jib flying: the one in range leads
+    # kite + jib flying downwind: the jib is out of range and says so (Codex on #507)
     a = SC.advice(LADDER, 12, 120, ["J2", "A2"])
-    assert a["set"] == "A2" and a["level"] == "ok"
+    assert a["set"] == "A2" and a["level"] == "warn" and a["out"] == ["J2"]
+    assert a["line"] == "J2 is out of range here. Chart says A2."
+    assert a["lit"] == ["A2"]
+
+
+def test_advice_every_set_sail_is_judged():
+    # J2 + A2 set on a beat: J2 in range, A2 out -> amber, the chart's J2 named
+    a = SC.advice(LADDER, 12, 45, ["A2", "J2"])
+    assert a["level"] == "warn" and a["in_range"] is False and a["out"] == ["A2"]
+    assert a["line"] == "A2 is out of range here. Chart says J2."
+    assert a["set"] == "J2" and "J2" in a["lit"]
+    # both out: both named
+    a = SC.advice(LADDER, 30, 45, ["J2", "A2"])
+    assert a["line"] == "J2 is out of range here. A2 is out of range here. No sail on the chart here."
+    # a sail not on the chart still never warns
+    assert SC.advice(LADDER, 12, 45, ["J2", "MAIN"])["level"] == "ok"
 
 
 def test_advice_sticky_edge_finds_narrow_shapes():

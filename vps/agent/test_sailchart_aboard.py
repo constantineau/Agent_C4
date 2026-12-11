@@ -6,7 +6,7 @@ Pinned:
     ("Chart v3 · locked for Race 1"), the averaged live wind and the chart's advice;
   * a push for another boat shows nothing for this one;
   * the wind is averaged over the last WINDOW_S (TWA as a vector, so a port/starboard run doesn't
-    average to a beat), older samples are left out, and a dead wind gives "No live wind";
+    average to a beat, and a tack doesn't average to head to wind), older samples are left out, and a dead wind gives "No live wind";
   * the crew-set sails (multi-select) drive the advice; the endpoint answers through the engine.
 """
 import copy
@@ -125,7 +125,8 @@ def test_out_of_range_and_multi_select(clean):
     clean["flying"] = ["A3", "J2"]
     clean["twa"] = -140.0                          # a port run
     a = SA.get()["advice"]
-    assert a["set"] == "A3" and a["level"] == "ok"
+    # the kite is in range, the jib set with it isn't: amber, the jib named
+    assert a["set"] == "A3" and a["level"] == "warn" and a["out"] == ["J2"]
 
 
 def test_another_boats_push_shows_nothing():
@@ -154,7 +155,12 @@ def test_wind_is_averaged_and_old_samples_dropped(clean):
     }
     tws, twa, note = SA.smooth_wind(now)
     assert note is None and abs(tws - 12.0) < 0.01
-    assert abs(abs(twa) - 180.0) < 0.5
+    assert abs(twa - 178.0) < 0.1
+    # a tack inside the window: half at +45, half at -45 averages to 45, never 0 (Codex on #507)
+    clean["series"][SA.TWA_PATH] = [(now - 20, 0.7854), (now - 15, -0.7854),
+                                    (now - 10, 0.7854), (now - 5, -0.7854)]
+    _tws, twa, _n = SA.smooth_wind(now)
+    assert abs(twa - 45.0) < 0.1
 
 
 def test_dead_wind_says_no_live_wind(clean):

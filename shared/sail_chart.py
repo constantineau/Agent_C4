@@ -835,7 +835,9 @@ def advice(chart, tws, twa, flying=()) -> dict | None:
       level    warn = the set sail is out of range (amber); none = nothing to judge
       allowed  the sails the chart allows here, in chart order
       lit      allowed, plus the set sail while it is still within STICK_* of its shape
-      set      the crew-set sail the advice is about (the first set sail on the chart), or None
+      set      the crew-set sail drawn strongest (the first set sail in range, else the first
+               set sail on the chart), or None
+      out      every set sail on the chart that is out of range here (each one is named, amber)
       up/down  {sail, tws}: the next sail as the wind builds / drops, or None
     Any boat: only names on the chart are judged; a set sail not on the chart is ignored."""
     sails = _by_name(chart)
@@ -846,7 +848,7 @@ def advice(chart, tws, twa, flying=()) -> dict | None:
         s = sails.get(str(f).strip().upper()) if isinstance(f, str) else None
         if s and s["name"] not in on_chart:
             on_chart.append(s["name"])
-    out = {"line": "", "level": "none", "allowed": [], "lit": [], "set": None,
+    out = {"line": "", "level": "none", "allowed": [], "lit": [], "set": None, "out": [],
            "in_range": None, "overlap": False, "up": None, "down": None}
     if tws is None or twa is None or not (_n(tws) and _n(twa)):
         out.update(line="No live wind", set=on_chart[0] if on_chart else None)
@@ -858,6 +860,16 @@ def advice(chart, tws, twa, flying=()) -> dict | None:
     order = [s["name"] for s in chart["sails"]]
     lit = [n for n in order if n in allowed or n in stick]
     out.update(allowed=allowed, lit=lit)
+    # every charted sail that is set is judged: one in range never hides another out of range
+    # (J2 + A3 up, A3 out: amber "A3 is out of range here. Chart says J2.")
+    gone = [n for n in on_chart if n not in stick]
+    out["out"] = gone
+    if gone:
+        say = [n for n in allowed if n not in on_chart] or allowed
+        out.update(set=stick[0] if stick else gone[0], in_range=False, level="warn")
+        out["line"] = " ".join(f"{n} is out of range here." for n in gone) + (
+            f" Chart says {' or '.join(say)}." if allowed else " No sail on the chart here.")
+        return out
     if stick:
         cur = stick[0]
         others = [n for n in allowed if n != cur]
@@ -876,12 +888,6 @@ def advice(chart, tws, twa, flying=()) -> dict | None:
         if down:
             line += f" {down[0]} below {_fmt_kn(down[1])} kn."
         out["line"] = line
-        return out
-    if on_chart:
-        cur = on_chart[0]
-        out.update(set=cur, in_range=False, level="warn")
-        out["line"] = f"{cur} is out of range here." + (
-            f" Chart says {' or '.join(allowed)}." if allowed else " No sail on the chart here.")
         return out
     if not allowed:
         out["line"] = "No sail on the chart here."
