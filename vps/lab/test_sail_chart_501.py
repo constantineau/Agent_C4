@@ -318,3 +318,29 @@ def test_a_whole_profile_save_keeps_the_chart_rev_lock_and_limits(lab):
     assert c.post("/api/boats/sr33/route-limits", json={"limits": None}).status_code == 200
     assert "route_limits" not in stored("sr33")
     assert save(c, "sr33", [A3], base=2).json()["chart"]["version"] == 3
+
+
+def test_a_save_that_drops_a_charted_sail_is_refused(lab):
+    """Codex on #505: the stored chart is restored after the body was checked, so a save that
+    takes J2 off the sail list while the chart uses it must be refused, not stored invalid."""
+    c, _ = lab
+    from shared import boat_profile
+    J2 = {"name": "J2", "color": "#3fbf5f", "polygon": sq(30, 90, 14, 20)}
+    save(c, "sr33", [J1, J2])
+    before = stored("sr33")
+    body = dict(before, sail_inventory=[s for s in before["sail_inventory"] if s != "J2"])
+    body.pop("sail_chart")
+    r = c.post("/api/boats", json=body)
+    assert r.status_code == 400
+    assert r.json()["detail"] == "J2 is on the sail chart. Remove it from the chart first."
+    assert stored("sr33") == before
+    assert boat_profile.validate(stored("sr33"))[0] == []
+    assert "sr33" in [b["boat_id"] for b in boats.library()["boats"]]
+    body["sail_inventory"] = [s for s in body["sail_inventory"] if s != "J1"]
+    assert c.post("/api/boats", json=body).json()["detail"] == \
+        "J1, J2 are on the sail chart. Remove them from the chart first."
+    # take it off the chart first: then the sail can go
+    save(c, "sr33", [J1], base=1)
+    body = dict(stored("sr33"), sail_inventory=[s for s in before["sail_inventory"] if s != "J2"])
+    assert c.post("/api/boats", json=body).status_code == 200
+    assert "J2" not in stored("sr33")["sail_inventory"]

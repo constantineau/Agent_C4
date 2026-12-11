@@ -144,6 +144,29 @@ def library(now=None):
 OWNED_FIELDS = ("sail_chart", "sail_chart_rev", "route_limits")
 
 
+def owned_errors(d):
+    """The first problem the OWNED_FIELDS have against the rest of profile `d`, in plain words,
+    or None."""
+    from shared import route_limits as RL, sail_chart as SC, sail_vocab
+    chart = d.get("sail_chart")
+    if isinstance(chart, dict):
+        names = set(sail_vocab.names(d))
+        if names:
+            gone = [s.get("name") for s in chart.get("sails") or []
+                    if isinstance(s, dict) and str(s.get("name") or "").upper() not in names]
+            if gone:
+                one = len(gone) == 1
+                return f"{', '.join(map(str, gone))} {'is' if one else 'are'} on the sail " \
+                       f"chart. Remove {'it' if one else 'them'} from the chart first."
+        errs = SC.errors(chart, sail_vocab.names(d))
+        if errs:
+            return f"Sail chart: {errs[0]}"
+    errs = RL.errors(d.get("route_limits"))
+    if errs:
+        return f"Route limits: {errs[0]}"
+    return None
+
+
 def save_boat(d: dict, own=None) -> dict:
     """Persist a (reviewed/edited) profile to the writable volume. Returns the stored dict.
     `own`: the OWNED_FIELDS this save may change (update_fields passes the keys it sets); every
@@ -163,6 +186,11 @@ def save_boat(d: dict, own=None) -> dict:
                 d[k] = cur[k]
             else:
                 d.pop(k, None)
+        # the restored fields must still fit what this save sends (Codex on #505): a sail the
+        # chart uses can't leave the sail list under it
+        why = owned_errors(d)
+        if why:
+            raise ValueError(why)
         atomicio.write_json(path, d, indent=2)
     return d
 
