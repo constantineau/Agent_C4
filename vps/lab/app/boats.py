@@ -129,14 +129,48 @@ def library(now=None):
         if errs:
             skipped.append({"boat_id": bid, "why": errs[0]})
             continue
+        # a sail chart goes aboard only as a race locked it, with the Deploy push (#501): the
+        # Lab's working draft stays here
+        b = {k: v for k, v in b.items() if k != "sail_chart"}
         out.append({"boat_id": bid, "name": b.get("name") or bid, "profile": b,
                     "boat_version": boat_profile.version(b), "polar": boat_polar.resolve(b)})
     return {"schema": LIBRARY_SCHEMA, "built_at": int(time.time() if now is None else now),
             "boats": out, "skipped": skipped}
 
 
-def save_boat(d: dict) -> dict:
-    """Persist a (reviewed/edited) profile to the writable volume. Returns the stored dict."""
+# Fields only their own endpoints change (through update_fields): a whole-profile save (POST
+# /api/boats, a cert update, an applied learning proposal) keeps the stored ones whatever it sends,
+# so a copy read before the chart was drawn or the limits were set can't wipe them (Codex on #505).
+OWNED_FIELDS = ("sail_chart", "sail_chart_rev", "route_limits")
+
+
+def owned_errors(d):
+    """The first problem the OWNED_FIELDS have against the rest of profile `d`, in plain words,
+    or None."""
+    from shared import route_limits as RL, sail_chart as SC, sail_vocab
+    chart = d.get("sail_chart")
+    if isinstance(chart, dict):
+        names = set(sail_vocab.names(d))
+        if names:
+            gone = [s.get("name") for s in chart.get("sails") or []
+                    if isinstance(s, dict) and str(s.get("name") or "").upper() not in names]
+            if gone:
+                one = len(gone) == 1
+                return f"{', '.join(map(str, gone))} {'is' if one else 'are'} on the sail " \
+                       f"chart. Remove {'it' if one else 'them'} from the chart first."
+        errs = SC.errors(chart, sail_vocab.names(d))
+        if errs:
+            return f"Sail chart: {errs[0]}"
+    errs = RL.errors(d.get("route_limits"))
+    if errs:
+        return f"Route limits: {errs[0]}"
+    return None
+
+
+def save_boat(d: dict, own=None) -> dict:
+    """Persist a (reviewed/edited) profile to the writable volume. Returns the stored dict.
+    `own`: the OWNED_FIELDS this save may change (update_fields passes the keys it sets); every
+    other owned field is taken from the stored profile, read under the save lock."""
     bid = d.get("boat_id")
     if not bid:
         raise ValueError("boat_id required")
@@ -144,6 +178,19 @@ def save_boat(d: dict) -> dict:
     os.makedirs(EDITED_DIR, exist_ok=True)
     path = os.path.join(EDITED_DIR, f"{bid}.json")
     with _SAVE_LOCK:
+        cur = get_boat(bid) or {}
+        for k in OWNED_FIELDS:
+            if k in (own or ()):
+                continue
+            if cur.get(k) is not None:
+                d[k] = cur[k]
+            else:
+                d.pop(k, None)
+        # the restored fields must still fit what this save sends (Codex on #505): a sail the
+        # chart uses can't leave the sail list under it
+        why = owned_errors(d)
+        if why:
+            raise ValueError(why)
         atomicio.write_json(path, d, indent=2)
     return d
 
@@ -170,7 +217,7 @@ def update_fields(bid, fields, check=None):
         errs = list(check(merged)) if check else []
         if errs:
             return None, errs
-        return save_boat(merged), []
+        return save_boat(merged, own=tuple(fields)), []
 
 
 def active_id():

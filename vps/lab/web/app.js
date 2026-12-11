@@ -231,6 +231,7 @@ async function route() {
   if (sec === "polar") return renderPolar();
   if (sec === "venue") return renderVenueStudy();
   if (sec === "router") return renderValsuite();     // #418 router check (valsuite.js)
+  if (sec === "sailchart") return renderSailChart();  // #501 sail chart (sailchart.js)
   location.hash = "#races";          // unknown route → the library
 }
 // The tab row scrolls sideways when it doesn't fit (iPad upright): bring the selected tab into view.
@@ -353,6 +354,9 @@ const DIRTY_SOURCES = [
   // the boat model's crew thresholds (jib change-downs, Code 0, reefs) — not part of any race
   { tabs: ["learnings", "gameplan"], dirty: () => bmDirty(), label: () => "boat model",
     save: () => saveBoatModel(), discard: () => bmDiscard() },
+  // the boat's sail chart shapes (#501, sailchart.js), saved by their own route
+  { tabs: ["sailchart"], dirty: () => scDirty(), label: () => "sail chart",
+    save: () => scSave(), discard: () => scDiscard() },
   // the race's weather-station ticks (Races > Weather stations), saved by their own route
   { tabs: ["races"], dirty: () => stDirty(), label: () => "weather stations",
     save: () => stSave(false), discard: () => stDiscard() },
