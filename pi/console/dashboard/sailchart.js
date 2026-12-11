@@ -15,7 +15,7 @@
 (function (root) {
   "use strict";
 
-  const W = 600, H = 400, PADL = 34, PADB = 24, PADT = 8, PADR = 8;
+  const W = 600, H = 400, PADL = 34, PADB = 24, PADT = 8, PADR = 20;
   const TWA0 = 30, TWA1 = 180, TWS0 = 0, TWS1 = 40;
   const X = (a) => PADL + (Math.max(TWA0, Math.min(TWA1, a)) - TWA0) * (W - PADL - PADR) / (TWA1 - TWA0);
   const Y = (s) => H - PADB - (Math.max(TWS0, Math.min(TWS1, s)) - TWS0) * (H - PADB - PADT) / (TWS1 - TWS0);
