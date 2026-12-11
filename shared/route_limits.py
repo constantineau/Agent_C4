@@ -109,17 +109,25 @@ def merge(boat, race):
 def check(lim, tws, twa, hs=None):
     """The first limit sailing at `twa` in `tws` (and sea `hs`, None = unknown) breaks, or None.
     Gust is never checked here (no gust data)."""
+    out = broken(lim, tws, twa, hs)
+    return out[0] if out else None
+
+
+def broken(lim, tws, twa, hs=None) -> list:
+    """Every limit sailing at `twa` in `tws` (sea `hs`, None = unknown) breaks, [] = none. Gust is
+    never checked here (no gust data)."""
     if not lim:
-        return None
+        return []
     up = twa < UPWIND_TWA
     mx, mn = ("max_tws_up_kn", "min_tws_up_kn") if up else ("max_tws_down_kn", "min_tws_down_kn")
+    out = []
     if mx in lim and tws > lim[mx]:
-        return mx
+        out.append(mx)
     if mn in lim and tws < lim[mn]:
-        return mn
+        out.append(mn)
     if hs is not None and "max_hs_m" in lim and hs > lim["max_hs_m"]:
-        return "max_hs_m"
-    return None
+        out.append("max_hs_m")
+    return out
 
 
 def words(key, value) -> str:

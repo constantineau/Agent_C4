@@ -345,3 +345,69 @@ def test_mark_upwind_in_wind_over_the_limit_is_routed_and_said_quickly():
     assert res["complete"] and res["limits"]["no_route_inside"] == ["Finish"]
     assert res["warnings"][0] == "No route inside your limits to Finish. This one breaks them."
     assert res["warnings"][1].startswith("Breaks your limits: upwind over 25 kn for ")
+
+
+# ---- Codex on #500 -----------------------------------------------------------------------------
+class Field:
+    """12 kn from the north, `strong` kn where `inside(lat, lon, t)`; waves `hs(lat, lon)`."""
+    loaded = True
+
+    def __init__(self, inside, strong=30.0):
+        self.inside, self.strong = inside, strong
+
+    def wind_at(self, lat, lon, t):
+        return (self.strong if self.inside(lat, lon, t) else 12.0, 0.0)
+
+    def detail_at(self, lat, lon, t):
+        return {"tws": self.wind_at(lat, lon, t)[0], "twd": 0.0, "confidence": 1.0}
+
+    def status(self):
+        return {"models": []}
+
+
+class PatchWaves(Waves):
+    def __init__(self, hs_at):
+        self.hs_at = hs_at
+
+    def wave_at(self, lat, lon, t):
+        return self.hs_at(lat, lon)
+
+
+def test_layline_tack_boards_stay_inside_the_limits():
+    """A beat to a mark with 30 kn to one side of it, near the laylines: the tack point and the
+    second board are checked on the wind there, not only where the step starts."""
+    mlat, mlon = SLAT + 2 / 60.0, SLON        # 2 nm dead upwind; 30 kn east of it, upper half
+
+    def east(lat, lon, t):
+        return lon > SLON + 0.002 and lat > SLAT + 1 / 60.0
+
+    with run_limits({"max_tws_up_kn": 25, "max_tws_down_kn": 25}):
+        r = OPT.route_leg(Field(east), OPT.POL.polars_stw(), SLAT, SLON, 0.0, mlat, mlon)
+    assert r["reached"] and not r["limits"]["relaxed"]
+    assert not any(east(p["lat"], p["lon"], 0) for p in r["path"])
+    assert not r["limits"]["broken_s"]
+
+
+def test_every_limit_at_either_end_of_a_segment_is_counted():
+    """Big sea only at the mark (a segment's end, never a start), and the wind over a limit
+    everywhere: both are reported, not just the first one found at the segment start."""
+    near = lambda lat, lon: 5.0 if OPT._hav_nm(lat, lon, DLAT, DLON) < 0.5 else 1.0  # noqa: E731
+    with run_limits({"max_hs_m": 3, "max_tws_down_kn": 10, "max_tws_up_kn": 10}):
+        r = OPT.route_leg(Field(lambda *a: False), OPT.POL.polars_stw(), SLAT, SLON, 0.0,
+                          DLAT, DLON, waves=PatchWaves(near))
+    br = r["limits"]["broken_s"]
+    assert "max_hs_m" in br and ("max_tws_down_kn" in br or "max_tws_up_kn" in br)
+
+
+def test_a_boxed_in_branch_does_not_win_over_a_compliant_detour():
+    """30 kn appears on the rhumb line an hour in, over the boats sailing there: those nodes are
+    boxed in, but the ones beside the band still have a way on inside the limits. The route goes
+    round the band instead of the boxed branch sailing on through it."""
+    def band(lat, lon, t):
+        return t >= 3600.0 and abs(lat - SLAT) < 0.05 and -81.9 <= lon <= -81.7
+
+    with run_limits({"max_tws_up_kn": 25, "max_tws_down_kn": 25}):
+        r = OPT.route_leg(Field(band), OPT.POL.polars_stw(), SLAT, SLON, 0.0, DLAT, DLON)
+    assert r["reached"] and not r["limits"]["relaxed"]
+    assert not r["limits"]["broken_s"]
+    assert not any(band(p["lat"], p["lon"], p["t"]) for p in r["path"])
