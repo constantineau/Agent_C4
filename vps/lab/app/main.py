@@ -33,6 +33,8 @@ app = FastAPI(title="C4 Performance Lab", version="0.1.0")
 
 from . import replay as _replay  # noqa: E402 — debrief replay + strip chart (#373/#374)
 app.include_router(_replay.router)
+from . import sailchart as _sailchart  # noqa: E402 — the sail crossover chart (#501)
+app.include_router(_sailchart.router)
 
 from .optimizer import CourseTooWide  # noqa: E402
 
@@ -2461,7 +2463,7 @@ def _keep_rating_config(definition, prior):
 
 
 def _write_race(definition, draft=False, overrides=False, report=None, stations=False,
-                limits=False):
+                limits=False, sail_chart=False):
     """Persist a RaceDefinition. A preserved field is restored from the stored copy when the save
     omits the key, or — for a re-ingest `draft` only — sends it empty. An ordinary save that sends
     an empty value (the user cleared the notes / emptied the roster) is stored as sent.
@@ -2472,10 +2474,12 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 
     The race's weather-station picks (`stations`) work the same way: only the stations route
     (`stations=True`) changes them, so a re-ingest or another tab's save keeps them. So do the
-    race's wind + wave limits (#474, `limits=True`)."""
+    race's wind + wave limits (#474, `limits=True`) and its locked sail chart (#501,
+    `sail_chart=True`)."""
     rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
     prior = store.get_race(rid)
-    for key, mine in (("stations", stations), ("route_limits", limits)):
+    for key, mine in (("stations", stations), ("route_limits", limits),
+                      ("sail_chart", sail_chart)):
         if not mine:
             if (prior or {}).get(key):
                 definition[key] = prior[key]

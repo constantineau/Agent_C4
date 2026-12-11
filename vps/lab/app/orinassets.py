@@ -134,6 +134,16 @@ def build(definition, course_id, now=None, bundle=None):
         # disagree with the signed homework. Send no polar, say why (like a changed draft, #149)
         problems.append(POLAR_CHANGED)
         polar = None
+    if boat is not None:
+        # the sail chart aboard is the one this race locked (#501), never the Lab's working draft;
+        # none locked: the boat gets none (its crossover table rules, as before)
+        from . import sailchart
+        locked, why = sailchart.carried_chart(bundle, definition, bid)
+        boat = {k: v for k, v in boat.items() if k != "sail_chart"}
+        if locked:
+            boat["sail_chart"] = locked
+        if why:
+            problems.append(why)
     payload = {"schema": SCHEMA, "boat_id": bid, "race_id": (definition or {}).get("race_id"),
                "course_id": course_id, "built_at": int(time.time() if now is None else now),
                "chart": chart, "boat": boat,
