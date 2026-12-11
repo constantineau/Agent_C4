@@ -103,3 +103,21 @@ test("logged points take the crew's sail from the config", () => {
     { twa: 90, tws: 8, sail: null }]);
   assert.deepEqual(plain(f.scLogDots(null, [])), []);
 });
+
+test("lock and unlock say why when the server refuses", async () => {
+  const replies = [];
+  const ctx = { window: { addEventListener: () => {} }, Opt: {}, esc: (s) => String(s),
+    apiPost: async () => replies.shift() };
+  vm.createContext(ctx);
+  vm.runInContext(src + "\nthis.__f = { scLockPost, SCs };", ctx);
+  const { scLockPost } = ctx.__f;
+  replies.push({ ok: true, json: async () => ({ saved: true }) });
+  assert.equal(await scLockPost({ unlock: true }, "Not unlocked."), "");
+  replies.push({ ok: false, json: async () => ({ detail: "unknown race" }) });
+  assert.equal(await scLockPost({ unlock: true }, "Not unlocked."), "unknown race");
+  replies.push({ ok: false, json: async () => { throw new Error("html"); } });
+  assert.equal(await scLockPost({ unlock: true }, "Not unlocked."), "Not unlocked.");
+  ctx.apiPost = async () => { throw new Error("offline"); };
+  vm.runInContext("apiPost = this.apiPost", ctx);
+  assert.equal(await scLockPost({ unlock: true }, "Not unlocked."), "Not unlocked. offline");
+});

@@ -138,8 +138,16 @@ def library(now=None):
             "boats": out, "skipped": skipped}
 
 
-def save_boat(d: dict) -> dict:
-    """Persist a (reviewed/edited) profile to the writable volume. Returns the stored dict."""
+# Fields only their own endpoints change (through update_fields): a whole-profile save (POST
+# /api/boats, a cert update, an applied learning proposal) keeps the stored ones whatever it sends,
+# so a copy read before the chart was drawn or the limits were set can't wipe them (Codex on #505).
+OWNED_FIELDS = ("sail_chart", "sail_chart_rev", "route_limits")
+
+
+def save_boat(d: dict, own=None) -> dict:
+    """Persist a (reviewed/edited) profile to the writable volume. Returns the stored dict.
+    `own`: the OWNED_FIELDS this save may change (update_fields passes the keys it sets); every
+    other owned field is taken from the stored profile, read under the save lock."""
     bid = d.get("boat_id")
     if not bid:
         raise ValueError("boat_id required")
@@ -147,6 +155,14 @@ def save_boat(d: dict) -> dict:
     os.makedirs(EDITED_DIR, exist_ok=True)
     path = os.path.join(EDITED_DIR, f"{bid}.json")
     with _SAVE_LOCK:
+        cur = get_boat(bid) or {}
+        for k in OWNED_FIELDS:
+            if k in (own or ()):
+                continue
+            if cur.get(k) is not None:
+                d[k] = cur[k]
+            else:
+                d.pop(k, None)
         atomicio.write_json(path, d, indent=2)
     return d
 
@@ -173,7 +189,7 @@ def update_fields(bid, fields, check=None):
         errs = list(check(merged)) if check else []
         if errs:
             return None, errs
-        return save_boat(merged), []
+        return save_boat(merged, own=tuple(fields)), []
 
 
 def active_id():

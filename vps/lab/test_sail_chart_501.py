@@ -285,3 +285,36 @@ def test_profile_checks_the_revision():
     assert boat_profile.validate(dict(base, sail_chart_rev=2))[0]             # below the chart
     assert boat_profile.validate({"boat_id": "b", "draft_m": 2.0, "sail_chart_rev": -1})[0]
     assert boat_profile.shape_errors({"boat_id": "b", "draft_m": 2.0, "sail_chart_rev": "3"})
+
+
+def test_a_whole_profile_save_keeps_the_chart_rev_lock_and_limits(lab):
+    """Codex on #505: POST /api/boats replaces the profile. A copy read before the chart (or the
+    route limits) existed must not wipe them; only their own endpoints change them."""
+    c, _ = lab
+    from app import store
+    old = c.get("/api/boats/sr33").json()["boat"]                          # read before any chart
+    save(c, "sr33", [J1])
+    save(c, "sr33", [J1, A3], base=1)
+    assert c.post("/api/races/r1/sail-chart-lock",
+                  json={"boat_id": "sr33", "version": 2}).status_code == 200
+    assert c.post("/api/boats/sr33/route-limits",
+                  json={"limits": {"max_tws_up_kn": 25}}).status_code == 200
+    assert c.post("/api/boats/sr33/fields", json={"peel_cost_s": 45}).status_code == 200
+    r = c.post("/api/boats", json=dict(old, helm_factor=0.95))
+    assert r.status_code == 200, r.text
+    after = stored("sr33")
+    assert after["helm_factor"] == 0.95                                    # the edit itself lands
+    assert after["sail_chart"]["version"] == 2 and after["sail_chart_rev"] == 2
+    assert after["route_limits"] == {"max_tws_up_kn": 25}
+    assert store.get_race("r1")["sail_chart"]["version"] == 2
+    # a full save that SENDS other values for them can't change them either
+    c.post("/api/boats", json=dict(old, sail_chart=None, sail_chart_rev=0, route_limits=None))
+    after = stored("sr33")
+    assert after["sail_chart"]["version"] == 2 and after["sail_chart_rev"] == 2
+    assert after["route_limits"] == {"max_tws_up_kn": 25}
+    # peel_cost_s is an ordinary field of the whole profile: the save sets what it sends
+    assert "peel_cost_s" not in after
+    # their own endpoints still change them
+    assert c.post("/api/boats/sr33/route-limits", json={"limits": None}).status_code == 200
+    assert "route_limits" not in stored("sr33")
+    assert save(c, "sr33", [A3], base=2).json()["chart"]["version"] == 3

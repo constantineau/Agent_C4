@@ -437,25 +437,32 @@ async function scSave() {
     base_version: scSaved(), add_sails: SCs.addSails };
   try {
     const r = await apiPost(`/api/boats/${encodeURIComponent(SCs.bid)}/sail-chart`, body);
-    const j = await r.json();
-    if (!r.ok) { SCs.msg = j.detail || "Not saved."; scPaint(); return false; }
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* not JSON: the generic line */ }
+    if (!r.ok || !j.saved) { SCs.msg = j.detail || "Not saved."; scPaint(); return false; }
     const keepSel = SCs.sel;
     await scLoad(SCs.bid);
-    SCs.sel = keepSel; SCs.msg = `Saved as v${(j.chart || {}).version ?? "–"}.`;
+    SCs.sel = keepSel; SCs.msg = j.chart ? `Saved as v${j.chart.version}.` : "Saved. No chart now.";
     scPaint();
     return true;
   } catch (e) { SCs.msg = "Not saved: " + (e.message || e); scPaint(); return false; }
 }
-async function scLock() {
+// one lock / unlock post → "" when the server took it, else what to show (its reason first)
+async function scLockPost(body, fail) {
   try {
-    const r = await apiPost(`/api/races/${encodeURIComponent(SCs.raceId)}/sail-chart-lock`, { boat_id: SCs.bid, version: scSaved() });
-    const j = await r.json();
-    SCs.msg = r.ok ? "" : (j.detail || "Not locked.");     // locked: the lock bar says so
-  } catch (e) { SCs.msg = "Not locked: " + (e.message || e); }
-  const msg = SCs.msg; await scLoad(SCs.bid); SCs.msg = msg; scPaint();
+    const r = await apiPost(`/api/races/${encodeURIComponent(SCs.raceId)}/sail-chart-lock`, body);
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* not JSON: the generic line */ }
+    return r.ok && j.saved ? "" : (j.detail || fail);
+  } catch (e) { return `${fail} ${e.message || e}`; }
+}
+async function scLock() {
+  // locked: the lock bar says so; refused: the reason stays on the page after the reload
+  const msg = await scLockPost({ boat_id: SCs.bid, version: scSaved() }, "Not locked.");
+  await scLoad(SCs.bid); SCs.msg = msg; scPaint();
 }
 async function scUnlock() {
   if (!confirm("Unlock? The race then takes no sail chart aboard until you lock one.")) return;
-  try { await apiPost(`/api/races/${encodeURIComponent(SCs.raceId)}/sail-chart-lock`, { unlock: true }); } catch (e) { /* shown by the reload */ }
-  await scLoad(SCs.bid); SCs.msg = "Unlocked."; scPaint();
+  const msg = await scLockPost({ unlock: true }, "Not unlocked.");
+  await scLoad(SCs.bid); SCs.msg = msg || "Unlocked."; scPaint();
 }
