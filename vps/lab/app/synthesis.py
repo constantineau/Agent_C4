@@ -866,8 +866,10 @@ def synthesize(definition, course_id, start_epoch, models, ensemble_members=0, t
     boat_model = _boat_model(boat, boat_polar)
     from . import boats as _boats, optimizer as _optm
     # the boat's own tack cost (#305) and sail-change cost (#483)
+    # ...and its wind + wave limits (#474; the race's override is laid on per route)
     with _optm.boat_costs(_boats.tack_cost_s(boat), _boats.peel_cost_s(boat),
-                          _boats.peel_hold_tol(boat)):
+                          _boats.peel_hold_tol(boat)), \
+            _optm.boat_limits(_boats.route_limits(boat)):
         return _synthesize(definition, course_id, start_epoch, models, ensemble_members,
                            time_budget_s, jib_crossovers, sail_config, helm_factor, use_waves,
                            polar_adjustments, wave_coeffs, fan_depth, chart, boat_polar, boat,
@@ -879,6 +881,14 @@ def _maneuver_costs():
     from . import optimizer as _optm
     return {"tack_cost_s": _optm.tack_cost_s(), "peel_cost_s": _optm.peel_cost_s(),
             "peel_hold_tol": _optm.peel_hold_tol()}
+
+
+def _route_limits(definition):
+    """The wind + wave limits these routes kept to (#474): the boat's (set by `synthesize`) with the
+    race's override on top, as optimize_course applies them. {} = none."""
+    from . import optimizer as _optm
+    from shared import route_limits as RL
+    return RL.merge(_optm._BOAT_LIMITS.get(), (definition or {}).get("route_limits"))[0]
 
 
 def _synthesize(definition, course_id, start_epoch, models, ensemble_members, time_budget_s,
@@ -969,7 +979,7 @@ def _synthesize(definition, course_id, start_epoch, models, ensemble_members, ti
                     "polar": BPm.summary(boat_polar),
                     # the maneuver costs in effect for these routes (the boat's, else the
                     # router's): the debrief's best route pays the same (#305, #483)
-                    **_maneuver_costs()},
+                    **_maneuver_costs(), "route_limits": _route_limits(definition)},
         # the chart and no-go depth every route above was built on (#149); Deploy sends this chart
         "chart": {"source": chart["source"], "safety_depth_m": chart["safety_depth"]},
         # the common forecast the plan was built on → the onboard forecast-drift branch trigger

@@ -92,6 +92,12 @@ check("save_definition keeps the course, drops the rest",
 saved = json.load(open(os.path.join(_tmp, "engine", "course-definition.json")))
 check("trimmed: no requirements/fleet", "requirements" not in saved["definition"]
       and saved["definition"]["courses"][0]["id"] == "c" and saved["route"] == "r1")
+check("no race limits: none kept", "route_limits" not in saved["definition"])
+orinroute.save_definition(dict(DEF, route_limits={"max_tws_up_kn": 28}), "c", "r1")
+saved = json.load(open(os.path.join(_tmp, "engine", "course-definition.json")))
+check("the race's wind limits ride along (#474)",
+      saved["definition"]["route_limits"] == {"max_tws_up_kn": 28})
+orinroute.save_definition(DEF, "c", "r1")
 SENT = []
 
 

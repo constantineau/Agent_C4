@@ -274,7 +274,9 @@ def run_fleet_held(race_id: str, def_race_id: str = None, course_id: str = None,
         P = rs.get_polar(race_id, e["team_id"])
         say(f"optimize {e['boat']} ({len(P)} polar pts, start +{round((start - (race['start_epoch'] or start))/60)}min)")
         try:
-            result = optimizer.optimize_course(d, course_id, start, wf, polar=P, avoid=True,
+            # another boat: our wind limits (the race's override of them too, #474) aren't its
+            result = optimizer.optimize_course(dict(d, route_limits=None), course_id, start, wf,
+                                               polar=P, avoid=True, route_limits={},
                                                resolution=resolution, emit_exploration=False,
                                                per_model=False)
         except Exception as exc:

@@ -1804,6 +1804,7 @@ function optBoatControls() {
     <label title="How much of the polar speed this crew sails. 100% = full polar.">Helm % <input type="number" id="optHelm" step="1" min="30" max="100" value="${Math.round((ab.helm_factor ?? 1) * 100)}" style="width:58px" onchange="optSaveHelm()"></label>
     ${typeof pcControlHtml === "function" ? pcControlHtml(ab) : ""}
     ${typeof mhControlHtml === "function" ? mhControlHtml(ab) : ""}
+    ${typeof rlControlHtml === "function" ? rlControlHtml(ab, Opt.def) : ""}
     <label>Charts
       <select id="optChart" onchange="optSetChart(this.value)">
         <option value="natural_earth" ${!isEnc ? "selected" : ""}>Basic coastline</option>
@@ -2404,6 +2405,7 @@ function renderOptResult(r) {
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
       ${optDegradedBanner(r)}
       ${typeof mcResultNote === "function" ? mcResultNote(r) : ""}
+      ${typeof rlResultNote === "function" ? rlResultNote(r) : ""}
       ${seaDataNote(r.data, false)}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
       ${r.timed_out ? '<div class="pill warn">Routing ran out of time. The route may be incomplete.</div>' : ""}

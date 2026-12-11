@@ -888,6 +888,26 @@ check("the run used the Deploy's profile and names it (id + version)",
       and b11["source"] == "deploy" and b11["helm_factor"] == 0.931 and b11["polar_cells"] == 24)
 check("…the carried chart, and no profile warning", out11["chart"]["land"] is True
       and job.NOT_DEPLOYED_BOAT not in out11["warnings"] and job.NO_CHART not in out11["warnings"])
+# #474: the boat's wind + wave limits come with the Deploy's profile, the race's override with the
+# deployed definition; the re-route applies both the Lab's way and says what they did
+check("no limits set → none reported", out11["limits"] is None and out["limits"] is None)
+LIM_BOAT = dict(REVIEWED, route_limits={"max_tws_up_kn": 30, "max_hs_m": 3, "max_gust_kn": 35})
+out_l = job.run(dict(REQ, assets=dict(CARRY, boat=LIM_BOAT,
+                                      boat_version=boat_profile.version(LIM_BOAT)),
+                     definition=dict(DEF, route_limits={"max_tws_up_kn": 8,
+                                                        "max_tws_down_kn": 8})),
+                now=NOW, is_online=lambda: False)
+lim_l = out_l.get("limits") or {}
+check("limits: the race's override on top of the boat's, each named",
+      lim_l.get("set") == {"max_tws_up_kn": 8.0, "max_tws_down_kn": 8.0, "max_hs_m": 3.0,
+                           "max_gust_kn": 35.0}
+      and lim_l["from"] == {"max_tws_up_kn": "race", "max_tws_down_kn": "race",
+                            "max_hs_m": "boat", "max_gust_kn": "boat"})
+check("limits: all the wind is over them → still a route, and it says it breaks them",
+      out_l["available"] and any(w.startswith("Breaks your limits") for w in out_l["warnings"]))
+check("limits: gust and (offline) wave limits said not checked",
+      "Gust limit not checked: no gust data yet." in lim_l.get("notes", [])
+      and "Wave limit not checked: no wave data." in lim_l.get("notes", []))
 check("without the push: the Orin's own copy, named and warned", out["boat"]["source"] == "orin"
       and out["boat"]["version"] == boat_profile.version(REPO_BOAT)
       and job.NOT_DEPLOYED_BOAT in out["warnings"])

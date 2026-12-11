@@ -619,14 +619,17 @@ def _oracle_boat_kwargs(boat, pb):
               # the maneuver costs the plan was routed with (#483); a bundle frozen before
               # they were kept routes on the router's defaults, as it was built
               "tack_cost_s": boats.tack_cost_s(r), "peel_cost_s": boats.peel_cost_s(r),
-              "peel_hold_tol": boats.peel_hold_tol(r)}
+              "peel_hold_tol": boats.peel_hold_tol(r),
+              # and the wind + wave limits (#474); none on a bundle frozen before them
+              "route_limits": boats.route_limits({"route_limits": r.get("route_limits")})}
         boat_from = "plan"
     else:
         kw = {"helm_factor": boats.helm_factor(boat),
               "polar_adjustments": boats.polar_adjustments(boat) or None,
               "wave_coeffs": boats.wave_coeffs(boat),
               "jib_crossovers": (boat or {}).get("jib_crossovers") or None,
-              "sail_config": boats.sail_config(boat)}
+              "sail_config": boats.sail_config(boat),
+              "route_limits": boats.route_limits(boat)}
         boat_from = "now"
     # the race boat's OWN polar (#303), never a default; the plan names the one it was routed on
     kw["boat_polar"] = boats.polar_for(boat)
