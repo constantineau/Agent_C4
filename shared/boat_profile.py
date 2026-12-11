@@ -80,6 +80,9 @@ class BoatProfile:
     # polygon: [[twa, tws]]}]}, drawn in the Lab. On a profile carried aboard it is the copy the
     # race locked (with `locked`), never a later draft. None -> no chart: the crossover table rules.
     sail_chart: Optional[dict] = None
+    # The highest version the boat's chart ever had (#501): only goes up, kept when the chart is
+    # deleted, so a new chart never reuses an old version number.
+    sail_chart_rev: Optional[int] = None
     # Leeway model coefficient (#469): leeway deg = this x heel deg / boat speed kn^2. The engine
     # takes leeway off before it reads the current. None -> a generic keelboat value.
     leeway_coeff: Optional[float] = None
@@ -226,6 +229,7 @@ def shape_errors(d) -> list:
     from shared import sail_chart
     if sail_chart.errors(d.get("sail_chart")):
         errs.append("bad sail_chart")
+    opt("sail_chart_rev", lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)
     from shared import boat_polar
     errs += boat_polar.files_errors(d.get("polar_files"))
     from shared import boat_hardware
@@ -285,6 +289,13 @@ def validate(d: dict):
     from shared import sail_chart, sail_vocab
     # names from the boat's sail list (#305); a boat that lists none may name any sail
     errors += sail_chart.errors(d.get("sail_chart"), sail_vocab.names(d))
+    rev = d.get("sail_chart_rev")
+    if rev is not None:
+        ver = (d.get("sail_chart") or {}).get("version") if isinstance(d.get("sail_chart"), dict) \
+            else None
+        if not isinstance(rev, int) or isinstance(rev, bool) or rev < 0 \
+                or (isinstance(ver, int) and rev < ver):
+            errors.append("sail_chart_rev must be a whole number, at least the chart's version")
     from shared import boat_hardware
     errors += boat_hardware.errors(d)
     return errors, warnings

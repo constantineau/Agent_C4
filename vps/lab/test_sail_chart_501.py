@@ -244,3 +244,44 @@ def test_library_leaves_the_draft_ashore(lab):
     lib = boats.library()
     prof = next(b for b in lib["boats"] if b["boat_id"] == "sr33")["profile"]
     assert "sail_chart" not in prof
+
+
+def test_versions_never_repeat_after_a_delete(lab):
+    """Codex on #505: delete then create must not reuse v1/v2: a stale page or an old playbook
+    would pass for current."""
+    c, _ = lab
+    from app import store
+    save(c, "sr33", [J1])                                                     # v1
+    save(c, "sr33", [J1, A3], base=1)                                         # v2
+    d = {"race_id": "r1", "sail_chart": None}
+    assert c.post("/api/races/r1/sail-chart-lock",
+                  json={"boat_id": "sr33", "version": 2}).status_code == 200
+    frozen = {"sail_chart": store.get_race("r1")["sail_chart"]}               # a playbook on v2
+    assert c.post("/api/boats/sr33/sail-chart",
+                  json={"chart": None, "base_version": 2}).status_code == 200
+    assert "sail_chart" not in stored("sr33") and stored("sr33")["sail_chart_rev"] == 2
+    r = save(c, "sr33", [A3])                                                 # a new chart
+    assert r.status_code == 200, r.text
+    assert r.json()["chart"]["version"] >= 3
+    v = r.json()["chart"]["version"]
+    for stale in (1, 2):
+        assert save(c, "sr33", [J1], base=stale).status_code == 409
+    assert stored("sr33")["sail_chart"]["version"] == v
+    # lock the new chart: the playbook frozen on the old one is stale
+    assert c.post("/api/races/r1/sail-chart-lock",
+                  json={"boat_id": "sr33", "version": v}).status_code == 200
+    d = store.get_race("r1")
+    _ch, why = sailchart.carried_chart(frozen, d, "sr33")
+    assert why == sailchart.LOCK_CHANGED
+    # and the next edit goes on up
+    assert save(c, "sr33", [A3, J1], base=v).json()["chart"]["version"] == v + 1
+
+
+def test_profile_checks_the_revision():
+    from shared import boat_profile
+    base = {"boat_id": "b", "name": "B", "draft_m": 2.0,
+            "sail_chart": {"version": 3, "sails": [J1]}}
+    assert boat_profile.validate(dict(base, sail_chart_rev=3))[0] == []
+    assert boat_profile.validate(dict(base, sail_chart_rev=2))[0]             # below the chart
+    assert boat_profile.validate({"boat_id": "b", "draft_m": 2.0, "sail_chart_rev": -1})[0]
+    assert boat_profile.shape_errors({"boat_id": "b", "draft_m": 2.0, "sail_chart_rev": "3"})

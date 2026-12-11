@@ -117,8 +117,12 @@ def save_chart(bid: str, body: dict):
         old = cur.get("sail_chart") if isinstance(cur.get("sail_chart"), dict) else None
         if (old or {}).get("version") != base:
             raise _Conflict()
+        # the highest version this boat's chart ever had: it only goes up and outlives a deleted
+        # chart, so a new chart never reuses an old number (a stale page or an old playbook can't
+        # pass for current)
+        rev = max(int((old or {}).get("version") or 0), int(cur.get("sail_chart_rev") or 0))
         if incoming is None:
-            return {"sail_chart": None}
+            return {"sail_chart": None, "sail_chart_rev": rev or None}
         extra = {}
         inv = list(cur.get("sail_inventory") or [])
         add = [str(n).strip().upper() for n in add_sails if str(n).strip().upper() not in inv]
@@ -142,8 +146,8 @@ def save_chart(bid: str, body: dict):
         new = SC.clean(new)
         if old and SC.same_shapes(old, new):
             return dict(extra, sail_chart=old)
-        new["version"] = int((old or {}).get("version") or 0) + 1
-        return dict(extra, sail_chart=new)
+        new["version"] = rev + 1
+        return dict(extra, sail_chart=new, sail_chart_rev=rev + 1)
 
     try:
         saved, errs = boats.update_fields(bid, fields,
