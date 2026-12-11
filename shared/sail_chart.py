@@ -771,11 +771,34 @@ def _fmt_kn(t):
     return f"{t:g}"
 
 
+def _segs_cross(p1, p2, q1, q2):
+    def o(a, b, c):
+        v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        return (v > 1e-12) - (v < -1e-12)
+    d1, d2, d3, d4 = o(p1, p2, q1), o(p1, p2, q2), o(q1, q2, p1), o(q1, q2, p2)
+    if d1 != d2 and d3 != d4:
+        return True
+    on = lambda a, b, c: (min(a[0], b[0]) - 1e-12 <= c[0] <= max(a[0], b[0]) + 1e-12  # noqa: E731
+                          and min(a[1], b[1]) - 1e-12 <= c[1] <= max(a[1], b[1]) + 1e-12)
+    return ((d1 == 0 and on(p1, p2, q1)) or (d2 == 0 and on(p1, p2, q2))
+            or (d3 == 0 and on(q1, q2, p1)) or (d4 == 0 and on(q1, q2, p2)))
+
+
 def _near(poly, twa, tws, d_twa=STICK_TWA, d_tws=STICK_TWS):
-    """Inside the shape, or within (d_twa, d_tws) of it (sampled on the box's corners and sides)."""
-    for da in (0.0, -d_twa, d_twa):
-        for dt in (0.0, -d_tws, d_tws):
-            if inside(poly, twa + da, max(0.0, tws + dt)):
+    """Does the box twa +/- d_twa, tws +/- d_tws touch the shape? (a vertex in the box, a box
+    corner in the shape, or an edge crossing a box side), so a narrow shape is never missed."""
+    if not poly or len(poly) < 3:
+        return False
+    a0, a1, t0, t1 = twa - d_twa, twa + d_twa, tws - d_tws, tws + d_tws
+    if any(a0 <= p[0] <= a1 and t0 <= p[1] <= t1 for p in poly):
+        return True
+    box = [(a0, t0), (a0, t1), (a1, t1), (a1, t0)]
+    if any(inside(poly, x, y) for x, y in box):
+        return True
+    for i in range(len(poly)):
+        p, q = tuple(poly[i]), tuple(poly[(i + 1) % len(poly)])
+        for j in range(4):
+            if _segs_cross(p, q, box[j], box[(j + 1) % 4]):
                 return True
     return False
 

@@ -16,9 +16,24 @@
   "use strict";
 
   const W = 600, H = 400, PADL = 34, PADB = 24, PADT = 8, PADR = 20;
-  const TWA0 = 30, TWA1 = 180, TWS0 = 0, TWS1 = 40;
-  const X = (a) => PADL + (Math.max(TWA0, Math.min(TWA1, a)) - TWA0) * (W - PADL - PADR) / (TWA1 - TWA0);
-  const Y = (s) => H - PADB - (Math.max(TWS0, Math.min(TWS1, s)) - TWS0) * (H - PADB - PADT) / (TWS1 - TWS0);
+  /* The axes: at least TWA 30-180 x TWS 0-40 (a typical chart, as the Lab draws it), widened to
+     the chart's own shapes (TWA from 0, TWS to 60) and to the wind shown, so nothing is clamped
+     flat against an edge. TWA steps of 10 deg, TWS of 4 kn. */
+  function axes(v, dot) {
+    let a0 = 30, t1 = 40;
+    const see = (a, t) => {
+      if (num(a)) a0 = Math.min(a0, Math.max(0, Math.floor(a / 10) * 10));
+      if (num(t)) t1 = Math.max(t1, Math.ceil(t / 4) * 4);
+    };
+    (((v || {}).chart || {}).sails || []).forEach((sl) => (sl.polygon || []).forEach((p) => see(p[0], p[1])));
+    if (dot) see(dot.twa, dot.tws);
+    const A0 = a0, A1 = 180, T0 = 0, T1 = Math.min(t1, 100);
+    return {
+      a0: A0, a1: A1, t0: T0, t1: T1,
+      X: (a) => PADL + (Math.max(A0, Math.min(A1, a)) - A0) * (W - PADL - PADR) / (A1 - A0),
+      Y: (t) => H - PADB - (Math.max(T0, Math.min(T1, t)) - T0) * (H - PADB - PADT) / (T1 - T0),
+    };
+  }
   const num = (v) => typeof v === "number" && isFinite(v);
   const COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -67,6 +82,9 @@
     if (!has(v)) return "";
     const s = sets(v);
     const live = !!(v.wind && v.wind.live && num(v.wind.tws) && num(v.wind.twa));
+    const dot = live ? { tws: v.wind.tws, twa: v.wind.twa } : (last && num(last.tws) && num(last.twa) ? last : null);
+    const ax = axes(v, dot), X = ax.X, Y = ax.Y, TWA0 = ax.a0, TWA1 = ax.a1, TWS0 = ax.t0, TWS1 = ax.t1;
+    const lblEvery = TWS1 > 40 ? 8 : 4;
     let out = `<svg class="sc-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Sail chart">`;
     // grid + labels: TWA every 10 deg (labelled every 30), TWS every 4 kn
     for (let a = TWA0; a <= TWA1; a += 10) {
@@ -75,7 +93,7 @@
     }
     for (let t = TWS0; t <= TWS1; t += 4) {
       out += `<line class="sc-grid" x1="${X(TWA0).toFixed(1)}" y1="${Y(t).toFixed(1)}" x2="${X(TWA1).toFixed(1)}" y2="${Y(t).toFixed(1)}"/>`;
-      out += `<text class="sc-lbl" x="${PADL - 5}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${t}</text>`;
+      if (t % lblEvery === 0) out += `<text class="sc-lbl" x="${PADL - 5}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${t}</text>`;
     }
     // the set sail last, so it is drawn on top
     const order = v.chart.sails.slice().sort((p, q) => (up(p.name) === s.set) - (up(q.name) === s.set));
@@ -92,7 +110,6 @@
       names.push(`<text class="sc-name ${st}" x="${X(c[0]).toFixed(1)}" y="${(Y(c[1]) + 6).toFixed(1)}" text-anchor="middle">${esc(sl.name)}</text>`);
     });
     out += names.join("");
-    const dot = live ? { tws: v.wind.tws, twa: v.wind.twa } : (last && num(last.tws) && num(last.twa) ? last : null);
     if (dot) {
       const x = X(dot.twa).toFixed(1), y = Y(dot.tws).toFixed(1);
       const cls = live ? "sc-live" : "sc-live stale";
@@ -110,7 +127,7 @@
     return { tws: (Math.round(w.tws * 2) / 2) + " kn", twa: Math.round(w.twa) + "°" };
   }
 
-  const api = { has: has, chipState: chipState, advice: advice, footer: footer, svg: svg, windText: windText, X: X, Y: Y };
+  const api = { has: has, chipState: chipState, advice: advice, footer: footer, svg: svg, windText: windText, axes: axes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.C4SailChart = api;
 })(typeof window !== "undefined" ? window : this);

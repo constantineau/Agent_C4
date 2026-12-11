@@ -67,11 +67,27 @@ test("chart: set sail strongest and drawn last, lit vs dim, live dot with crossh
   ok(shapes[3][1] === "set" && shapes[3][2] === "#3fbf5f", "the set sail is not last/strongest: " + shapes.map((m) => m[1]).join());
   ok(shapes.filter((m) => m[1] === "dim").length === 3, "the others dim");
   const dot = s.match(/<circle class="sc-dot" cx="([\d.]+)" cy="([\d.]+)"/);
-  ok(dot && Math.abs(+dot[1] - S.X(45)) < 0.1 && Math.abs(+dot[2] - S.Y(12)) < 0.1, "dot not at TWA 45 / 12 kn");
+  const ax = S.axes(V(), { tws: 12, twa: 45 });
+  ok(ax.a0 === 30 && ax.t1 === 40, "a typical chart keeps the 30-180 x 0-40 view: " + JSON.stringify(ax));
+  ok(dot && Math.abs(+dot[1] - ax.X(45)) < 0.1 && Math.abs(+dot[2] - ax.Y(12)) < 0.1, "dot not at TWA 45 / 12 kn");
   ok((s.match(/class="sc-cross"/g) || []).length === 2, "crosshairs");
   // an overlap: both lit
   const o = S.svg(V({ wind: { tws: 9, twa: 45, live: true }, advice: { line: "J2 or J1: either is fine.", level: "ok", lit: ["J1", "J2"], set: "J2" } }), null);
   ok(/sc-shape lit"[^>]*fill="#4f6bed"/.test(o), "J1 not lit in the overlap");
+});
+
+test("axes widen to the chart's own extent and the wind: nothing clamped flat (Codex on #507)", () => {
+  const v = V({ chart: { version: 1, sails: [{ name: "J4", color: "#4f6bed", polygon: [[0, 20], [0, 58], [60, 58], [60, 20]] }] },
+    wind: { tws: 50, twa: 20, live: true }, advice: { line: "In J4.", level: "ok", lit: ["J4"], set: "J4" } });
+  const ax = S.axes(v, { tws: 50, twa: 20 });
+  ok(ax.a0 === 0 && ax.t1 === 60, "axes: " + JSON.stringify({ a0: ax.a0, t1: ax.t1 }));
+  const s = S.svg(v, null);
+  const dot = s.match(/<circle class="sc-dot" cx="([\d.]+)" cy="([\d.]+)"/);
+  ok(Math.abs(+dot[2] - ax.Y(50)) < 0.1 && ax.Y(50) > ax.Y(58), "the 50 kn dot sits on the top line");
+  ok(Math.abs(+dot[1] - ax.X(20)) < 0.1 && ax.X(20) > ax.X(0), "the 20 deg dot clamped to the left edge");
+  ok(/>0°</.test(s) && />56</.test(s), "axis labels don't cover 0 deg / 56 kn");
+  // wind past the chart widens the view too
+  ok(S.axes(V(), { tws: 45, twa: 45 }).t1 === 48, "wind at 45 kn not in view");
 });
 
 test("names and colours can't inject markup", () => {

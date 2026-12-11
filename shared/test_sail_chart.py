@@ -373,3 +373,18 @@ def test_advice_multi_select_and_names_off_the_chart():
     # kite + jib flying: the one in range leads
     a = SC.advice(LADDER, 12, 120, ["J2", "A2"])
     assert a["set"] == "A2" and a["level"] == "ok"
+
+
+def test_advice_sticky_edge_finds_narrow_shapes():
+    # Codex on #507: a 2-deg-wide sail, wind 0.5 kn above its top, was called out of range
+    thin = chart(("J4", sq(44, 46, 10, 20)), ("J3", sq(30, 90, 20, 30)))
+    a = SC.advice(thin, 20.5, 45, ["J4"])
+    assert a["in_range"] is True and "J4" in a["lit"]
+    # a narrow diagonal sliver passing through the box, no vertex in it
+    sliver = [[30, 0], [31, 0], [91, 30], [90, 30]]
+    assert SC._near(sliver, 66.0, 17.0) and not SC._near(sliver, 80.0, 10.0)
+    # an edge crossing the box with no vertex inside it and no box corner inside the shape
+    bar = [[0, 15.2], [180, 15.2], [180, 15.4], [0, 15.4]]
+    assert SC._near(bar, 90, 16.0) and not SC._near(bar, 90, 17.0)
+    # far away stays out
+    assert SC.advice(thin, 23, 45, ["J4"])["in_range"] is False
