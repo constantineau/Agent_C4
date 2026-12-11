@@ -935,15 +935,18 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
                 if cdrift > 0.01:
                     nlat, nlon = _advance(nlat, nlon, cset, cdrift * dt_h)
-            if lim:                    # #474: where the step starts and where it ends
-                lk = RL.check(lim, tws, twa, nhs) or lim_board(
+            # #474: the whole board, start to end. A board that breaks a limit is turned away AFTER
+            # a stop at the mark has had its chance: the part past the mark is never sailed, so a
+            # stop there is judged only on the board up to the mark (Codex on #500)
+            lim_out = lim_strict = None
+            if lim:
+                lim_out = RL.check(lim, tws, twa, nhs) or lim_board(
                     node["lat"], node["lon"], node["t"], nlat, nlon, node["t"] + dt_h * 3600, hdg)
-                if lk is not None:
-                    lim_hits[lk] = lim_hits.get(lk, 0) + 1
-                    if not (relax or limits_relaxed):
-                        lim_blocked[0] += 1
-                        continue
-                    pen += step_nm * LIMIT_PEN         # sailed only as the last way on
+                if lim_out is not None:
+                    lim_hits[lim_out] = lim_hits.get(lim_out, 0) + 1
+                    lim_strict = not (relax or limits_relaxed)
+                    if not lim_strict:
+                        pen += step_nm * LIMIT_PEN     # sailed only as the last way on
             # the land check on the full step waits until a stop at the mark has had its chance:
             # a step that passes the mark and then crosses land still ends AT the mark (Codex on #431)
             full_blocked = bool(obstacles and obstacles.crosses(node["lat"], node["lon"], nlat, nlon))
@@ -959,12 +962,18 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                      if gg > 1e-12 and d_node + dmark_new <= math.sqrt(gg) + 0.1 else 0.0)
                 if 0.0 < f < 1.0 and math.hypot(rx - f * gx, ry - f * gy) < 0.05:
                     plat, plon = node["lat"] + f * (nlat - node["lat"]), node["lon"] + f * (nlon - node["lon"])
-                    if not (full_blocked and obstacles.crosses(node["lat"], node["lon"], plat, plon)):
+                    lim_ok = not lim_strict or (RL.check(lim, tws, twa, nhs) or lim_board(
+                        node["lat"], node["lon"], node["t"], plat, plon,
+                        node["t"] + f * dt_h * 3600, hdg)) is None
+                    if lim_ok and not (full_blocked and obstacles.crosses(node["lat"], node["lon"], plat, plon)):
                         dm = _hav_nm(plat, plon, dlat, dlon)
                         place(cand, node, plat, plon, node["t"] + f * dt_h * 3600 + tack_s + peel_s,
                               hdg, pen, tk, sail, pl, min(node.get("dmin", direct), dm), dm, tws, twd,
                               sp)
                         placed += 1
+            if lim_strict:
+                lim_blocked[0] += 1
+                continue
             if full_blocked:
                 blocked += 1
                 continue

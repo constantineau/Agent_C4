@@ -492,3 +492,22 @@ def test_debrief_routes_on_the_frozen_limits_without_todays_race_override(monkey
     pb["routing"].pop("route_limits")                              # frozen before limits
     JD._tactics(race, "r", pb, None, lambda *_: None, boat={"boat_id": "b"})
     assert seen and all(s == (None, {}) for s in seen)
+
+
+def test_a_stop_at_the_mark_is_judged_only_up_to_the_mark():
+    """Big sea just past the mark, none before it, in a current (where a board that passes the
+    mark stops there). The part of a step beyond the mark is never sailed, so it mustn't turn the
+    arrival away: the limited route arrives like the free one, inside the limits (Codex on #500)."""
+    from app import current as CUR
+    mlat, mlon = SLAT + 3.0 / 60.0, SLON                    # 3 nm north: a beat in the northerly
+    past = mlat + 0.1 / 60.0                                 # big sea from 0.1 nm past the mark
+    sea = PatchWaves(lambda lat, lon: 5.0 if lat > past else 0.5)
+    cur = CUR.ConstantCurrent(0.0, 0.5)
+    free = OPT.route_leg(Field(lambda *a: False), OPT.POL.polars_stw(), SLAT, SLON, 0.0,
+                         mlat, mlon, waves=sea, cur=cur)
+    with run_limits({"max_hs_m": 3}):
+        r = OPT.route_leg(Field(lambda *a: False), OPT.POL.polars_stw(), SLAT, SLON, 0.0,
+                          mlat, mlon, waves=sea, cur=cur)
+    assert free["reached"] and r["reached"]
+    assert not r["limits"]["relaxed"] and not r["limits"]["broken_s"]
+    assert r["path"][-1]["t"] <= free["path"][-1]["t"] + 60     # no detour forced by the far side
