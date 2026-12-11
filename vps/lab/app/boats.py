@@ -254,6 +254,13 @@ def peel_hold_tol(b):
         return None
 
 
+def route_limits(b):
+    """Boat `b`'s router wind + wave limits (#474) as {key: float}, the bad ones left out; {} = none.
+    A race may override them (optimizer.optimize_course lays the race's on top)."""
+    from shared import route_limits as RL
+    return RL.clean((b or {}).get("route_limits"))
+
+
 def polar_adjustments(b):
     """Boat `b`'s human-APPROVED refined-polar overlay (Lab-4) — [{tws,twa,mult}], or []."""
     adj = (b or {}).get("polar_adjustments")

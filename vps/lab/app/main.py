@@ -973,6 +973,27 @@ def update_boat_fields(bid: str, body: dict):
     return {"boat": saved, "summary": boat_profile.summary(saved), "warnings": warns}
 
 
+@app.post("/api/boats/{bid}/route-limits")
+def update_boat_route_limits(bid: str, body: dict):
+    """The boat's router wind + wave limits (#474). Body {limits: {max_gust_kn?, min_tws_up_kn?,
+    max_tws_up_kn?, min_tws_down_kn?, max_tws_down_kn?, max_hs_m?}} (null values left out), or
+    {limits: null} for none. Merged on the server like /fields."""
+    from shared import route_limits as RL
+    lim = (body or {}).get("limits")
+    if isinstance(lim, dict):
+        lim = {k: v for k, v in lim.items() if v is not None}
+    errs = RL.errors(lim)
+    if errs:
+        return JSONResponse({"detail": errs[0], "errors": errs}, status_code=400)
+    saved, errs = boats.update_fields(bid, {"route_limits": lim or None},
+                                      lambda merged: boat_profile.validate(merged)[0])
+    if errs == ["unknown boat_id"]:
+        return JSONResponse({"detail": "unknown boat_id"}, status_code=404)
+    if errs:
+        return JSONResponse({"detail": "invalid boat profile", "errors": errs}, status_code=400)
+    return {"boat": saved, "summary": boat_profile.summary(saved)}
+
+
 
 @app.get("/api/crossovers")
 async def crossovers():
@@ -1302,6 +1323,29 @@ async def race_stations_save(rid: str, body: dict):
         d["stations"] = block
     _write_race(d, stations=True)
     return {"saved": True, "race_id": rid, "stations": d.get("stations")}
+
+
+@app.post("/api/races/{rid}/route-limits")
+async def race_route_limits_save(rid: str, body: dict):
+    """This race's override of the boat's wind + wave limits (#474). Body {limits: {key: number
+    (replaces the boat's) | false (off for this race)}} (null values left out), or {limits: null}
+    for the boat's own. Only this route changes them (see _write_race)."""
+    from shared import route_limits as RL
+    d = store.get_race(rid)
+    if not d:
+        return JSONResponse({"detail": "unknown race"}, status_code=404)
+    lim = (body or {}).get("limits")
+    if isinstance(lim, dict):
+        lim = {k: v for k, v in lim.items() if v is not None}
+    errs = RL.errors(lim, race=True)
+    if errs:
+        return JSONResponse({"detail": errs[0], "errors": errs}, status_code=400)
+    if lim:
+        d["route_limits"] = lim
+    else:
+        d.pop("route_limits", None)
+    _write_race(d, limits=True)
+    return {"saved": True, "race_id": rid, "route_limits": d.get("route_limits")}
 
 
 @app.get("/api/playbooks")
@@ -2416,7 +2460,8 @@ def _keep_rating_config(definition, prior):
         definition["venue_country"] = prior["venue_country"]
 
 
-def _write_race(definition, draft=False, overrides=False, report=None, stations=False):
+def _write_race(definition, draft=False, overrides=False, report=None, stations=False,
+                limits=False):
     """Persist a RaceDefinition. A preserved field is restored from the stored copy when the save
     omits the key, or — for a re-ingest `draft` only — sends it empty. An ordinary save that sends
     an empty value (the user cleared the notes / emptied the roster) is stored as sent.
@@ -2426,14 +2471,16 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
     copy of the race from before an override (or a removal) can't undo it (Codex on #287).
 
     The race's weather-station picks (`stations`) work the same way: only the stations route
-    (`stations=True`) changes them, so a re-ingest or another tab's save keeps them."""
+    (`stations=True`) changes them, so a re-ingest or another tab's save keeps them. So do the
+    race's wind + wave limits (#474, `limits=True`)."""
     rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
     prior = store.get_race(rid)
-    if not stations:
-        if (prior or {}).get("stations"):
-            definition["stations"] = prior["stations"]
-        else:
-            definition.pop("stations", None)
+    for key, mine in (("stations", stations), ("route_limits", limits)):
+        if not mine:
+            if (prior or {}).get(key):
+                definition[key] = prior[key]
+            else:
+                definition.pop(key, None)
     if not overrides:
         kept = {c.get("id"): c.get("chart_overrides") for c in (prior or {}).get("courses") or []
                 if isinstance(c, dict) and c.get("chart_overrides")}

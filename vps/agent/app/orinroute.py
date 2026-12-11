@@ -221,6 +221,8 @@ def prepare_definition(definition, course_id, route, load_id=None):
         return None
     keep = {"race_id": d.get("race_id"), "name": d.get("name"), "timezone": d.get("timezone"),
             "courses": [course], "zones": d.get("zones") or []}
+    if d.get("route_limits"):        # the race's wind + wave limits override (#474)
+        keep["route_limits"] = d["route_limits"]
     flat, _skip, _cid = course_to_marks(keep, course.get("id"))
     # every Deploy load is a new course revision from the Lab (#406); edits aboard start over
     rev_n = next_revision(d.get("course_revision"))

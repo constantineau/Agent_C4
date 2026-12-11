@@ -598,7 +598,10 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
            # which polar this route sailed on: the deployed boat's, or the profile's own here
            "polar": dict(boat_polar.summary(polar), **{"from": polar_from}),
            # #384: the manual model corrections this route used, in words (None = raw forecasts)
-           "corrections": (res.get("windfield") or {}).get("corrections") or res.get("corrections")}
+           "corrections": (res.get("windfield") or {}).get("corrections") or res.get("corrections"),
+           # #474: the wind + wave limits this route kept to and what they did, in words (None =
+           # no limits set); a limit it breaks is also a warning
+           "limits": res.get("limits")}
     if not res.get("available"):
         no_wind = not (res.get("windfield") or {}).get("loaded")
         out.update(available=False, note="No forecast aboard. Connect to the internet." if no_wind

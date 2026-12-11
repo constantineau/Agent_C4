@@ -20,6 +20,7 @@ import os
 import time
 
 from shared import race_def
+from shared import route_limits as RL
 from shared import laylines as LL
 from shared import polar as SPOL
 from shared.boat_polar import NO_POLAR
@@ -85,6 +86,36 @@ def boat_costs(tack_s=None, peel_s=None, peel_tol=None):
 def boat_tack_cost(seconds):
     """Route everything inside on this boat's tack cost (None = keep the current one)."""
     return boat_costs(tack_s=seconds)
+
+
+# Router wind + wave limits (#474, shared/route_limits.py). The boat's own are set for a run by
+# `boat_limits` (or optimize_course's `route_limits`); optimize_course lays the race's override
+# (definition["route_limits"]) on top into `_RUN_LIMITS`, which route_leg reads. Empty = no limits:
+# the route is exactly what it was. A step that breaks one isn't sailed (like land), unless a node
+# has no other way on: then it sails it, with ROUTE_LIMIT_PEN x the step's distance on its prune
+# score. A leg with no way inside the limits is routed again breaking them, and says so.
+_BOAT_LIMITS = contextvars.ContextVar("route_boat_limits", default={})
+_RUN_LIMITS = contextvars.ContextVar("route_run_limits", default={})
+LIMIT_PEN = float(os.environ.get("ROUTE_LIMIT_PEN", "1.0"))
+# generations with no gain on the mark while the limits turn steps away = no way inside them
+LIMIT_STALL_GENS = int(os.environ.get("ROUTE_LIMIT_STALL_GENS", "30"))
+LIMIT_SAMPLE_NM = float(os.environ.get("ROUTE_LIMIT_SAMPLE_NM", "0.5"))   # board check spacing
+
+
+@contextlib.contextmanager
+def boat_limits(limits):
+    """Route everything inside on this boat's limits (None = keep the current ones, {} = none)."""
+    tok = _BOAT_LIMITS.set(RL.clean(limits)) if limits is not None else None
+    try:
+        yield
+    finally:
+        if tok is not None:
+            _BOAT_LIMITS.reset(tok)
+
+
+def run_limits():
+    """The limits route_leg applies on this run ({} = none)."""
+    return _RUN_LIMITS.get()
 
 
 ISO_CURVES = int(os.environ.get("ROUTE_ISO_CURVES", "10"))         # frontier polylines emitted per leg (viz)
@@ -672,7 +703,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
               obstacles=None, capture=False, hstep=HSTEP, dt_cap=1.0, cur=None,
               sail_polars=None, jib_crossovers=None, start_sail=None,
               waves=None, helm_factor=1.0, wave_coeffs=None, wave_uniform_hs=None,
-              maneuver_prune_mult=1.0, sail_config=None, xo=None):
+              maneuver_prune_mult=1.0, sail_config=None, xo=None, limits_relaxed=False):
     """Isochrone-optimal path from (slat,slon)@t0 to (dlat,dlon). Returns dict with path/eta.
 
     `obstacles` (an ObstacleField) makes the fan reject any heading whose step would cut across land,
@@ -690,7 +721,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     `start_sail` = the sail the boat is already carrying into this leg (continuity across marks).
     No invented wind (#203): where the forecast has nothing, the nearest covered point's wind within
     FILL_NM stands in (`wind_filled` counts the path nodes sailed from on it); past that the route doesn't sail from that node,
-    so a leg that needs it comes back `reached: False`."""
+    so a leg that needs it comes back `reached: False`.
+    The run's wind + wave limits (`run_limits`, #474) keep steps out of wind/sea the boat shouldn't
+    sail; `limits_relaxed` = only a prune penalty (the retry when no route keeps inside them)."""
+    _args = dict(locals())             # #474: the same leg again, limits relaxed
     TACK_COST_S = tack_cost_s()        # this boat's (the nested steps below read it)
     PEEL_COST_S, PEEL_HOLD_TOL = peel_cost_s(), peel_hold_tol()    # and its sail changes (#483)
     # a tack's price in the prune ranking (#410): the real cost plus the noise margin unless
@@ -708,6 +742,61 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     # realized (achievable) speed = helm × sea state; only do the work when it actually bites. Helm may
     # be >1.0 (boat rated soft / sails above the cert), so trigger on any departure from 1.0, not just <1.
     realized_on = (abs(helm_factor - 1.0) > 1e-3) or (waves is not None and getattr(waves, "loaded", False))
+    lim = run_limits()                 # #474: {} = none, and nothing below changes the route
+    lim_hits, lim_blocked = {}, [0]    # steps each limit turned away; this node's blocked steps
+    lim_waves = "max_hs_m" in lim and waves is not None and getattr(waves, "loaded", False)
+
+    def lim_hs(node):
+        """The LOCAL sea for the wave limit (not the ETA-only uniform one), None without waves."""
+        return waves.wave_at(node["lat"], node["lon"], node["t"]) if lim_waves else None
+
+    def lim_tack_ok(node, h1, mlat, mlon, t_mid, h2, t_go, nlat, nlon, t_end):
+        """#474: a layline tack's boards inside the limits at the tack point (arriving on `h1`,
+        leaving on `h2`) and along both boards, on the wind and sea there. Relaxed: always (the
+        fan's penalty judges). A broken one counts as a step the limits turned away."""
+        if not lim or limits_relaxed:
+            return True
+        return lim_ok(lim_board(node["lat"], node["lon"], node["t"], mlat, mlon, t_mid, h1)
+                      or lim_at(mlat, mlon, t_go, h2)
+                      or lim_board(mlat, mlon, t_go, nlat, nlon, t_end, h2))
+
+    def lim_ok(lk):
+        """True when `lk` (a broken limit, or None) lets the board be sailed: none broken, or the
+        leg is relaxed. A broken one counts as a step the limits turned away."""
+        if lk is None or not lim or limits_relaxed:
+            return True
+        lim_hits[lk] = lim_hits.get(lk, 0) + 1
+        return False
+
+    def lim_keys(lat, lon, t, hdg):
+        """Every limit sailing `hdg` at (lat, lon) at `t` breaks: the forecast wind there, over the
+        water in a current (as the steps are steered on), and the local sea."""
+        w = wind(lat, lon, t)
+        if not w:
+            return []
+        tws, twd = w
+        if cur is not None:
+            tws, twd = _wind_over_water(tws, twd, *cur.current_at(lat, lon, t))
+        return RL.broken(lim, tws, abs(_wrap180(hdg - twd)), lim_hs({"lat": lat, "lon": lon, "t": t}))
+
+    def lim_at(lat, lon, t, hdg):
+        """The first limit sailing `hdg` at (lat, lon) at `t` breaks, or None."""
+        ks = lim_keys(lat, lon, t, hdg)
+        return ks[0] if ks else None
+
+    def lim_samples(lat0, lon0, t0, lat1, lon1, t1):
+        """Points along a board, every LIMIT_SAMPLE_NM and its end (not its start)."""
+        n = max(1, int(math.ceil(_hav_nm(lat0, lon0, lat1, lon1) / LIMIT_SAMPLE_NM)))
+        return [(lat0 + (lat1 - lat0) * k / n, lon0 + (lon1 - lon0) * k / n,
+                 t0 + (t1 - t0) * k / n) for k in range(1, n + 1)]
+
+    def lim_board(lat0, lon0, t0, lat1, lon1, t1, hdg):
+        """The first limit a board on `hdg` breaks past its start (sampled to its end), or None."""
+        for la, lo, t in lim_samples(lat0, lon0, t0, lat1, lon1, t1):
+            lk = lim_at(la, lo, t, hdg)
+            if lk is not None:
+                return lk
+        return None
 
     def _hs(lat, lon, t):
         """Sea state to degrade speed with. When `wave_uniform_hs` is set (the reshape gate chose
@@ -781,7 +870,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         leg_axis = (math.cos(math.radians(wb)), math.sin(math.radians(wb)))
     coslat = math.cos(math.radians(dlat))
 
-    def expand(node, hdgs, tws, twd, dt_h, cand, monotone=True, gate=None):
+    def expand(node, hdgs, tws, twd, dt_h, cand, monotone=True, gate=None, relax=False):
         """Fan `hdgs` from `node`, advancing each by its polar speed; keep the farthest-along candidate
         per bearing sector (the classic isochrone prune — it routes through shifts best and converges
         fast). Candidates that have sailed PAST the mark on the up/down-wind axis are rejected (the
@@ -791,8 +880,10 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         `gate`: None judges the layline gate over the ground on the leg's axis; in a current the
         caller passes the node's own gate in the water's frame, (east, north) unit vector pointing
         the overstand way plus the current there, or () for none (#429).
+        `relax`: a step breaking a limit (#474) is sailed with a prune penalty, not turned away.
         Returns (n_placed, n_blocked, n_backtracked) — 0-placed means this node is boxed in."""
         placed = blocked = back = 0
+        nhs = lim_hs(node) if lim else None
         if gate is not None:           # the mark from this node, flat nm (the stop-at-the-mark check)
             rx, ry = (dlon - node["lon"]) * 60.0 * coslat, (dlat - node["lat"]) * 60.0
             d_node = math.hypot(rx, ry)
@@ -844,6 +935,18 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
                 if cdrift > 0.01:
                     nlat, nlon = _advance(nlat, nlon, cset, cdrift * dt_h)
+            # #474: the whole board, start to end. A board that breaks a limit is turned away AFTER
+            # a stop at the mark has had its chance: the part past the mark is never sailed, so a
+            # stop there is judged only on the board up to the mark (Codex on #500)
+            lim_out = lim_strict = None
+            if lim:
+                lim_out = RL.check(lim, tws, twa, nhs) or lim_board(
+                    node["lat"], node["lon"], node["t"], nlat, nlon, node["t"] + dt_h * 3600, hdg)
+                if lim_out is not None:
+                    lim_hits[lim_out] = lim_hits.get(lim_out, 0) + 1
+                    lim_strict = not (relax or limits_relaxed)
+                    if not lim_strict:
+                        pen += step_nm * LIMIT_PEN     # sailed only as the last way on
             # the land check on the full step waits until a stop at the mark has had its chance:
             # a step that passes the mark and then crosses land still ends AT the mark (Codex on #431)
             full_blocked = bool(obstacles and obstacles.crosses(node["lat"], node["lon"], nlat, nlon))
@@ -859,12 +962,18 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                      if gg > 1e-12 and d_node + dmark_new <= math.sqrt(gg) + 0.1 else 0.0)
                 if 0.0 < f < 1.0 and math.hypot(rx - f * gx, ry - f * gy) < 0.05:
                     plat, plon = node["lat"] + f * (nlat - node["lat"]), node["lon"] + f * (nlon - node["lon"])
-                    if not (full_blocked and obstacles.crosses(node["lat"], node["lon"], plat, plon)):
+                    lim_ok = not lim_strict or (RL.check(lim, tws, twa, nhs) or lim_board(
+                        node["lat"], node["lon"], node["t"], plat, plon,
+                        node["t"] + f * dt_h * 3600, hdg)) is None
+                    if lim_ok and not (full_blocked and obstacles.crosses(node["lat"], node["lon"], plat, plon)):
                         dm = _hav_nm(plat, plon, dlat, dlon)
                         place(cand, node, plat, plon, node["t"] + f * dt_h * 3600 + tack_s + peel_s,
                               hdg, pen, tk, sail, pl, min(node.get("dmin", direct), dm), dm, tws, twd,
                               sp)
                         placed += 1
+            if lim_strict:
+                lim_blocked[0] += 1
+                continue
             if full_blocked:
                 blocked += 1
                 continue
@@ -1063,6 +1172,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             return
         axis, half = ax
         twa1 = half if pos == "beat" else 180.0 - half
+        if lim and not limits_relaxed and RL.check(lim, tws, twa1, lim_hs(node)):
+            return                     # #474: its boards break a limit here; the fan's steps judge
         if cur is not None:
             cset, cdrift = cur.current_at(node["lat"], node["lon"], node["t"])
             if cdrift > 0.01:
@@ -1144,6 +1255,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             dmin = min(node.get("dmin", direct), dmark_mid, dmark_new)
             mid["dmin"] = min(node.get("dmin", direct), dmark_mid)
             t_end = node["t"] + (t1 + d2 / sp2) * 3600 + tack_s + extra_s
+            if not lim_tack_ok(node, h1, mlat, mlon, t_mid, h2, t_go, nlat, nlon, t_end):
+                continue
             place(cand, mid, nlat, nlon, t_end, h2, pen, tk, sail2, pl, dmin, dmark_new, tws2, twd2, sp2)
 
     def layline_tack_current(node, tws, twd, dt_h, cand, pos, axis, half, cset, cdrift):
@@ -1241,6 +1354,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             dmin = min(node.get("dmin", direct), dmark_mid, dmark_new)
             mid["dmin"] = min(node.get("dmin", direct), dmark_mid)
             t_end = node["t"] + (t1 + u2) * 3600 + tack_s + extra_s
+            if not lim_tack_ok(node, h1, mlat, mlon, t_mid, h2, t_go, nlat, nlon, t_end):
+                continue
             place(cand, mid, nlat, nlon, t_end, h2, pen, tk, sail2, pl, dmin, dmark_new, tws2, twd2,
                   sp2)
 
@@ -1438,10 +1553,21 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     snaps = []
     stop = "steps"                 # why a leg that doesn't arrive stopped (#326); see the loop
     calm_end = False               # …and whether the whole front was waiting out a calm then
+    lim_stall = [float("inf"), 0, 0]   # #474: best distance to the mark, stalled gens, hits then
     for _ in range(max_steps):
         if deadline and time.time() > deadline:
             stop = "time_budget"
             break
+        if lim and not limits_relaxed and frontier:
+            d_now = min(_hav_nm(n["lat"], n["lon"], dlat, dlon) for n in frontier)
+            n_hits = sum(lim_hits.values())
+            if d_now < lim_stall[0] - 0.01:
+                lim_stall[:] = [d_now, 0, n_hits]
+            else:
+                lim_stall[1] += 1
+                if lim_stall[1] >= LIMIT_STALL_GENS and n_hits > lim_stall[2]:
+                    stop = "limits"            # boxed in by the limits: routed again, relaxed
+                    break
         cand = {}
         # ADAPTIVE ENDGAME: shrink this generation's step as the frontier nears the mark, so the
         # final approach is solved at fine resolution instead of orbiting in leg-sized hops. The
@@ -1474,6 +1600,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                     obstacles and obstacles.crosses(node["lat"], node["lon"], dlat, dlon)):
                 continue
             t_arr, is_peel = lay_arrival(node, twd, dmark, lay)
+            if lim and not limits_relaxed and (reached is None or t_arr < reached["t"]) and \
+                    not lim_ok(RL.check(lim, tws, abs(_wrap180(lay["hdg"] - twd)), lim_hs(node))
+                               or lim_board(node["lat"], node["lon"], node["t"], dlat, dlon,
+                                            t_arr, lay["hdg"])):
+                continue               # #474: the board in breaks a limit; the search sails on
             if (reached is None or t_arr < reached["t"]) and wind_along(
                     node["lat"], node["lon"], node["t"], dlat, dlon, t_arr):
                 reached = {"lat": dlat, "lon": dlon, "t": t_arr,
@@ -1494,6 +1625,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 local = [n for n in local if n[0]["t"] < reached["t"]]
             if not local:
                 break
+        boxed = []                     # #474: nodes whose every way on breaks a limit
         for node, tws, twd, dmark, bmark in local:
             # CONE GATE: only fan headings within a wide cone of the bearing-to-mark (drops the
             # truly-backward third), plus the VMG-optimal angles (always kept). If the whole cone is
@@ -1532,6 +1664,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                     gate = (math.sin(wb), math.cos(wb), cw)
             elif LAYLINE_COMMIT and _pos0 in ("beat", "run") and dmark <= LAYLINE_COMMIT_NM:
                 fan = _layline_fan(P, tws, twd, _pos0, bmark, fan)
+            lim_blocked[0] = 0
             placed, blocked, back = expand(node, fan, tws, twd, gen_dt, cand, gate=gate)
             if LAYLINE_TACK and TACK_CUMULATIVE:
                 if cw is not None:
@@ -1548,9 +1681,19 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 # does need to retreat) — fail open for THIS node so the boat is never stranded
                 _p, blocked, _b = expand(node, headings + vmg, tws, twd, gen_dt, cand, monotone=False,
                                          gate=gate)
+                placed = _p
+            if placed == 0 and lim_blocked[0]:
+                # #474: every way on from here breaks a limit. Held back: it sails on (penalised)
+                # only if no node this generation has a way on inside the limits (below)
+                boxed.append((node, headings + vmg, tws, twd, gate))
             blocked_hits += blocked
             if placed == 0 and blocked == 0 and back == 0 and becalmed(node, tws, twd):
                 hold(node, tws, twd, gen_dt, cand)
+        if boxed and not cand:
+            # the whole front is boxed in by the limits: sail on breaking them rather than strand
+            # the boat; the route reports the time it spends outside them
+            for node, hdgs, tws, twd, gate in boxed:
+                expand(node, hdgs, tws, twd, gen_dt, cand, monotone=False, gate=gate, relax=True)
         if not cand:
             # why the search died (#326): no forecast wind for any node, else every heading blocked
             # A front that had wind at the leg start but none now: the forecast ended ("forecast_end")
@@ -1577,6 +1720,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             if not all(wind_along(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"])
                        for p, q in boards):
                 continue
+            if lim and not limits_relaxed and not all(
+                    lim_ok(lim_at(p["lat"], p["lon"], p["t"], q["hdg"])
+                           or lim_board(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"],
+                                        q["hdg"])) for p, q in boards if q.get("hdg") is not None):
+                continue               # #474: a close-out board breaks a limit: it sails on
             # only the board into the mark: the first board's one sample is the tack point, a path
             # node that `wind_filled` already counts
             p, q = boards[0]
@@ -1635,6 +1783,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     tacks = 0
     prev_side = None
     rf_sum = hs_sum = 0.0          # realized-factor + sea-state accumulators (the coaching number)
+    broken_s = {}
     for k, h in segs:
         p = path[k]
         w = wind(p["lat"], p["lon"], p["t"])
@@ -1646,6 +1795,13 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if prev_side and side != prev_side:
             tacks += 1
         prev_side = side
+        if lim:                    # #474: the time this route spends outside the limits
+            q = path[k + 1]        # the whole segment, every limit broken anywhere on it
+            keys = set(RL.broken(lim, w[0], abs(_wrap180(h - w[1])), lim_hs(p)))
+            for la, lo, tt in lim_samples(p["lat"], p["lon"], p["t"], q["lat"], q["lon"], q["t"]):
+                keys.update(lim_keys(la, lo, tt, h))
+            for lk in keys:
+                broken_s[lk] = broken_s.get(lk, 0.0) + (q["t"] - p["t"])
         if realized_on:
             hs = _hs(p["lat"], p["lon"], p["t"])
             rf_sum += _realized_factor(hs, abs(_wrap180(h - w[1])), helm_factor, wave_coeffs)
@@ -1665,7 +1821,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             poly = [[round(nd["lat"], 4), round(nd["lon"], 4)] for nd in snap]
             if len(poly) >= 2:
                 isochrones.append(poly)
-    return {"path": path, "eta": reached["t"], "sailed_nm": round(sailed, 2),
+    out = {"path": path, "eta": reached["t"], "sailed_nm": round(sailed, 2),
             "reached": arrived,
             # why it stopped short (#326): "blocked" (every heading blocked), "no_wind" (no forecast
             # wind for any node, "forecast_end" when it ran out in time), "time_budget", "steps";
@@ -1683,6 +1839,16 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             # plus the closing board when it borrowed on the way to the mark (#221)
             "wind_filled": (sum(1 for p in path[:-1] if not wf.wind_at(p["lat"], p["lon"], p["t"]))
                             + (1 if arrived and reached.get("board_filled") else 0))}
+    if lim:
+        out["limits"] = {"hits": lim_hits, "broken_s": broken_s, "relaxed": bool(limits_relaxed)}
+        if (not arrived and not limits_relaxed and lim_hits
+                and stop in ("steps", "blocked", "limits")
+                and not (deadline and time.time() > deadline)):
+            # no way to the mark inside the limits: route it breaking them, and say so (#474)
+            again = route_leg(**dict(_args, limits_relaxed=True))
+            if again.get("reached"):
+                return again
+    return out
 
 
 def _rounding_offset(plat, plon, mlat, mlon, side, nm=None):
@@ -1988,6 +2154,8 @@ def _stop_reason(leg):
         return "the search ran out of steps (very light wind)"
     if stop == "time_budget":
         return "time budget"
+    if stop == "limits":
+        return "no way inside your wind and wave limits"
     return "no clear heading reached the mark"
 
 
@@ -2002,19 +2170,37 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
                     leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False,
-                    peel_cost_s=None, peel_hold_tol=None):
-    """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483)."""
-    with boat_costs(tack_cost_s, peel_cost_s, peel_hold_tol):
-        return _optimize_course(
-            definition, course_id, start_epoch, wf, time_budget_s=time_budget_s,
-            obstacles=obstacles, avoid=avoid, source=source, safety_depth=safety_depth,
-            jib_crossovers=jib_crossovers, emit_exploration=emit_exploration,
-            per_model=per_model, resolution=resolution, cur=cur, waves=waves,
-            helm_factor=helm_factor, polar_adjustments=polar_adjustments,
-            wave_coeffs=wave_coeffs, polar=polar, from_mark=from_mark,
-            exclude_sails=exclude_sails, maneuver_prune_mult=maneuver_prune_mult,
-            sail_config=sail_config, leg_obstacles=leg_obstacles, boat_polar=boat_polar,
-            criticality=criticality)
+                    peel_cost_s=None, peel_hold_tol=None, route_limits=None):
+    """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483),
+    and its wind + wave limits (`route_limits`, else the ones set by `boat_limits`) with the race's
+    override on top (#474). With limits, the result's `limits` says what they did, in words."""
+    # the boat's stay set for the run: nested runs (the per-model routes) keep them too
+    btok = _BOAT_LIMITS.set(RL.clean(route_limits)) if route_limits is not None else None
+    lim, lim_from = RL.merge(_BOAT_LIMITS.get(), (definition or {}).get("route_limits"))
+    tok = _RUN_LIMITS.set(lim)
+    try:
+        with boat_costs(tack_cost_s, peel_cost_s, peel_hold_tol):
+            res = _optimize_course(
+                definition, course_id, start_epoch, wf, time_budget_s=time_budget_s,
+                obstacles=obstacles, avoid=avoid, source=source, safety_depth=safety_depth,
+                jib_crossovers=jib_crossovers, emit_exploration=emit_exploration,
+                per_model=per_model, resolution=resolution, cur=cur, waves=waves,
+                helm_factor=helm_factor, polar_adjustments=polar_adjustments,
+                wave_coeffs=wave_coeffs, polar=polar, from_mark=from_mark,
+                exclude_sails=exclude_sails, maneuver_prune_mult=maneuver_prune_mult,
+                sail_config=sail_config, leg_obstacles=leg_obstacles, boat_polar=boat_polar,
+                criticality=criticality)
+    finally:
+        if btok is not None:
+            _BOAT_LIMITS.reset(btok)
+        _RUN_LIMITS.reset(tok)
+    if lim and isinstance(res, dict) and res.get("available"):
+        summ = RL.summary(lim, lim_from, res.get("legs"),
+                          waves is not None and getattr(waves, "loaded", False))
+        res["limits"] = summ
+        res.setdefault("warnings", []).extend(
+            n for n in summ["notes"] if n.startswith(("No route inside", "Breaks")))
+    return res
 
 
 def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=None,
@@ -2220,6 +2406,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "reached": leg.get("reached", True),
             "wind_filled": leg.get("wind_filled", 0),    # nodes on borrowed nearby wind (#203)
             "becalmed_h": leg.get("becalmed_h", 0.0),    # hours the route waits out a calm (#326)
+            **({"limits": leg["limits"]} if leg.get("limits") else {}),   # #474
         })
         # accumulate the real sails-flown track + carry the ending sail into the next leg (2g)
         route_track += leg.get("sail_track", [])

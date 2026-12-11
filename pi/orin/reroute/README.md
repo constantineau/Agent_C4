@@ -154,6 +154,13 @@ Result (`c4.reroute/v1`):
 `boat.version` is a short hash of the profile's content: any edit gives a new one. `source` is
 `deploy` (the Lab's reviewed profile, pushed) or `orin` (a copy put aboard by hand, with a warning).
 
+`limits` (#474) is null unless wind or wave limits are set: the boat's (`route_limits` in the
+Deploy's profile) with the race's override on top (`route_limits` in the deployed definition, kept
+by the Pi). It is the Lab's block: `set`, `from` (boat or race per limit), `kept_out`, `broken`
+(seconds outside each), `no_route_inside` (legs routed breaking them) and `notes` in words. A route
+that breaks a limit also says so in `warnings`. Gusts are never checked (no gust data), and the
+wave limit only with wave data.
+
 If the optimizer stalls short of the finish, `complete` is false, `finish_eta` and `total_hours`
 are null, `vs_plan` is `{"available": false, "note": "Route incomplete."}` and the first warning is
 "Route incomplete." A partial route never claims a finish time or a gain.
