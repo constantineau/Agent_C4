@@ -619,14 +619,18 @@ def _oracle_boat_kwargs(boat, pb):
               # the maneuver costs the plan was routed with (#483); a bundle frozen before
               # they were kept routes on the router's defaults, as it was built
               "tack_cost_s": boats.tack_cost_s(r), "peel_cost_s": boats.peel_cost_s(r),
-              "peel_hold_tol": boats.peel_hold_tol(r)}
+              "peel_hold_tol": boats.peel_hold_tol(r),
+              # and the wind + wave limits it was routed with, boat + race as frozen (#474);
+              # none on a bundle frozen before them. _tactics drops today's race override.
+              "route_limits": boats.route_limits({"route_limits": r.get("route_limits")})}
         boat_from = "plan"
     else:
         kw = {"helm_factor": boats.helm_factor(boat),
               "polar_adjustments": boats.polar_adjustments(boat) or None,
               "wave_coeffs": boats.wave_coeffs(boat),
               "jib_crossovers": (boat or {}).get("jib_crossovers") or None,
-              "sail_config": boats.sail_config(boat)}
+              "sail_config": boats.sail_config(boat),
+              "route_limits": {}}         # no frozen limits: none (#474)
         boat_from = "now"
     # the race boat's OWN polar (#303), never a default; the plan names the one it was routed on
     kw["boat_polar"] = boats.polar_for(boat)
@@ -683,6 +687,7 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
                 "note": "No wind data for the race time, so tactics can't be checked."}
     log("routing the hindsight-optimal (oracle) course…")
     boat_kw, boat_from = _oracle_boat_kwargs(boat, pb)
+    oracle_def = dict(d, route_limits=None)
     plan_waves = (pb.get("routing") or {}).get("use_waves", True) is not False
 
     def _oracle_waves(wv):
@@ -692,7 +697,9 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
         return ZeroWave()          # the boat's own speed is still scored on `wv`
 
     def _route(wf, cur, wv):
-        return optimizer.optimize_course(d, course_id, start, wf, avoid=True, cur=cur,
+        # exactly the wind + wave limits the plan was frozen with (#474): the race's override as it
+        # stands now is not laid on again
+        return optimizer.optimize_course(oracle_def, course_id, start, wf, avoid=True, cur=cur,
                                          waves=_oracle_waves(wv), **boat_kw)
     def _wider_sea(cur, wv, sea_short, new_end):
         """Current and waves rebuilt for a wider window → (cur, wv, sea_short). A failed rebuild

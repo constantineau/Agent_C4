@@ -73,6 +73,9 @@ class BoatProfile:
     # may fall below the best sail before the route changes it. None -> ROUTE_PEEL_HOLD_TOL.
     peel_cost_s: Optional[float] = None
     peel_hold_tol: Optional[float] = None
+    # Router wind + wave limits (#474, shared/route_limits.py): {max_gust_kn, min/max_tws_up_kn,
+    # min/max_tws_down_kn, max_hs_m}, each optional. None -> no limits (a race may override).
+    route_limits: Optional[dict] = None
     # Leeway model coefficient (#469): leeway deg = this x heel deg / boat speed kn^2. The engine
     # takes leeway off before it reads the current. None -> a generic keelboat value.
     leeway_coeff: Optional[float] = None
@@ -150,6 +153,7 @@ def summary(d: dict) -> dict:
         "hull_type": d.get("hull_type", "mono"),
         "helm_factor": d.get("helm_factor", 1.0),
         "peel_cost_s": d.get("peel_cost_s"),      # None = the router's default (#483)
+        "route_limits": d.get("route_limits") or {},   # {} = no limits (#474)
         "air_draft_m": d.get("air_draft_m"),      # masthead height (the debrief's 10 m wind, #434)
         "polar_adjustments": d.get("polar_adjustments", []),
         "wave_coeffs": d.get("wave_coeffs") or {},
@@ -210,6 +214,9 @@ def shape_errors(d) -> list:
     from shared import sail_vocab
     opt("sail_families", lambda v: isinstance(v, dict) and all(
         isinstance(k, str) and x in sail_vocab.FAMILIES for k, x in v.items()))
+    from shared import route_limits
+    if route_limits.errors(d.get("route_limits")):
+        errs.append("bad route_limits")
     from shared import boat_polar
     errs += boat_polar.files_errors(d.get("polar_files"))
     from shared import boat_hardware
@@ -264,6 +271,8 @@ def validate(d: dict):
     ht = d.get("hull_type", "mono")
     if ht and ht not in HULL_TYPES:
         warnings.append(f"hull_type '{ht}' not in {sorted(HULL_TYPES)}")
+    from shared import route_limits
+    errors += route_limits.errors(d.get("route_limits"))
     from shared import boat_hardware
     errors += boat_hardware.errors(d)
     return errors, warnings

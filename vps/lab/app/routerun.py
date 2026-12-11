@@ -36,6 +36,7 @@ def boat_inputs(boat, boat_polar=None):
         "tack_cost_s": boats.tack_cost_s(boat),
         "peel_cost_s": boats.peel_cost_s(boat),
         "peel_hold_tol": boats.peel_hold_tol(boat),
+        "route_limits": boats.route_limits(boat),      # #474 (the race's override: optimizer)
     }
 
 
