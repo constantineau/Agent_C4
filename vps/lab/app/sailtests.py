@@ -444,8 +444,8 @@ def _boundary(b, s1, s2, band_rows, ras):
     if abs(diff) < DEADBAND_PCT or abs(kn) < MIN_KN:
         return None
     (win, ew), (lose, el) = ((s2, e2), (s1, e1)) if diff > 0 else ((s1, e1), (s2, e2))
-    cols = [s["cell"][1] for s in r1 + r2 if s["cell"][0] in shared]
-    a_lo, a_hi = min(cols), max(cols)
+    # the whole band (the text names it): a narrower strip would cut the loser's row in two
+    a_lo, a_hi = b * BAND_CELLS, min(N_A, (b + 1) * BAND_CELLS) - 1
     region = [(ti, ai) for ti in shared for ai in range(a_lo, a_hi + 1)]
     add = [c for c in region if c not in ras.get(win, set())]
     if not add:
@@ -486,11 +486,15 @@ def _near(cell, ras):
 
 def _outside(b, sail, rows, band_rows, ras, claimed, usual=None):
     mine = ras.get(sail, set())
-    far = [s for s in rows if not _near(tuple(s["cell"]), mine)
-           and (sail, tuple(s["cell"])) not in claimed]
+    # every stretch outside the shape counts, grouped in runs of wind rows; a group is "well
+    # outside" when it reaches at least one cell not even next to the shape
+    outside = [s for s in rows if tuple(s["cell"]) not in mine
+               and (sail, tuple(s["cell"])) not in claimed]
     out = []
-    for r0, r1 in _runs([s["cell"][0] for s in far]):
-        grp = [s for s in far if r0 <= s["cell"][0] <= r1]
+    for r0, r1 in _runs([s["cell"][0] for s in outside]):
+        grp = [s for s in outside if r0 <= s["cell"][0] <= r1]
+        if all(_near(tuple(s["cell"]), mine) for s in grp):
+            continue
         ev = _evidence(grp)
         if not _enough(ev) or (usual is not None and ev["pct"] < usual - DEADBAND_PCT):
             continue
@@ -525,50 +529,43 @@ def suppressed(proposal, rejected):
 
 # ------------------------------------------------------------------------------------ 4. edit
 
-def _fill(cells):
-    """Close the gaps inside each row and each column, so the redraw keeps one shape (Build from
-    polar's trace keeps a sail's largest block)."""
-    cells = set(cells)
-    for _ in range(2):
-        rows, cols = {}, {}
-        for ti, ai in cells:
-            rows.setdefault(ti, []).append(ai)
-            cols.setdefault(ai, []).append(ti)
-        for ti, ais in rows.items():
-            cells |= {(ti, a) for a in range(min(ais), max(ais) + 1)}
-        for ai, tis in cols.items():
-            cells |= {(t, ai) for t in range(min(tis), max(tis) + 1)}
-    return cells
-
-
 def apply_edit(chart, edit, sail_names=()):
-    """The chart's sails with a proposal's edit made -> (sails, problem|None).
+    """The chart's sails with a proposal's edit made -> (sails, problem|None, change).
 
-    Only the sails the edit names are redrawn (on the build grid, traced and smoothed like Build
-    from polar); every other sail keeps its exact points. A sail the chart lacks gets a new shape.
-    A problem (the redraw would lose the cells it was meant to add, or empty a sail) comes back
-    in plain words and no sails."""
+    Only the sails the edit names are redrawn: the build cells whose centre is inside the shape,
+    plus the edit's cells, minus its removals, traced and smoothed like Build from polar. Every
+    other sail keeps its exact points. A sail the chart lacks gets a new shape.
+
+    `change` is the WHOLE difference, per redrawn sail, so the page can show it before Accept:
+    {sail: {added: [[ti, ai]], lost: [[ti, ai]], polygon}}. `lost` includes cells the redraw
+    drops that nobody asked to remove (hand-drawn detail snapped to the grid). Nothing is added
+    beyond the edit: a redraw that would add other ground, miss the edit's own cells or empty a
+    sail comes back as a problem in plain words, with no sails."""
     sails = [dict(s) for s in (chart or {}).get("sails") or ()]
     add = (edit or {}).get("add") or {}
     rem = (edit or {}).get("remove") or {}
-    touched = list(dict.fromkeys(list(add) + list(rem)))
-    for name in touched:
-        cells = raster(chart, name)
-        cells |= {tuple(c) for c in add.get(name) or ()}
-        cells -= {tuple(c) for c in rem.get(name) or ()}
+    change = {}
+    for name in dict.fromkeys(list(add) + list(rem)):
+        before = raster(chart, name)
+        want_add = {tuple(c) for c in add.get(name) or ()}
+        cells = (before | want_add) - {tuple(c) for c in rem.get(name) or ()}
         if not cells:
-            return None, f"That would leave {name} with no shape. Edit it by hand."
-        if add.get(name):
-            cells = _fill(cells)
-            cells -= {tuple(c) for c in rem.get(name) or ()}
-        grid = {c: name for c in cells}
-        poly = SC._trace(grid, name, A_EDGES, T_EDGES)
-        poly = [[round(a, 1), round(t, 1)] for a, t in SC.simplify(poly, EDIT_MAX_POINTS)] if poly else None
+            return None, f"That would leave {name} with no shape. Edit it by hand.", None
+        poly = SC._trace({c: name for c in cells}, name, A_EDGES, T_EDGES)
+        poly = [[round(a, 1), round(t, 1)] for a, t in SC.simplify(poly, EDIT_MAX_POINTS)] \
+            if poly else None
         if not poly or len(poly) < SC.MIN_POINTS:
-            return None, f"Couldn't redraw {name}. Edit it by hand."
-        missed = [c for c in add.get(name) or () if not SC.inside(poly, *centre(*c))]
-        if missed:
-            return None, f"Couldn't redraw {name} to cover the new ground. Edit it by hand."
+            return None, f"Couldn't redraw {name}. Edit it by hand.", None
+        after = {(ti, ai) for ti in range(N_T) for ai in range(N_A)
+                 if SC.inside(poly, *centre(ti, ai))}
+        if want_add - after:
+            return None, (f"Can't add this to {name} as one shape: it isn't joined to the shape "
+                          f"now. Draw it by hand."), None
+        if (after - before) - want_add:
+            return None, (f"Redrawing {name} would also add ground nobody proposed. "
+                          f"Draw it by hand."), None
+        change[name] = {"added": sorted([list(c) for c in after - before]),
+                        "lost": sorted([list(c) for c in before - after]), "polygon": poly}
         old = next((s for s in sails if s["name"] == name), None)
         if old:
             old["polygon"] = poly
@@ -576,4 +573,16 @@ def apply_edit(chart, edit, sail_names=()):
             own = list(sail_names or ())
             idx = own.index(name) if name in own else len(sails)
             sails.append({"name": name, "color": SC.PALETTE[idx % len(SC.PALETTE)], "polygon": poly})
-    return sails, None
+    return sails, None, change
+
+
+def preview(chart, proposal, sail_names=()):
+    """What Accept would do, for the page: {problem, change: {sail: {added, lost, polygon,
+    added_boxes, lost_boxes}}}. With a problem there is no change and no Accept."""
+    _sails, problem, change = apply_edit(chart, proposal.get("edit"), sail_names)
+    if problem:
+        return {"problem": problem, "change": None}
+    for c in change.values():
+        c["added_boxes"] = [cell_box(*x) for x in c["added"]]
+        c["lost_boxes"] = [cell_box(*x) for x in c["lost"]]
+    return {"problem": None, "change": change}

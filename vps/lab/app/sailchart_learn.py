@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import time
 
 from fastapi import APIRouter
@@ -86,15 +87,23 @@ def list_proposals(boat_id, status=None, limit=50):
         c.close()
 
 
-def _decide(pid, status, note="", applied_version=None):
+def _decide(pid, status, note="", applied_version=None, frm="proposed"):
+    """Move proposal `pid` from status `frm` to `status` in ONE statement -> True when this call
+    made the move. Two decisions at once: only one finds it still `frm`."""
     c = _conn()
     try:
-        c.execute("UPDATE sail_chart_proposals SET status=?, decided_at=?, decided_note=?, "
-                  "applied_version=? WHERE id=?", (status, time.time(), note or "",
-                                                   applied_version, pid))
+        cur = c.execute("UPDATE sail_chart_proposals SET status=?, decided_at=?, decided_note=?, "
+                        "applied_version=? WHERE id=? AND status=?",
+                        (status, time.time(), note or "", applied_version, pid, frm))
         c.commit()
+        return cur.rowcount == 1
     finally:
         c.close()
+
+
+# One accept at a time in this process: the claim, the chart save and the result together.
+_ACCEPT_LOCK = threading.Lock()
+DECIDING = "deciding"
 
 
 # ------------------------------------------------------------------------ stretches (cached)
@@ -202,6 +211,9 @@ def refresh_proposals(bid, recordings=None, art=None):
     found = ST.propose(scored, chart) if _chart(boat) else []
     rejected = [{"key": r["key"], "n": r["n"]} for r in list_proposals(bid, "rejected", 500)]
     found = [p for p in found if not ST.suppressed(p, rejected)]
+    names = sailchart._names(boat)
+    for p in found:      # what Accept would do, in full, shown before anyone presses it
+        p["preview"] = ST.preview(chart, p, names)
     now = time.time()
     c = _conn()
     try:
@@ -287,43 +299,68 @@ def post_learn(bid: str, body: dict = None):
 @router.post("/api/sail-chart/proposals/{pid}/accept")
 def accept(pid: int, body: dict = None):
     """A person accepts: the edit is made on the boat's chart as it is now and saved as a new
-    version (the chart's own save: never a race's locked copy). Refused when the chart moved on
-    since the proposal, or the redraw can't keep the new ground."""
+    version (the chart's own save, with its base-version check: never a race's locked copy).
+
+    The proposal is CLAIMED first (proposed -> deciding, one statement), under a lock held
+    through the save, so two clicks can't both save or end it in two states. Refused when the
+    chart moved on since the proposal, the redraw differs from what the page showed, or it can't
+    be drawn without adding ground nobody proposed; the claim is then let go."""
     note = str((body or {}).get("note") or "")[:500]
-    p = get_proposal(pid)
-    if not p:
-        return JSONResponse({"detail": "unknown proposal"}, status_code=404)
-    if p["status"] != "proposed":
-        return JSONResponse({"detail": f"This proposal is already {p['status']}."}, status_code=409)
+    with _ACCEPT_LOCK:
+        p = get_proposal(pid)
+        if not p:
+            return JSONResponse({"detail": "unknown proposal"}, status_code=404)
+        if not _decide(pid, DECIDING, note):
+            cur = get_proposal(pid) or p
+            return JSONResponse({"detail": f"This proposal is already {cur['status']}."},
+                                status_code=409)
+        done = False
+        try:
+            r = _accept(p)
+            done = not isinstance(r, JSONResponse)
+            if done:
+                _decide(pid, "applied", note, r["version"], frm=DECIDING)
+        finally:
+            if not done:
+                _decide(pid, "proposed", "", None, frm=DECIDING)
+    if done:             # the chart moved on: look again against the new version
+        refresh_proposals(p["boat_id"], p.get("recordings"))
+    return r
+
+
+def _accept(p):
     boat = boats.get_boat(p["boat_id"])
     chart = _chart(boat or {})
     if not chart:
         return JSONResponse({"detail": NO_CHART}, status_code=400)
     if chart.get("version") != p["chart_version"]:
         return JSONResponse({"detail": CHANGED}, status_code=409)
-    sails, problem = ST.apply_edit(chart, p["proposal"].get("edit"), sailchart._names(boat))
-    if problem:
-        return JSONResponse({"detail": problem}, status_code=400)
+    names = sailchart._names(boat)
+    pv = ST.preview(chart, p["proposal"], names)
+    if pv["problem"]:
+        return JSONResponse({"detail": pv["problem"]}, status_code=400)
+    if pv != (p["proposal"].get("preview") or pv):
+        return JSONResponse({"detail": CHANGED}, status_code=409)
+    sails, _problem, _change = ST.apply_edit(chart, p["proposal"].get("edit"), names)
     r = sailchart.save_chart(p["boat_id"], {"chart": {"sails": sails, "from": "edit"},
                                             "base_version": chart.get("version")})
     if isinstance(r, JSONResponse):
         return r
     ver = (r.get("chart") or {}).get("version")
-    _decide(pid, "applied", note, ver)
-    refresh_proposals(p["boat_id"], p.get("recordings"))
-    return {"ok": True, "chart": r.get("chart"), "version": ver,
-            "note": f"Saved as v{ver}."}
+    return {"ok": True, "chart": r.get("chart"), "version": ver, "note": f"Saved as v{ver}."}
 
 
 @router.post("/api/sail-chart/proposals/{pid}/reject")
 def reject(pid: int, body: dict = None):
     """A person rejects: kept as rejected, so the same proposal stays away until GROW more
-    stretches stand behind it."""
+    stretches stand behind it. One statement claims it: a proposal being accepted or already
+    decided is refused."""
     note = str((body or {}).get("note") or "")[:500]
     p = get_proposal(pid)
     if not p:
         return JSONResponse({"detail": "unknown proposal"}, status_code=404)
-    if p["status"] != "proposed":
-        return JSONResponse({"detail": f"This proposal is already {p['status']}."}, status_code=409)
-    _decide(pid, "rejected", note)
+    if not _decide(pid, "rejected", note):
+        cur = get_proposal(pid) or p
+        return JSONResponse({"detail": f"This proposal is already {cur['status']}."},
+                            status_code=409)
     return {"ok": True}

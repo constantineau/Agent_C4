@@ -19,7 +19,7 @@ function lab() {
     esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;") };
   vm.createContext(ctx);
   vm.runInContext(src + `\nthis.__f = { SCD, scX, scY, SCL, SCs, sclDur, sclRecordings, sclSummary,
-    sclEvidence, sclProposalHtml, sclPanelHtml, sclRects, sclDotsOf, sclDots, sclChartLayer };`, ctx);
+    sclEvidence, sclChangeLines, sclBlock, sclProposalHtml, sclPanelHtml, sclRects, sclDotsOf, sclDots, sclChartLayer };`, ctx);
   return ctx.__f;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -28,7 +28,12 @@ const PROP = {
   id: 7, status: "proposed", stale: false, chart_version: 1,
   text: "Move J2/J3 from 14 to 12 kn at 30–50°: 9 stretches, J3 0.4 kn faster (100% vs 94% of polar).",
   proposal: { sails: ["J3", "J2"], cells: [[40, 45, 12, 14], [45, 50, 12, 14]],
-    evidence: { J3: { n: 5, seconds: 600, pct: 100 }, J2: { n: 4, seconds: 480, pct: 94.2 }, kn: 0.4 } },
+    evidence: { J3: { n: 5, seconds: 600, pct: 100 }, J2: { n: 4, seconds: 480, pct: 94.2 }, kn: 0.4 },
+    preview: { problem: null, change: {
+      J3: { added: [[6, 2], [6, 3]], lost: [], added_boxes: [[40, 45, 12, 14], [45, 50, 12, 14]], lost_boxes: [],
+        polygon: [[30, 12], [30, 30], [100, 30], [100, 14], [50, 14], [50, 12]] },
+      J2: { added: [], lost: [[6, 2], [6, 3], [6, 9]], added_boxes: [], lost_boxes: [[40, 45, 12, 14], [45, 50, 12, 14], [75, 80, 12, 14]],
+        polygon: [[30, 0], [30, 12], [100, 12], [100, 0]] } } } },
 };
 const DATA = {
   built: true,
@@ -74,17 +79,38 @@ test("a proposal shows its evidence and Accept / Reject", () => {
   assert.match(h, /sclDecide\(7,'accept'\)/);
   assert.match(h, /sclDecide\(7,'reject'\)/);
   assert.match(h, /scl-prop sel/);
-  assert.doesNotMatch(h, /disabled/);
+  assert.doesNotMatch(h, /disabled/);              // picked, change shown: Accept is on
 });
 
-test("Accept is off on a stale proposal or with unsaved edits; Reject stays on", () => {
+test("Accept is off until the change is on the chart, and on a stale proposal or unsaved edits", () => {
   const f = lab();
-  const stale = f.sclProposalHtml({ ...PROP, stale: true }, null, false);
+  const stale = f.sclProposalHtml({ ...PROP, stale: true }, 7, false);
   assert.match(stale, /Accept<\/button>/);
   assert.match(stale, /disabled title="The chart changed. Look again."/);
-  const dirty = f.sclProposalHtml(PROP, null, true);
+  const dirty = f.sclProposalHtml(PROP, 7, true);
   assert.match(dirty, /disabled title="Save or undo your edits first."/);
   assert.equal((dirty.match(/disabled/g) || []).length, 1);
+  const unpicked = f.sclProposalHtml(PROP, null, false);
+  assert.match(unpicked, /disabled title="Pick it to see the change on the chart."/);
+  assert.doesNotMatch(unpicked, /cells added/);
+});
+
+test("the picked proposal lists the whole change, the redraw's losses too", () => {
+  const f = lab();
+  assert.deepEqual(plain(f.sclChangeLines(PROP)), ["J3: 2 cells added", "J2: 3 cells removed"]);
+  const h = f.sclProposalHtml(PROP, 7, false);
+  assert.match(h, /J2: 3 cells removed/);
+  assert.match(h, /redraws J3 and J2 on the 5° × 2 kn grid/);
+});
+
+test("a change that can't be drawn says why and offers no Accept", () => {
+  const f = lab();
+  const bad = { ...PROP, proposal: { ...PROP.proposal, preview: { problem: "Can't add this to A3 as one shape: it isn't joined to the shape now. Draw it by hand.", change: null } } };
+  const h = f.sclProposalHtml(bad, 7, false);
+  assert.doesNotMatch(h, /Accept<\/button>/);
+  assert.match(h, /Reject<\/button>/);
+  assert.match(h, /isn't joined/);
+  assert.deepEqual(plain(f.sclChangeLines(bad)), []);
 });
 
 test("the panel: races to tick, proposals, the decisions kept", () => {
@@ -105,10 +131,13 @@ test("the panel: races to tick, proposals, the decisions kept", () => {
   assert.doesNotMatch(fresh, /Read the log again/);
 });
 
-test("the proposal's cells are drawn on the editor's scale", () => {
+test("the proposal's cells and its whole change are drawn on the editor's scale", () => {
   const f = lab();
   const r = f.sclRects(PROP);
-  assert.equal((r.match(/<rect /g) || []).length, 2);
+  assert.equal((r.match(/class="scl-cell"/g) || []).length, 2);
+  assert.equal((r.match(/class="scl-add"/g) || []).length, 2);
+  assert.equal((r.match(/class="scl-lost"/g) || []).length, 3);
+  assert.equal((r.match(/class="scl-new"/g) || []).length, 2);
   const x = f.scX(40).toFixed(1), y = f.scY(14).toFixed(1), w = (f.scX(45) - f.scX(40)).toFixed(1);
   assert.match(r, new RegExp(`x="${x}" y="${y}" width="${w}"`));
   assert.equal(f.sclRects({ proposal: { cells: [[0, 20, 0, 2]] } }), "");    // off the chart

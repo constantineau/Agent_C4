@@ -219,29 +219,73 @@ def test_a_rejected_proposal_stays_away_until_the_evidence_grows():
 
 
 # ---- 4. the edit ------------------------------------------------------------------------------
+NAMES = ["J2", "J3", "A3"]
+
+
 def test_apply_edit_moves_the_boundary_and_leaves_other_sails_alone():
     p = ST.propose(contest(), CHART)[0]
-    sails, problem = ST.apply_edit(CHART, p["edit"])
+    sails, problem, change = ST.apply_edit(CHART, p["edit"])
     assert problem is None
     new = {"version": 2, "sails": sails}
-    assert SC.errors(new, ["J2", "J3", "A3"]) == []
+    assert SC.errors(new, NAMES) == []
     assert SC.sails_at(new, 13.0, 45.0) == ["J3"]
     assert SC.sails_at(new, 9.0, 45.0) == ["J2"]
     assert SC.sails_at(new, 20.0, 60.0) == ["J3"]
     assert next(s for s in sails if s["name"] == "A3") == CHART["sails"][2]     # untouched
     assert CHART["sails"][0]["polygon"] == sq(30, 100, 0, 14)                  # input not mutated
+    # the change is exactly the proposal: J3 gains its cells, J2 loses the same ones, nothing else
+    add = sorted(map(tuple, p["edit"]["add"]["J3"]))
+    assert sorted(map(tuple, change["J3"]["added"])) == add and change["J3"]["lost"] == []
+    assert sorted(map(tuple, change["J2"]["lost"])) == add and change["J2"]["added"] == []
 
 
-def test_apply_edit_adds_outside_ground_as_one_shape():
-    out = [stretch(10.0, 62.0 + i, 6.9, "A3", t0=T0 + 1000 * i) for i in range(4)]
-    p = ST.propose(ST.score(out, flat, ["J2", "J3", "A3"]), CHART)[0]
-    sails, problem = ST.apply_edit(CHART, p["edit"])
-    assert problem is None
+def joined():
+    """A3 (shape from 100 deg) sailed at 90-100 deg, 10-12 kn: next to its shape and beyond."""
+    return [stretch(10.0, a, 6.9, "A3", t0=T0 + 1000 * i) for i, a in enumerate((91, 93, 96, 98))]
+
+
+def test_an_outside_proposal_adds_only_the_cells_it_shows():
+    ps = ST.propose(ST.score(joined(), flat, NAMES), CHART)
+    assert len(ps) == 1 and ps[0]["kind"] == "outside"
+    p = ps[0]
+    assert p["text"].startswith("Add A3 at 10–12 kn, 90–110°: sailed there, outside its shape, 4 stretches")
+    shown = {tuple(c) for c in p["edit"]["add"]["A3"]}
+    pv = ST.preview(CHART, p, NAMES)
+    assert pv["problem"] is None
+    ch = pv["change"]["A3"]
+    assert {tuple(c) for c in ch["added"]} == shown                    # not one cell more
+    assert ch["lost"] == [] and len(ch["added_boxes"]) == len(shown)
+    sails, _, _ = ST.apply_edit(CHART, p["edit"])
     new = {"version": 2, "sails": sails}
-    assert "A3" in SC.sails_at(new, 11.0, 62.5) and "A3" in SC.sails_at(new, 20.0, 150.0)
+    assert "A3" in SC.sails_at(new, 11.0, 92.5) and "A3" in SC.sails_at(new, 20.0, 150.0)
+    assert "A3" not in SC.sails_at(new, 13.0, 92.5) and "A3" not in SC.sails_at(new, 11.0, 87.5)                    # no unproposed wind
+
+
+def test_a_distant_outside_cell_is_shown_but_cannot_be_accepted():
+    out = [stretch(10.0, 62.0 + i, 6.9, "A3", t0=T0 + 1000 * i) for i in range(4)]
+    p = ST.propose(ST.score(out, flat, NAMES), CHART)[0]
+    assert p["kind"] == "outside"
+    pv = ST.preview(CHART, p, NAMES)
+    assert pv["change"] is None and "isn't joined" in pv["problem"]
+    sails, problem, _ = ST.apply_edit(CHART, p["edit"])
+    assert sails is None and problem == pv["problem"]
+
+
+def test_the_preview_shows_detail_lost_to_the_grid():
+    # a hand-drawn J3 with two prongs down to 8 kn: the grid redraw keeps one shape, so the right
+    # prong goes. The preview says so (lost), rather than Accept dropping it quietly.
+    u = [[30, 8], [30, 30], [100, 30], [100, 8], [90, 8], [90, 14], [40, 14], [40, 8]]
+    odd = {"version": 1, "sails": [CHART["sails"][0], dict(CHART["sails"][1], polygon=u),
+                                   CHART["sails"][2]]}
+    pv = ST.preview(odd, {"edit": {"add": {"J3": [[3, 0]]}}}, NAMES)
+    assert pv["problem"] is None
+    ch = pv["change"]["J3"]
+    assert ch["added"] == [[3, 0]]
+    assert {tuple(c) for c in ch["lost"]} == {(t, a) for t in (4, 5, 6) for a in (12, 13)}
+    assert [90.0, 95.0, 8.0, 10.0] in ch["lost_boxes"]
 
 
 def test_apply_edit_refuses_to_empty_a_sail():
-    sails, problem = ST.apply_edit(CHART, {"remove": {"J2": [[ti, ai] for ti in range(ST.N_T)
-                                                           for ai in range(ST.N_A)]}})
+    sails, problem, _ = ST.apply_edit(CHART, {"remove": {"J2": [[ti, ai] for ti in range(ST.N_T)
+                                                              for ai in range(ST.N_A)]}})
     assert sails is None and "J2" in problem

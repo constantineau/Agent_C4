@@ -194,3 +194,68 @@ def test_no_chart_no_proposals(lab):
     assert r["proposals"] == [] and r["counts"]["stretches"] == 10
     assert any("Save a chart" in n for n in r["notes"])
     assert sessionboat.revision() == 0
+
+
+def test_two_decisions_on_one_proposal(lab):
+    c, _ = lab
+    p = learn(c)["proposals"][0]
+    assert c.post(f"/api/sail-chart/proposals/{p['id']}/accept").status_code == 200
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/reject")
+    assert r.status_code == 409 and "applied" in r.json()["detail"]
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/accept")
+    assert r.status_code == 409
+    from app import sailchart_learn as SL
+    assert SL.get_proposal(p["id"])["status"] == "applied"
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"]["version"] == 2     # saved once
+
+
+def test_two_accepts_at_once_save_once(lab):
+    import threading
+    from app import sailchart_learn as SL
+    c, _ = lab
+    p = learn(c)["proposals"][0]
+    out, go = [], threading.Barrier(2)
+
+    def click():
+        go.wait()
+        r = SL.accept(p["id"], {})
+        out.append(getattr(r, "status_code", 200))
+    ts = [threading.Thread(target=click) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(out) == [200, 409]
+    assert SL.get_proposal(p["id"])["status"] == "applied"
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"]["version"] == 2
+
+
+def test_a_reject_while_accepting_is_refused_and_a_failed_accept_lets_go(lab):
+    from app import sailchart_learn as SL
+    c, _ = lab
+    p = learn(c)["proposals"][0]
+    assert SL._decide(p["id"], SL.DECIDING)                     # an accept in flight
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/reject")
+    assert r.status_code == 409 and "deciding" in r.json()["detail"]
+    assert SL._decide(p["id"], "proposed", frm=SL.DECIDING)
+    # an accept refused on the way (the page showed a different change) leaves it open
+    con = SL._conn()
+    row = json.loads(con.execute("SELECT proposal_json FROM sail_chart_proposals WHERE id=?",
+                                 (p["id"],)).fetchone()[0])
+    row["preview"]["change"]["J3"]["added"] = []
+    con.execute("UPDATE sail_chart_proposals SET proposal_json=? WHERE id=?", (json.dumps(row), p["id"]))
+    con.commit()
+    con.close()
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/accept")
+    assert r.status_code == 409
+    assert SL.get_proposal(p["id"])["status"] == "proposed"
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"]["version"] == 1
+
+
+def test_the_proposal_carries_its_full_change(lab):
+    c, _ = lab
+    p = learn(c)["proposals"][0]["proposal"]
+    pv = p["preview"]
+    assert pv["problem"] is None
+    assert {tuple(x) for x in pv["change"]["J3"]["added"]} == {tuple(x) for x in p["edit"]["add"]["J3"]}
+    assert pv["change"]["J2"]["lost"] and pv["change"]["J3"]["added_boxes"]

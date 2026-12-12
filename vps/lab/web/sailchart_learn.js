@@ -36,14 +36,40 @@ function sclEvidence(p) {
   return ((p && p.proposal && p.proposal.sails) || []).filter((s) => ev[s]).map((s) =>
     `${s}: ${ev[s].n} stretches, ${sclDur(ev[s].seconds)}${ev[s].pct != null ? `, ${Math.round(ev[s].pct)}% of polar` : ""}`);
 }
+// what Accept would do to each sail, in words: ["J3: 4 cells added", "J2: 4 cells removed"]
+function sclChangeLines(p) {
+  const pv = (p && p.proposal && p.proposal.preview) || {};
+  if (!pv.change) return [];
+  return Object.entries(pv.change).map(([sail, c]) => {
+    const parts = [];
+    if ((c.added || []).length) parts.push(`${c.added.length} cell${c.added.length === 1 ? "" : "s"} added`);
+    if ((c.lost || []).length) parts.push(`${c.lost.length} cell${c.lost.length === 1 ? "" : "s"} removed`);
+    return `${sail}: ${parts.join(", ") || "redrawn"}`;
+  });
+}
+// why Accept is off, or "" when it's on. Accept needs the change on the chart first (picked).
+function sclBlock(p, sel, dirty) {
+  const pv = (p && p.proposal && p.proposal.preview) || {};
+  if (p.stale) return "The chart changed. Look again.";
+  if (pv.problem) return pv.problem;
+  if (!pv.change) return "Look again to see what it changes.";
+  if (dirty) return "Save or undo your edits first.";
+  if (p.id !== sel) return "Pick it to see the change on the chart.";
+  return "";
+}
 // one proposal row; `dirty`: the editor has unsaved edits (accept would overwrite them)
 function sclProposalHtml(p, sel, dirty) {
-  const why = p.stale ? "The chart changed. Look again." : dirty ? "Save or undo your edits first." : "";
+  const why = sclBlock(p, sel, dirty);
+  const pv = (p.proposal && p.proposal.preview) || {};
+  const change = p.id === sel && pv.change
+    ? `<div class="scl-ch">${sclChangeLines(p).map((l) => `<span>${esc(l)}</span>`).join("")}
+        <span class="muted">On the chart: blue added, red removed, dashed the new outline. Accept redraws ${esc(Object.keys(pv.change).join(" and "))} on the 5° × 2 kn grid.</span></div>` : "";
   return `<div class="scl-prop ${p.id === sel ? "sel" : ""}" data-pid="${p.id}" onclick="sclPick(${p.id})">
     <div class="scl-text">${esc(p.text)}</div>
     <div class="scl-ev">${sclEvidence(p).map((e) => `<span>${esc(e)}</span>`).join("")}</div>
+    ${change}
     <div class="sc-row">
-      <button class="mini" onclick="event.stopPropagation();sclDecide(${p.id},'accept')" ${why ? `disabled title="${esc(why)}"` : ""}>Accept</button>
+      ${pv.problem ? "" : `<button class="mini" onclick="event.stopPropagation();sclDecide(${p.id},'accept')" ${why ? `disabled title="${esc(why)}"` : ""}>Accept</button>`}
       <button class="mini ghost" onclick="event.stopPropagation();sclDecide(${p.id},'reject')">Reject</button>
       ${why ? `<span class="muted" style="font-size:12px">${esc(why)}</span>` : ""}
     </div></div>`;
@@ -78,14 +104,23 @@ function sclPanelHtml(d, st, dirty) {
     ${propHtml}
     ${done.length ? `<div class="scl-hist"><div class="muted" style="font-size:12px">Decided</div>${done.map(sclDecidedHtml).join("")}</div>` : ""}`;
 }
-// the highlighted cells of proposal `p`, as SVG rects (scX/scY are the editor's)
+function sclBox([a0, a1, t0, t1], cls) {
+  const x = scX(Math.max(a0, SCD.A0)), w = scX(Math.min(a1, SCD.A1)) - x;
+  const y = scY(Math.min(t1, SCD.T1)), h = scY(Math.max(t0, SCD.T0)) - y;
+  return w > 0 && h > 0 ? `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" class="${cls}"/>` : "";
+}
+// proposal `p` on the editor's chart: its evidence cells, then the WHOLE change Accept would make
+// (cells added, cells removed, the redrawn outline). scX/scY are the editor's.
 function sclRects(p) {
   const cells = (p && p.proposal && p.proposal.cells) || [];
-  return cells.map(([a0, a1, t0, t1]) => {
-    const x = scX(Math.max(a0, SCD.A0)), w = scX(Math.min(a1, SCD.A1)) - x;
-    const y = scY(Math.min(t1, SCD.T1)), h = scY(Math.max(t0, SCD.T0)) - y;
-    return w > 0 && h > 0 ? `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" class="scl-cell"/>` : "";
-  }).join("");
+  const pv = (p && p.proposal && p.proposal.preview) || {};
+  let out = cells.map((c) => sclBox(c, "scl-cell")).join("");
+  for (const c of Object.values(pv.change || {})) {
+    out += (c.added_boxes || []).map((b) => sclBox(b, "scl-add")).join("");
+    out += (c.lost_boxes || []).map((b) => sclBox(b, "scl-lost")).join("");
+    if ((c.polygon || []).length > 2) out += `<polygon points="${scPts(c.polygon)}" class="scl-new"/>`;
+  }
+  return out;
 }
 // one dot per stretch: [{twa, tws, sail, r}], bigger for a longer stretch; null before a look
 function sclDotsOf(d) {
@@ -171,6 +206,10 @@ function sclStyle() {
 .scl-ev { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .scl-hist { margin-top: 10px; font-size: 12px; }
 .scl-done { margin: 3px 0; }
-.scl-cell { fill: var(--cyan); fill-opacity: .25; stroke: var(--cyan); stroke-width: 1.5; pointer-events: none; }`;
+.scl-ch { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin-bottom: 6px; }
+.scl-cell { fill: none; stroke: var(--cyan); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+.scl-add { fill: #36b9d6; fill-opacity: .45; stroke: #36b9d6; stroke-width: 1.5; pointer-events: none; }
+.scl-lost { fill: #e04a5a; fill-opacity: .45; stroke: #e04a5a; stroke-width: 1.5; pointer-events: none; }
+.scl-new { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }`;
   document.head.appendChild(s);
 }
