@@ -387,3 +387,60 @@ def test_vs_polar_endpoint(lab):
                     json={"chart": {"sails": sails}}).status_code == 404
     r = lab.post("/api/boats/bravo/sail-chart/vs-polar", json={"chart": {"sails": sails}})
     assert r.status_code == 400 and "no sail polars" in r.json()["detail"]
+
+
+# ---- Codex round 1 on #509 ---------------------------------------------------------------------
+def test_rule_is_exact_at_the_real_wind_near_an_edge():
+    """10.1 kn is past a shape ending at 10 kn, and 89.9° short of one starting at 90°: the
+    memo never rounds a point across an edge."""
+    two = chart(("J1", sq(0, 180, 0, 10)), ("J2", sq(0, 180, 10, 20)), ("A3", sq(90, 180, 0, 20)))
+    rule = CR.Rule(two)
+    assert rule.allowed(10.1, 45) == ("J2",)
+    assert rule.allowed(9.9, 45) == ("J1",)
+    assert rule.allowed(10.0, 45) == ("J1", "J2")              # on both edges: both, like inside()
+    assert rule.allowed(15, 89.9) == ("J2",)
+    assert rule.allowed(15, 90.1) == ("J2", "A3")
+    assert rule.allowed(15, -90.1) == ("J2", "A3")
+
+
+def test_rule_matches_the_geometry_everywhere():
+    import random
+    from shared import sail_chart as SC
+    odd = chart(("J1", [[30.3, 0], [30.3, 13.7], [97.1, 11.2], [104.9, 0]]),
+                ("A3", [[88.8, 3.3], [92.2, 21.9], [171.1, 17.4], [160.6, 2.1]]),
+                ("S1", [[120.2, 6.6], [140.4, 30.1], [180, 33.3], [180, 5.5]]))
+    rule, rnd = CR.Rule(odd), random.Random(501)
+    for _ in range(20000):
+        t, a = rnd.uniform(0, 40), rnd.uniform(-180, 360)
+        assert rule.allowed(t, a) == tuple(SC.sails_at(odd, t, a)), (t, a)
+
+
+def test_a_charted_sail_the_polar_cannot_sail_flies_the_polar_sail_and_warns():
+    """A kite drawn on the beat (a drawing mistake): the route isn't blocked, it beats under the
+    polar's sail, and the warning names the chart's sail, the wind and the sail flown."""
+    up = course(SLAT + 10.0 / 60.0, SLON)                    # 10 nm dead upwind
+    kite_on_beat = chart(("A3", sq(0, 90, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    free = opt(up)
+    r = opt(up, sail_chart=kite_on_beat)
+    assert r["complete"] and r["finish_epoch"] == free["finish_epoch"]
+    assert flown(r) == flown(free) == {"J1"}
+    sc = r["sail_chart"]
+    assert sc["unsailable"] and sc["unsailable"][0]["sails"] == ["A3"]
+    t = sc["unsailable"][0]["text"]
+    assert t.startswith("Chart's A3 has no polar speed at 12 kn / ") and t.endswith("°. Flew J1.")
+    assert t in r["warnings"] and t in sc["notes"]
+    assert not any(n.startswith("Chart has no sail") for n in sc["notes"])
+
+
+def test_unsailable_words_for_several_sails():
+    c = {"tws": 8.0, "twa_c0": 8, "twa_c1": 8, "sail": ("A3", "S1"), "polar": "J1"}
+    assert CR.unsailable_text(c) == "Chart's A3 and S1 have no polar speed at 8 kn / 42°. Flew J1."
+
+
+def test_vs_polar_names_unsailable_cells():
+    P, SP = OPT.POL.polars_stw(), OPT.POL.sail_polars()
+    dom = OPT._sail_domains(SP)
+    kite_on_beat = chart(("A3", sq(0, 90, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    out = CR.vs_polar(kite_on_beat, lambda s, t, a: OPT._sail_speed(SP, dom, s, t, a), list(SP))
+    assert out["unsailable_cells"] > 0
+    assert out["unsailable"][0]["text"].startswith("Chart's A3 has no polar speed at ")

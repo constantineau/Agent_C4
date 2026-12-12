@@ -150,4 +150,8 @@ test("the Chart vs polar card: last route, worst cells, counts", () => {
   assert.match(html, /Slower than the polar in 4 of 300 cells\. No sail in 0\./);
   assert.match(f.scVsPolarHtml({ worse: [], uncovered: [], cells: 10, worse_cells: 0, uncovered_cells: 0 }, null),
     /polar's fastest sail everywhere/);
+  const bad = f.scVsPolarHtml({ worse: [], uncovered: [], cells: 10, worse_cells: 0, uncovered_cells: 0,
+    unsailable: [{ text: "Chart's A3 has no polar speed at 8 kn / 40°. Flew J1." }] }, null);
+  assert.match(bad, /Chart's A3 has no polar speed at 8 kn \/ 40°\. Flew J1\./);
+  assert.doesNotMatch(bad, /everywhere/);
 });

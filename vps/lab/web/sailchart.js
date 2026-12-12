@@ -147,7 +147,8 @@ function scVsPolarHtml(vp, route) {
   if (!vp) rows.push('<div class="muted">Working it out…</div>');
   else if (vp.error) rows.push(`<div class="muted">${esc(vp.error)}</div>`);
   else {
-    if (!(vp.worse || []).length && !(vp.uncovered || []).length) rows.push("<div>Chart picks the polar's fastest sail everywhere.</div>");
+    if (!(vp.worse || []).length && !(vp.uncovered || []).length && !(vp.unsailable || []).length) rows.push("<div>Chart picks the polar's fastest sail everywhere.</div>");
+    (vp.unsailable || []).forEach((c) => rows.push(`<div class="sc-fix">${esc(c.text)}</div>`));
     (vp.worse || []).forEach((c) => rows.push(`<div>${esc(c.text)}</div>`));
     (vp.uncovered || []).forEach((c) => rows.push(`<div>${esc(c.text)}</div>`));
     if (vp.cells) rows.push(`<div class="muted">Slower than the polar in ${vp.worse_cells} of ${vp.cells} cells. No sail in ${vp.uncovered_cells}.</div>`);

@@ -23,9 +23,8 @@ from __future__ import annotations
 
 from shared import sail_chart as SC
 
-# the router asks thousands of times per leg: answers are memoised on this grid (kn, deg). The
-# chart's own points are rounded to 0.1, and a crew can't trim to a quarter knot, so the grid is
-# finer than anything the chart says.
+# the router asks thousands of times per leg: answers are memoised per cell of this grid (kn, deg),
+# only for cells no shape's edge comes near (Rule); near an edge the real wind is tested.
 Q_TWS = 0.25
 Q_TWA = 0.5
 # how the route's and the chart's differences are grouped for the words: TWS rows, TWA columns
@@ -33,6 +32,7 @@ CELL_TWS = 2.0
 CELL_TWA = 5.0
 TOP = 3            # cells named in a summary
 MIN_KN = 0.05      # a forced sail slower than this isn't named (noise)
+MIN_SPEED = 0.3    # below this a sail can't be sailed (the router's own floor)
 
 
 def locked(chart, boat_id=None):
@@ -55,24 +55,48 @@ def _key(name):
 
 class Rule:
     """The chart as the router asks it. `allowed(tws, twa)` → the sails the chart allows there, in
-    chart order (TWA folded to 0-180), () where no shape covers the cell."""
+    chart order (TWA folded to 0-180), () where no shape covers the point.
+
+    Exact at the real wind: answers are memoised per small cell (Q_TWS x Q_TWA) only when no
+    shape's edge comes near that cell, so the whole cell has one answer. A cell an edge crosses
+    (or touches) is tested at the real coordinates every time."""
+
+    _EDGE = object()
 
     def __init__(self, chart):
         self.chart = chart
         self.version = chart.get("version")
         self.label = SC.lock_label(chart)
         self.names = [s["name"] for s in chart.get("sails") or []]
+        self._segs = []                  # every edge's bounding box (twa lo, hi, tws lo, hi)
+        for s in chart.get("sails") or []:
+            poly = s.get("polygon") or []
+            for i in range(len(poly)):
+                (a1, t1), (a2, t2) = poly[i], poly[(i + 1) % len(poly)]
+                self._segs.append((min(a1, a2), max(a1, a2), min(t1, t2), max(t1, t2)))
         self._memo = {}
+
+    def _cell(self, k):
+        t0, t1 = (k[0] - 0.5) * Q_TWS, (k[0] + 0.5) * Q_TWS
+        a0, a1 = (k[1] - 0.5) * Q_TWA, (k[1] + 0.5) * Q_TWA
+        eps = 1e-9
+        for sa0, sa1, st0, st1 in self._segs:   # conservative: a box overlap counts as a crossing
+            if sa0 <= a1 + eps and sa1 >= a0 - eps and st0 <= t1 + eps and st1 >= t0 - eps:
+                return self._EDGE
+        return tuple(SC.sails_at(self.chart, k[0] * Q_TWS, k[1] * Q_TWA))
 
     def allowed(self, tws, twa):
         if tws is None or twa is None:
             return ()
-        k = (int(round(float(tws) / Q_TWS)), int(round(SC.fold(twa) / Q_TWA)))
+        t, a = float(tws), SC.fold(twa)
+        k = (int(round(t / Q_TWS)), int(round(a / Q_TWA)))
         hit = self._memo.get(k)
         if hit is None:
             if len(self._memo) > 200000:
                 self._memo.clear()
-            hit = self._memo[k] = tuple(SC.sails_at(self.chart, k[0] * Q_TWS, k[1] * Q_TWA))
+            hit = self._memo[k] = self._cell(k)
+        if hit is self._EDGE:
+            return tuple(SC.sails_at(self.chart, t, a))
         return hit
 
     def allows(self, sail, tws, twa):
@@ -120,10 +144,24 @@ def forced_text(c):
             f"polar says {c['polar']}, {c['kn']:.1f} kn faster.")
 
 
+def _mid(c):
+    return round((c["twa_c0"] + c["twa_c1"] + 1) * CELL_TWA / 2.0)
+
+
 def uncovered_text(c):
     """'Chart has no sail at 25 kn / 170°.' (the polar's sail was flown there)."""
-    mid = (c["twa_c0"] + c["twa_c1"] + 1) * CELL_TWA / 2.0
-    return f"Chart has no sail at {_kn(c['tws'])} kn / {round(mid):g}°."
+    return f"Chart has no sail at {_kn(c['tws'])} kn / {_mid(c):g}°."
+
+
+def unsailable_text(c):
+    """'Chart's J1 has no polar speed at 8 kn / 40°. Flew S1.': the chart draws sails here,
+    but the polar can't sail any of them (a drawing mistake, e.g. a kite on a beat). The
+    polar's sail was flown; the chart needs fixing."""
+    names = list(c["sail"])
+    who = names[0] + " has" if len(names) == 1 else \
+        ", ".join(names[:-1]) + " and " + names[-1] + " have"
+    flew = f" Flew {c['polar']}." if c.get("polar") else ""
+    return f"Chart's {who} no polar speed at {_kn(c['tws'])} kn / {_mid(c):g}°.{flew}"
 
 
 def cost_text(minutes):
@@ -169,6 +207,8 @@ def _public(c):
     if c["kind"] == "forced":
         out.update(sail=c["sail"], polar=c["polar"], kn=round(c["kn"], 2),
                    text=forced_text(c))
+    elif c["kind"] == "unsailable":
+        out.update(sails=list(c["sail"]), polar=c["polar"], text=unsailable_text(c))
     else:
         out.update(polar=c["polar"], text=uncovered_text(c))
     if c.get("hours"):
@@ -179,10 +219,12 @@ def _public(c):
 
 class Tally:
     """What the chart did along one route. `forced(...)` a step where the chart's sail is slower
-    than the polar's best; `uncovered(...)` a step no shape covers (the polar's sail flown)."""
+    than the polar's best; `uncovered(...)` a step no shape covers (the polar's sail flown);
+    `unsailable(...)` a step whose charted sails have no polar speed (the polar's sail flown,
+    and the chart needs fixing)."""
 
     def __init__(self):
-        self._forced, self._unc = {}, {}
+        self._forced, self._unc, self._bad = {}, {}, {}
 
     def forced(self, tws, twa, sail, polar_sail, v_chart, v_polar, hours):
         kn = max(0.0, (v_polar or 0.0) - (v_chart or 0.0))
@@ -198,8 +240,14 @@ class Tally:
         c = self._unc.setdefault(k, {"kn": 0.0, "h": 0.0, "lost": 0.0})
         c["h"] += hours
 
+    def unsailable(self, tws, twa, chart_sails, polar_sail, hours):
+        k = (_row(tws), _col(twa), tuple(chart_sails), polar_sail)
+        c = self._bad.setdefault(k, {"kn": 0.0, "h": 0.0, "lost": 0.0})
+        c["h"] += hours
+
     def merge(self, other):
-        for mine, theirs in ((self._forced, other._forced), (self._unc, other._unc)):
+        for mine, theirs in ((self._forced, other._forced), (self._unc, other._unc),
+                             (self._bad, other._bad)):
             for k, v in theirs.items():
                 c = mine.setdefault(k, {"kn": 0.0, "h": 0.0, "lost": 0.0})
                 c["kn"] = max(c["kn"], v["kn"])
@@ -213,15 +261,20 @@ class Tally:
         forced.sort(key=lambda c: (-c["lost_h"], -c["kn"], c["tws"], c["twa_c0"]))
         unc = _group(self._unc, "uncovered")
         unc.sort(key=lambda c: (-c["hours"], c["tws"], c["twa_c0"]))
+        bad = _group(self._bad, "unsailable")
+        bad.sort(key=lambda c: (-c["hours"], c["tws"], c["twa_c0"]))
         f = [_public(c) for c in forced[:top]]
         u = [_public(c) for c in unc[:top]]
-        return {"forced": f, "uncovered": u,
+        b = [_public(c) for c in bad[:top]]
+        return {"forced": f, "uncovered": u, "unsailable": b,
                 "forced_steps_min": round(sum(c["hours"] for c in forced) * 60.0, 1),
                 "uncovered_min": round(sum(c["hours"] for c in unc) * 60.0, 1),
-                "notes": [c["text"] for c in u]}
+                # the chart needs fixing: the router warns with these (optimizer)
+                "warnings": [c["text"] for c in b],
+                "notes": [c["text"] for c in b] + [c["text"] for c in u]}
 
     def __bool__(self):
-        return bool(self._forced or self._unc)
+        return bool(self._forced or self._unc or self._bad)
 
 
 # -------------------------------------------------------------------- the chart vs the polar
@@ -232,12 +285,13 @@ def vs_polar(chart, speed_of, sails, twa=(30.0, 180.0, CELL_TWA), tws=(0.0, 40.0
 
     At each cell centre the polar's fastest sail (`speed_of(sail, tws, twa)` over `sails`) is
     compared with the fastest sail the chart allows there. → {worse: [cell], uncovered: [cell],
-    cells, worse_cells, uncovered_cells}: the cells where the chart's sail is slowest against the
-    polar's first."""
+    unsailable: [cell], cells, worse_cells, uncovered_cells, unsailable_cells}: the cells where
+    the chart's sail is slowest against the polar's first. Unsailable: the chart draws sails the
+    polar has no speed for there (the router flies the polar's sail and warns)."""
     a0, a1, da = twa
     t0, t1, dt = tws
-    forced, unc = {}, {}
-    n = nw = nu = 0
+    forced, unc, bad = {}, {}, {}
+    n = nw = nu = nb = 0
     t = t0 + dt / 2.0
     while t < t1:
         a = a0 + da / 2.0
@@ -254,7 +308,10 @@ def vs_polar(chart, speed_of, sails, twa=(30.0, 180.0, CELL_TWA), tws=(0.0, 40.0
                 elif _key(pbest) not in {_key(s) for s in here}:
                     cb, cv = fastest(here, lambda s: speeds.get(s) if s in speeds
                                      else speed_of(s, t, a))
-                    if pv - cv >= MIN_KN:
+                    if cb is None or cv < MIN_SPEED:
+                        nb += 1
+                        bad[k + (tuple(here), pbest)] = {"kn": 0.0, "h": 0.0, "lost": 0.0}
+                    elif pv - cv >= MIN_KN:
                         nw += 1
                         forced[k + (cb or here[0], pbest)] = {"kn": pv - cv, "h": 0.0,
                                                               "lost": 0.0}
@@ -264,6 +321,9 @@ def vs_polar(chart, speed_of, sails, twa=(30.0, 180.0, CELL_TWA), tws=(0.0, 40.0
     worse.sort(key=lambda c: (-c["kn"], -(c["twa_c1"] - c["twa_c0"]), c["tws"], c["twa_c0"]))
     unc_g = _group(unc, "uncovered")
     unc_g.sort(key=lambda c: (-(c["twa_c1"] - c["twa_c0"]), c["tws"], c["twa_c0"]))
+    bad_g = _group(bad, "unsailable")
+    bad_g.sort(key=lambda c: (-(c["twa_c1"] - c["twa_c0"]), c["tws"], c["twa_c0"]))
     return {"worse": [_public(c) for c in worse[:top]],
             "uncovered": [_public(c) for c in unc_g[:top]],
-            "cells": n, "worse_cells": nw, "uncovered_cells": nu}
+            "unsailable": [_public(c) for c in bad_g[:top]],
+            "cells": n, "worse_cells": nw, "uncovered_cells": nu, "unsailable_cells": nb}

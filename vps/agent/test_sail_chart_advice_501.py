@@ -95,12 +95,14 @@ def test_an_uncovered_wind_keeps_the_polar_advice_and_says_so(chart):
 
 
 def test_a_sail_not_on_the_chart_is_not_judged_by_it(chart):
-    """A staysail (not drawn) up: the chart names its sail, the staysail's own fit stands."""
-    chart(None)
-    before = sails.get_sail_advice(16, 40, "SS", BOAT)
+    """A staysail, or a jib the chart doesn't draw, up: the chart names its sail and makes no call
+    on the sail up (sail_chart.advice's ignore rule). Fit, change and the text agree."""
     chart(LOCKED)
-    r = sails.get_sail_advice(16, 40, "SS", BOAT)
-    assert r["optimal_sail"] == "J2" and r["fit"] == before["fit"]
+    for up in ("SS", "C0"):
+        r = sails.get_sail_advice(16, 40, up, BOAT)
+        assert r["optimal_sail"] == "J2" and r["recommendation"] == "Chart says J2."
+        assert r["fit"] == "no_model" and r["wrong_sail"] is False and r["change_to"] is None
+        assert r["in_range"] is None
 
 
 def test_no_wind_no_chart_call(chart):

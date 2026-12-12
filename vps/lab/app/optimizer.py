@@ -883,7 +883,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 return sp_env
             return _sail_speed(SP, dom, s, tws, twa, sail_config)
         best, v = CR.fastest(here, speed)
-        if best is None or v < 0.3:
+        if best is None or v < CR.MIN_SPEED:
             return None
         return (best, v, up)
 
@@ -1864,9 +1864,12 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if sp_env < 0.3:
             return
         opt = polar_sail(tws, twa)
-        got = chart_choice(tws, twa, opt, sp_env)
-        if got is None:
+        here = rule.allowed(tws, twa)
+        got = chart_choice(tws, twa, opt, sp_env) if here else None
+        if not here:
             tally.uncovered(tws, twa, opt, hours)
+        elif got is None:              # charted sails the polar can't sail: flew the polar's
+            tally.unsailable(tws, twa, here, opt, hours)
         elif opt is not None and got[0] != opt:
             tally.forced(tws, twa, got[0], opt, got[1], sp_env, hours)
     rf_sum = hs_sum = 0.0          # realized-factor + sea-state accumulators (the coaching number)
@@ -2637,6 +2640,11 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     data["notes"] = data.get("notes", []) + wind_notes(wf)    # #309: "HRRR: not here (US only)."
     if data.get("warning"):            # tidal water routed with no current: first, not buried
         warnings.insert(0, data["warning"])
+    chart_summary = None
+    if _rule is not None:
+        chart_summary = dict(_tally.summary(), version=_rule.version, label=_rule.label)
+        # a chart drawn where the polar can't sail it needs fixing: said with the route's warnings
+        warnings += [w for w in chart_summary["warnings"] if w not in warnings]
     crit = None
     if criticality and not land_failed:        # no land check: no band either
         from . import criticality as CRIT
@@ -2684,8 +2692,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         # #379: time lost off the best route, per leg — only when asked for (opt-in, slower)
         **({"criticality": crit} if criticality else {}),
         # #501: the locked sail chart this route followed, and what it did (None = no chart)
-        **({"sail_chart": dict(_tally.summary(), version=_rule.version, label=_rule.label)}
-           if _rule is not None else {}),
+        **({"sail_chart": chart_summary} if chart_summary is not None else {}),
     }
 
 

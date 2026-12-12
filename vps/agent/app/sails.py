@@ -373,7 +373,11 @@ def _with_chart(out, tws, twa):
                source="chart", recommendation=adv["line"],
                chart=dict(info, advice=adv["line"], level=adv["level"],
                           overlap=len(allowed) > 1, polar_sail=polar))
-    if on_chart:
+    if crew and not on_chart:
+        # a sail the chart doesn't draw (the main, a staysail on its own) is not judged by it,
+        # the same rule as shared/sail_chart.advice: no call, so the tile and the text agree
+        out.update(fit="no_model", change_to=None, wrong_sail=False, in_range=None)
+    elif on_chart:
         if adv.get("in_range"):
             # in range, or in an overlap: fine, no change call (the toss-up rule)
             out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
