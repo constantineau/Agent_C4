@@ -208,7 +208,8 @@ SI, byte-identical module behavior. The onboard image ships no psycopg.
 
 **Engine service** (`pi/engine/`, **:8200**, no LLM, no auth, no race gate — the boat's own
 computer is legal in-race). Endpoints:
-`/health · /conditions[/full] · /sources · /series · /fatigue · /sail · /sails/state
+`/health · /conditions[/full] · /sources · /series · /fatigue · /sail · /sail/chart (the
+race-locked sail chart aboard + its advice, #501) · /sails/state
 (GET+POST — the crew-set sail CONFIGURATION: a SET of flying sails (C0 alone · C0+J2 ·
 kite+staysail), main reef, out-of-service gear; every change appends to the onboard
 /sails/log with a timestamp) · /watch (GET+POST — the WATCH SYSTEM: crew-rotation block
