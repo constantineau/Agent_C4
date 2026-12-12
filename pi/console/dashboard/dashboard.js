@@ -1577,6 +1577,56 @@
     // a sail tap posted while this read was in flight wins: this answer predates it (#56)
     if (r && seq === App.sailSeq && !App.sailQ) { App.sailState = r; App.sailLost = false; renderSailsBar(); }
   }
+  /* The race-locked SAIL CHART (#501): view only, from the Deploy push (engine GET /sail/chart,
+     which also averages the live wind and words the advice). Drawn by sailchart.js. No chart
+     aboard (or an engine without the endpoint): nothing new shows and the chips are as before.
+     An answer older than SC_OLD_MS reads as no live wind (grey dot), never as the wind now. */
+  const SC_EVERY = 5000, SC_OLD_MS = 20000;
+  async function fetchSailChart() {
+    if (App.src !== "live") return;
+    const r = await fetchJSON("/sail/chart", 5000);
+    if (r) { App.sc = r; App.scAt = Date.now(); }
+    renderSailsBar();
+  }
+  function sailChartView() {
+    const v = App.sc;
+    if (!v || !v.available) return null;
+    const old = Date.now() - App.scAt > SC_OLD_MS;
+    const w = v.wind || {};
+    if (w.live && !old) App.scLast = { tws: w.tws, twa: w.twa };
+    return old ? Object.assign({}, v, { wind: Object.assign({}, w, { live: false }) }) : v;
+  }
+  function renderSailChart(v) {
+    const SC = window.C4SailChart;
+    const p = document.getElementById("scPanel");
+    if (!SC || !p || p.hidden) return;
+    if (!SC.has(v)) { closeSailChart(); return; }
+    const wt = SC.windText(v), adv = SC.advice(v);
+    document.getElementById("scTws").textContent = wt.tws;
+    document.getElementById("scTwa").textContent = wt.twa;
+    const a = document.getElementById("scAdvice");
+    a.textContent = adv.text; a.className = "sc-advice " + adv.cls;
+    document.getElementById("scChart").innerHTML = SC.svg(v, App.scLast);
+    document.getElementById("scFoot").textContent = SC.footer(v);
+    const fly = new Set(((App.sailState || {}).flying) || []);
+    document.getElementById("scChips").replaceChildren(...sailsInv().map((s) => {
+      const st = SC.chipState(v, s);
+      return sailButton("sb-chip sc-chip" + (fly.has(s) ? " on" : "") + (st ? " " + st : ""), s,
+        "Tap = " + (fly.has(s) ? "douse" : "hoist") + " the " + s, () => window.toggleFlying(s));
+    }));
+  }
+  function openSailChart() {
+    if (!window.C4SailChart || !window.C4SailChart.has(sailChartView())) return;
+    document.getElementById("scPanel").hidden = false;
+    document.getElementById("overlay").hidden = false;
+    renderSailChart(sailChartView());
+  }
+  function closeSailChart() {
+    const p = document.getElementById("scPanel");
+    if (!p || p.hidden) return;
+    p.hidden = true;
+    if (document.getElementById("detail").hidden) document.getElementById("overlay").hidden = true;
+  }
   /* Sail taps go to the engine ONE AT A TIME (#56). Each POST sends the whole set, so two quick
      taps that both built it from the same App.sailState lost one sail: the second POST overwrote
      the first. Queued, each tap builds its body from the state the previous POST returned.
@@ -1807,14 +1857,17 @@
   function renderSailsBar() {
     const el = document.getElementById("sailsBar");
     if (!el) return;
-    if (App.src !== "live") { el.hidden = true; return; }
+    if (App.src !== "live") { el.hidden = true; closeSailChart(); return; }
     el.hidden = false;
     const st = App.sailState || {};
     const fly = new Set(st.flying || []);
     const out = new Set(st.out_of_service || []);
     const inv = sailsInv();
+    const SC = window.C4SailChart, scv = sailChartView();
+    const chart = !!(SC && SC.has(scv));
     document.getElementById("sbChips").replaceChildren(...inv.map((s) => sailButton(
-      "sb-chip" + (fly.has(s) ? " on" : ""), s + (out.has(s) ? "✕" : ""),
+      "sb-chip" + (fly.has(s) ? " on" : "") + (chart && SC.chipState(scv, s) ? " " + SC.chipState(scv, s) : ""),
+      s + (out.has(s) ? "✕" : ""),
       "Tap = " + (fly.has(s) ? "douse" : "hoist") + " the " + s + (out.has(s) ? " (marked out)" : ""),
       () => window.toggleFlying(s))));
     document.getElementById("sbReef").innerHTML =
@@ -1827,9 +1880,14 @@
       "Tap = mark the " + s + " " + (out.has(s) ? "back in use" : "out (blown or damaged)"),
       () => window.toggleGear(s))));
     const note = document.getElementById("sbNote");   // may be cut short on a narrow bar
-    note.textContent = note.title = fly.size
+    const adv = chart ? SC.advice(scv) : null;
+    note.textContent = note.title = adv && adv.text ? adv.text : fly.size
       ? "flying " + [...fly].join(" + ") + (st.reef ? " · reef 1 in" : "")
       : "Tap what's flying. Changes are logged.";
+    note.className = "sb-note" + (adv && adv.text ? " sc-note " + adv.cls : "");
+    const cb = document.getElementById("sbChart");
+    if (cb) cb.hidden = !chart;
+    renderSailChart(scv);
   }
   window.toggleGear = function (sail) {
     return sailPost(() => {
@@ -2399,6 +2457,7 @@
     checklist: null, chkTimer: null,
     plume: null, plumeAt: 0, plumeWait: "", plumeTimer: null, plumeView: { field: "tws", only: null },
     detailStreamKey: null, detailAbort: null, pollGen: 0, at: {}, sailQ: null, sailSeq: 0, sailLost: false,
+    sc: null, scAt: 0, scLast: null,
     lastOkAt: 0, lastPollOk: false, graceUntil: 0, startedAt: Date.now(),
   };
   function currentData() {
@@ -3229,6 +3288,8 @@
     fetchPlays();                   // Phase-D play matcher (engine, deterministic), own cadence
     fetchSailState();               // the SAILS bar (crew sail configuration), own cadence
     App.sailTimer = setInterval(fetchSailState, 12000);
+    fetchSailChart();               // the locked sail chart + its advice (#501), own cadence
+    App.scTimer = setInterval(fetchSailChart, SC_EVERY);
     fetchSession();                 // the RACE LOG control, own cadence
     App.sessionTimer = setInterval(fetchSession, 15000);
     fetchChecklist();               // race-checklist reminders (engine triggers), own cadence
@@ -3267,7 +3328,9 @@
       openDetail("coach");
     });
     document.getElementById("detBack").addEventListener("click", closeDetail);
-    document.getElementById("overlay").addEventListener("click", closeDetail);
+    document.getElementById("overlay").addEventListener("click", () => { closeDetail(); closeSailChart(); });
+    document.getElementById("sbChart").addEventListener("click", openSailChart);
+    document.getElementById("scBack").addEventListener("click", closeSailChart);
     const ask = () => {
       const inp = document.getElementById("detAsk");
       const q = inp.value.trim();
@@ -3290,7 +3353,8 @@
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,
       rerouteView: rerouteView, resolveTheme: resolveTheme, sunElevation: sunElevation,
       deviationHtml: deviationHtml, currentData: currentData, rawDead: rawDead, sailsInv: sailsInv,
-      sailButton: sailButton, playsHtml: playsHtml });
+      sailButton: sailButton, playsHtml: playsHtml, fetchSailChart: fetchSailChart,
+      renderSailsBar: renderSailsBar, sailChartView: sailChartView, openSailChart: openSailChart });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

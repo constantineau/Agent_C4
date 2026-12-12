@@ -639,6 +639,9 @@ def _oracle_boat_kwargs(boat, pb):
         kw["source"] = chart["source"]
     if chart.get("safety_depth_m") is not None:
         kw["safety_depth"] = chart["safety_depth_m"]
+    # #501: the sail chart frozen with the playbook (never the race's lock as it stands now); a
+    # bundle frozen without one routes on the polar, as it was built
+    kw["sail_chart"] = pb.get("sail_chart") if isinstance(pb.get("sail_chart"), dict) else None
     return kw, boat_from
 
 

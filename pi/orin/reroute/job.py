@@ -39,7 +39,7 @@ from app import boats, optimizer, routerun  # noqa: E402  (vps/lab on PYTHONPATH
 from app import plume as lab_plume  # noqa: E402
 from app import routesafety  # noqa: E402  (#405: the per-check states, same as the Lab's)
 from app.geo import obstacles as geo  # noqa: E402
-from shared import boat_polar, boat_profile, courseedit, race_def  # noqa: E402
+from shared import boat_polar, boat_profile, chart_route, courseedit, race_def  # noqa: E402
 from shared import boat_id as boat_id_setting  # noqa: E402
 
 SCHEMA = "c4.reroute/v1"
@@ -489,6 +489,13 @@ def pick_polar(carried, boat, boat_info):
     return (pol, "orin") if pol else (None, None)
 
 
+def aboard_chart(boat):
+    """The race-locked sail chart the Deploy push carried in the boat profile (#501), or None:
+    the re-route follows it like the Lab's route. A draft (no lock) or another boat's is never
+    routed on. No cost comparison aboard: it would double the run."""
+    return chart_route.locked((boat or {}).get("sail_chart"), (boat or {}).get("boat_id"))
+
+
 def _validate(req):
     pos = (req or {}).get("position") or {}
     try:
@@ -574,7 +581,8 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
         time_budget_s=route_budget_s(d, cid),   # #483 (c): scaled, fits the job timeout
         fallback_tries=None if online else 0,
         bbox=bbox, t_end=t_end, briefing=False, grids=False, boat_polar=polar,
-        corrections=req.get("corrections"))          # #384: manual per-model fix, if asked
+        corrections=req.get("corrections"),          # #384: manual per-model fix, if asked
+        sail_chart=aboard_chart(boat))               # #501: the race-locked sail chart, if any
     if budget.downloads:
         W.remember_box(STATE_DIR, bbox)
     weather = W.summarize(res.get("windfield"), now, budget, why, sources, names_req)
@@ -601,7 +609,9 @@ def run(req, now=None, on_progress=None, on_phase=None, is_online=None):
            "corrections": (res.get("windfield") or {}).get("corrections") or res.get("corrections"),
            # #474: the wind + wave limits this route kept to and what they did, in words (None =
            # no limits set); a limit it breaks is also a warning
-           "limits": res.get("limits")}
+           "limits": res.get("limits"),
+           # #501: the locked sail chart this route followed and what it did (None = no chart)
+           "sail_chart": res.get("sail_chart")}
     if not res.get("available"):
         no_wind = not (res.get("windfield") or {}).get("loaded")
         out.update(available=False, note="No forecast aboard. Connect to the internet." if no_wind

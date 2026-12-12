@@ -754,3 +754,145 @@ def lock_label(chart):
     if not lk:
         return None
     return f"Locked for {lk.get('race_name') or lk.get('race_id')} (v{chart.get('version')})"
+
+
+# ------------------------------------------------------------------------------- live advice
+
+# How far the wind may go past the SET sail's shape before the chart calls it out of range: the
+# set sail stays "in range" this close to its edge, so a wind that wobbles across a boundary
+# doesn't flip the advice (the live wind is also averaged before it gets here).
+STICK_TWS = 1.0           # kn
+STICK_TWA = 4.0           # deg
+_SCAN_STEP = 0.5          # kn: "J3 from 16 kn" is found on this grid
+
+
+def _fmt_kn(t):
+    t = round(t * 2) / 2
+    return f"{t:g}"
+
+
+def _segs_cross(p1, p2, q1, q2):
+    def o(a, b, c):
+        v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        return (v > 1e-12) - (v < -1e-12)
+    d1, d2, d3, d4 = o(p1, p2, q1), o(p1, p2, q2), o(q1, q2, p1), o(q1, q2, p2)
+    if d1 != d2 and d3 != d4:
+        return True
+    on = lambda a, b, c: (min(a[0], b[0]) - 1e-12 <= c[0] <= max(a[0], b[0]) + 1e-12  # noqa: E731
+                          and min(a[1], b[1]) - 1e-12 <= c[1] <= max(a[1], b[1]) + 1e-12)
+    return ((d1 == 0 and on(p1, p2, q1)) or (d2 == 0 and on(p1, p2, q2))
+            or (d3 == 0 and on(q1, q2, p1)) or (d4 == 0 and on(q1, q2, p2)))
+
+
+def _near(poly, twa, tws, d_twa=STICK_TWA, d_tws=STICK_TWS):
+    """Does the box twa +/- d_twa, tws +/- d_tws touch the shape? (a vertex in the box, a box
+    corner in the shape, or an edge crossing a box side), so a narrow shape is never missed."""
+    if not poly or len(poly) < 3:
+        return False
+    a0, a1, t0, t1 = twa - d_twa, twa + d_twa, tws - d_tws, tws + d_tws
+    if any(a0 <= p[0] <= a1 and t0 <= p[1] <= t1 for p in poly):
+        return True
+    box = [(a0, t0), (a0, t1), (a1, t1), (a1, t0)]
+    if any(inside(poly, x, y) for x, y in box):
+        return True
+    for i in range(len(poly)):
+        p, q = tuple(poly[i]), tuple(poly[(i + 1) % len(poly)])
+        for j in range(4):
+            if _segs_cross(p, q, box[j], box[(j + 1) % 4]):
+                return True
+    return False
+
+
+def _by_name(chart):
+    return {str(s.get("name")).upper(): s for s in ((chart or {}).get("sails") or [])
+            if isinstance(s, dict) and s.get("name")}
+
+
+def _next_sail(chart, sail, twa, tws, up=True):
+    """Moving the wind up (or down) from `tws` at this TWA while `sail`'s shape lasts: the first
+    other sail the chart allows, and the wind where it starts → (name, kn) or None."""
+    poly = sail.get("polygon") or []
+    now = set(sails_at(chart, tws, twa))
+    k = math.floor(tws / _SCAN_STEP) + 1 if up else math.ceil(tws / _SCAN_STEP) - 1
+    while 0 <= k * _SCAN_STEP <= TWS_MAX:
+        t = k * _SCAN_STEP
+        other = [n for n in sails_at(chart, t, twa) if n != sail["name"] and n not in now]
+        if other:
+            return other[0], t
+        if not inside(poly, twa, t):
+            return None
+        k += 1 if up else -1
+    return None
+
+
+def advice(chart, tws, twa, flying=()) -> dict | None:
+    """The chart's plain advice at this (already smoothed) wind for the sails the crew set.
+
+    None when there is no chart. Else
+        {line, level: ok|warn|none, allowed, lit, set, in_range, overlap, up, down}
+      line     "In J2. J3 from 16 kn." / "J2 or J3: either is fine." /
+               "J2 is out of range here. Chart says J3." / "No live wind"
+      level    warn = the set sail is out of range (amber); none = nothing to judge
+      allowed  the sails the chart allows here, in chart order
+      lit      allowed, plus the set sail while it is still within STICK_* of its shape
+      set      the crew-set sail drawn strongest (the first set sail in range, else the first
+               set sail on the chart), or None
+      out      every set sail on the chart that is out of range here (each one is named, amber)
+      up/down  {sail, tws}: the next sail as the wind builds / drops, or None
+    Any boat: only names on the chart are judged; a set sail not on the chart is ignored."""
+    sails = _by_name(chart)
+    if not sails:
+        return None
+    on_chart = []
+    for f in flying or ():
+        s = sails.get(str(f).strip().upper()) if isinstance(f, str) else None
+        if s and s["name"] not in on_chart:
+            on_chart.append(s["name"])
+    out = {"line": "", "level": "none", "allowed": [], "lit": [], "set": None, "out": [],
+           "in_range": None, "overlap": False, "up": None, "down": None}
+    if tws is None or twa is None or not (_n(tws) and _n(twa)):
+        out.update(line="No live wind", set=on_chart[0] if on_chart else None)
+        return out
+    tws, a = max(0.0, float(tws)), fold(twa)
+    allowed = sails_at(chart, tws, a)
+    stick = [n for n in on_chart
+             if n in allowed or _near(sails[n.upper()]["polygon"], a, tws)]
+    order = [s["name"] for s in chart["sails"]]
+    lit = [n for n in order if n in allowed or n in stick]
+    out.update(allowed=allowed, lit=lit)
+    # every charted sail that is set is judged: one in range never hides another out of range
+    # (J2 + A3 up, A3 out: amber "A3 is out of range here. Chart says J2.")
+    gone = [n for n in on_chart if n not in stick]
+    out["out"] = gone
+    if gone:
+        say = [n for n in allowed if n not in on_chart] or allowed
+        out.update(set=stick[0] if stick else gone[0], in_range=False, level="warn")
+        out["line"] = " ".join(f"{n} is out of range here." for n in gone) + (
+            f" Chart says {' or '.join(say)}." if allowed else " No sail on the chart here.")
+        return out
+    if stick:
+        cur = stick[0]
+        others = [n for n in allowed if n != cur]
+        out.update(set=cur, in_range=True, overlap=bool(others), level="ok")
+        if others:
+            out["line"] = f"{' or '.join([cur] + others)}: either is fine."
+            return out
+        sail = sails[cur.upper()]
+        up = _next_sail(chart, sail, a, tws, up=True)
+        down = _next_sail(chart, sail, a, tws, up=False)
+        out["up"] = {"sail": up[0], "tws": up[1]} if up else None
+        out["down"] = {"sail": down[0], "tws": down[1]} if down else None
+        line = f"In {cur}."
+        if up:
+            line += f" {up[0]} from {_fmt_kn(up[1])} kn."
+        if down:
+            line += f" {down[0]} below {_fmt_kn(down[1])} kn."
+        out["line"] = line
+        return out
+    if not allowed:
+        out["line"] = "No sail on the chart here."
+    elif len(allowed) == 1:
+        out.update(line=f"Chart says {allowed[0]}.", level="ok")
+    else:
+        out.update(line=f"{' or '.join(allowed)}: either is fine.", level="ok", overlap=True)
+    return out
