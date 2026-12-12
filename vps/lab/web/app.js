@@ -2410,6 +2410,7 @@ function renderOptResult(r) {
       ${optDegradedBanner(r)}
       ${typeof mcResultNote === "function" ? mcResultNote(r) : ""}
       ${typeof rlResultNote === "function" ? rlResultNote(r) : ""}
+      ${typeof scRouteNote === "function" ? scRouteNote(r) : ""}
       ${seaDataNote(r.data, false)}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
       ${r.timed_out ? '<div class="pill warn">Routing ran out of time. The route may be incomplete.</div>' : ""}

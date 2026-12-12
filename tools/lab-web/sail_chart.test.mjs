@@ -16,7 +16,7 @@ function lab() {
   vm.createContext(ctx);
   vm.runInContext(src + `\nthis.__f = { SCD, scX, scY, scFromXY, scInside, scSailsAt, scRanges,
     scOverlaps, scNearestEdge, scInsertPoint, scRemovePoint, scPush, scUndo, scLockState, scLogDots,
-    scFold };`, ctx);
+    scFold, scRouteLines, scRouteNote, scVsPolarHtml };`, ctx);
   return ctx.__f;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -120,4 +120,38 @@ test("lock and unlock say why when the server refuses", async () => {
   ctx.apiPost = async () => { throw new Error("offline"); };
   vm.runInContext("apiPost = this.apiPost", ctx);
   assert.equal(await scLockPost({ unlock: true }, "Not unlocked."), "Not unlocked. offline");
+});
+
+// #501 part 3: the route's chart line (Gameplan) and the "Chart vs polar" card
+test("the Gameplan says what the chart cost, and nothing without one", () => {
+  const f = lab();
+  assert.equal(f.scRouteNote({}), "");
+  assert.equal(f.scRouteNote({ sail_chart: null }), "");
+  const sc = { version: 3, text: "Chart costs 11 min vs polar.",
+    forced: [{ text: "J1 at 175–180° in 12 kn: polar says S1, 0.5 kn faster." }],
+    notes: ["Chart has no sail at 26 kn / 170°."] };
+  assert.deepEqual(plain(f.scRouteLines(sc)), ["Chart costs 11 min vs polar.",
+    "J1 at 175–180° in 12 kn: polar says S1, 0.5 kn faster.", "Chart has no sail at 26 kn / 170°."]);
+  const html = f.scRouteNote({ sail_chart: sc });
+  assert.match(html, /Sail chart v3: Chart costs 11 min vs polar\. J1 at/);
+  assert.match(f.scRouteNote({ sail_chart: { version: 2, forced: [], notes: [] } }), /v2: followed\./);
+});
+
+test("the Chart vs polar card: last route, worst cells, counts", () => {
+  const f = lab();
+  assert.match(f.scVsPolarHtml(null, null), /Working it out/);
+  assert.match(f.scVsPolarHtml({ error: "This boat has no sail polars to compare with." }, null), /no sail polars/);
+  const vp = { worse: [{ text: "J3 at 95–110° in 14 kn: polar says C0, 0.2 kn faster." }], uncovered: [],
+    cells: 300, worse_cells: 4, uncovered_cells: 0 };
+  const html = f.scVsPolarHtml(vp, { text: "Chart costs 4 min vs polar.", version: 3 });
+  assert.match(html, /Chart vs polar/);
+  assert.match(html, /<b>Chart costs 4 min vs polar\.<\/b> <span class="muted">Last route, chart v3\./);
+  assert.match(html, /J3 at 95–110° in 14 kn: polar says C0, 0\.2 kn faster\./);
+  assert.match(html, /Slower than the polar in 4 of 300 cells\. No sail in 0\./);
+  assert.match(f.scVsPolarHtml({ worse: [], uncovered: [], cells: 10, worse_cells: 0, uncovered_cells: 0 }, null),
+    /polar's fastest sail everywhere/);
+  const bad = f.scVsPolarHtml({ worse: [], uncovered: [], cells: 10, worse_cells: 0, uncovered_cells: 0,
+    unsailable: [{ text: "Chart's A3 has no polar speed at 8 kn / 40°. Flew J1." }] }, null);
+  assert.match(bad, /Chart's A3 has no polar speed at 8 kn \/ 40°\. Flew J1\./);
+  assert.doesNotMatch(bad, /everywhere/);
 });

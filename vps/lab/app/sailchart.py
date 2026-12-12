@@ -13,6 +13,11 @@ Endpoints:
   POST /api/boats/{bid}/sail-chart/import    an Expedition basic sail chart table, traced (not saved)
   GET  /api/boats/{bid}/sail-chart/export    the chart as that table (?race_id: the race's lock)
   POST /api/races/{rid}/sail-chart-lock      {boat_id, version} locks it; {unlock: true} removes
+  POST /api/boats/{bid}/sail-chart/vs-polar  the chart as drawn against the polar (#501 part 3)
+
+The router follows a race's locked copy (optimizer.route_chart, shared/chart_route.py): the Lab's
+Gameplan and playbook, the Orin's re-route (the copy the Deploy push carried) and the debrief (the
+copy frozen with the playbook).
 """
 import re
 import time
@@ -21,6 +26,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from shared import boat_profile, sail_vocab
+from shared import chart_route as CR
 from shared import sail_chart as SC
 
 from . import boats, store
@@ -186,6 +192,43 @@ def build_chart(bid: str):
     if not chart:
         return JSONResponse({"detail": note}, status_code=400)
     return {"chart": chart, "note": note}
+
+
+def vs_polar(boat, chart):
+    """The chart against the boat's sail polars, cell by cell (shared/chart_route.vs_polar), or a
+    sentence why not. Each sail is priced on its own curve the way the router prices it (a jib
+    change-down or a Code 0 on the rated headsail's)."""
+    from . import optimizer as OPT, polars as POL
+    polar = boats.polar_for(boat)
+    sp = POL.sail_polars(polar) if polar else {}
+    if not sp:
+        return None, "This boat has no sail polars to compare with."
+    dom = OPT._sail_domains(sp)
+    src = boats.sail_config(boat)
+
+    def speed(s, tws, twa):
+        return OPT._sail_speed(sp, dom, s, tws, twa, src)
+    return CR.vs_polar(chart, speed, list(sp)), None
+
+
+@router.post("/api/boats/{bid}/sail-chart/vs-polar")
+def chart_vs_polar(bid: str, body: dict):
+    """#501 part 3, the side panel's "Chart vs polar" card: where the chart as drawn (body
+    {chart: {sails}}, saved or not) picks a slower sail than the polar's fastest, and where it has
+    none: {worse: [{sail, polar, tws, twa_min, twa_max, kn, text}], uncovered: [...], cells,
+    worse_cells, uncovered_cells}. Nothing is stored."""
+    b = boats.get_boat(bid)
+    if not b:
+        return JSONResponse({"detail": "unknown boat_id"}, status_code=404)
+    sails = ((body or {}).get("chart") or {}).get("sails")
+    chart = {"version": 1, "sails": sails}
+    errs = SC.errors(chart)
+    if errs:
+        return JSONResponse({"detail": errs[0], "errors": errs}, status_code=400)
+    out, why = vs_polar(b, chart)
+    if why:
+        return JSONResponse({"detail": why}, status_code=400)
+    return out
 
 
 @router.post("/api/boats/{bid}/sail-chart/import")
