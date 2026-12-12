@@ -143,6 +143,67 @@ def _rows(raw, keyfn, min_seconds, strides, names=None, credit=None):
     return sorted(out, key=key), sorted(refused, key=key)
 
 
+NOT_SAILING = "not sailing"
+
+
+def sample(f, sail_log):
+    """One fix through the Polar tab's filters -> (tws, twa folded 0-180, stw, crew config|None),
+    None when the instruments say nothing usable, or NOT_SAILING below the TWA floor. The config
+    is the crew's sail log at the fix, under the crew's names, None for a kite logged below the
+    kite angle (a douse nobody tapped). Shared with the sail tests (#501), so both read the
+    record through one gate."""
+    tws, twa, stw = f.get("tws"), f.get("twa"), f.get("stw")
+    if tws is None or twa is None or stw is None:
+        return None
+    if tws < 1.0 or stw <= 0.3:
+        return None
+    twa = abs(twa)
+    if twa > 180.0:
+        twa = 360.0 - twa
+    if twa < MIN_TWA_DEG:
+        return NOT_SAILING
+    cfg = _crew_config(T.config_at(sail_log, f["t"]))
+    if not T._config_plausible(cfg, twa):
+        cfg = None
+    return tws, twa, stw, cfg
+
+
+def windows(boat_id=_ACTIVE):
+    """The race windows this boat's observed polar reads, in session order: [{session, window,
+    recording, wkey, skipped?}]. Only this boat's sessions (#320) with a derived window; one from a
+    source that is not this boat is listed with `skipped`. Stitched sessions share ONE window
+    (#49): the caller reads a `wkey` once."""
+    if boat_id is _ACTIVE:
+        from . import boats
+        boat_id = boats.active_id()
+    out = []
+    for s in monitor.agent_json(sessionboat.sessions_path())["sessions"]:
+        # #320: one boat's observed polar is its own sailing only (never another boat's session,
+        # nor an "Other boat" with no profile)
+        if sessionboat.effective(s)["boat_id"] != boat_id:
+            continue
+        w = s.get("window") or {}
+        if not w.get("hours"):
+            continue
+        row = {"session": s, "window": w, "recording": w.get("start_ts")}
+        if any("unverified" in p for p in (w.get("provenance") or ())):
+            row["skipped"] = "window derived from a source that is not this boat"
+        else:
+            row["wkey"] = (round(float(w["start_ts"]), 3), round(float(w["end_ts"]), 3))
+        out.append(row)
+    return out
+
+
+def read_window(w):
+    """One window's record -> (track, trust, fixes the trust gate kept, how many it refused)."""
+    r = monitor.agent_json(f"/racelog/track?start={w['start_ts']}&end={w['end_ts']}"
+                           f"&max_points={MAX_POINTS}", timeout=180)
+    trust = monitor.agent_json(f"/racelog/trust?start={w['start_ts']}&end={w['end_ts']}",
+                               timeout=180)
+    fixes, refused = _gate(r["fixes"], trust)
+    return r, trust, fixes, refused
+
+
 def compute(min_seconds=MIN_SECONDS, boat_id=_ACTIVE):
     """Build the observed polar from every derivable race session. Returns the full artifact.
 
@@ -163,34 +224,16 @@ def compute(min_seconds=MIN_SECONDS, boat_id=_ACTIVE):
     log_points = []      # every accepted sample, for the thinned scatter (#376)
     by_window = {}       # (start, end) -> its race_meta row
     seen_rec, seen_pool = {}, set()    # accepted fix seconds, per recording and pooled
-    if boat_id is _ACTIVE:
-        from . import boats
-        boat_id = boats.active_id()
-    for s in monitor.agent_json(sessionboat.sessions_path())["sessions"]:
-        # #320: one boat's observed polar is its own sailing only (never another boat's session,
-        # nor an "Other boat" with no profile)
-        if sessionboat.effective(s)["boat_id"] != boat_id:
+    for win in windows(boat_id):
+        s, w, rec = win["session"], win["window"], win["recording"]
+        if win.get("skipped"):
+            race_meta.append({"recording": rec, "name": s["name"], "skipped": win["skipped"]})
             continue
-        w = s.get("window") or {}
-        if not w.get("hours"):
-            continue
-        rec = w.get("start_ts")
-        if any("unverified" in p for p in (w.get("provenance") or ())):
-            race_meta.append({"recording": rec, "name": s["name"], "skipped":
-                              "window derived from a source that is not this boat"})
-            continue
-        # Stitched sessions share ONE derived window (#49). Reading it once per session counted
-        # every second twice, so a 30-second cell passed the 60-second gate and the race was
-        # listed twice. The window is read once; the other session is named on its row.
-        wkey = (round(float(w["start_ts"]), 3), round(float(w["end_ts"]), 3))
+        wkey = win["wkey"]
         if wkey in by_window:
             by_window[wkey].setdefault("also_sessions", []).append(s["name"])
             continue
-        r = monitor.agent_json(f"/racelog/track?start={w['start_ts']}&end={w['end_ts']}"
-                               f"&max_points={MAX_POINTS}", timeout=180)
-        trust = monitor.agent_json(f"/racelog/trust?start={w['start_ts']}&end={w['end_ts']}",
-                                   timeout=180)
-        fixes, refused = _gate(r["fixes"], trust)
+        r, trust, fixes, refused = read_window(w)
         # ...and a window that only OVERLAPS one already read: evidence is de-duplicated by the
         # second of each ACCEPTED fix. A race keeps every second it has for its own views; the
         # pooled views count a second once; two windows with the same start (one recording key)
@@ -202,20 +245,13 @@ def compute(min_seconds=MIN_SECONDS, boat_id=_ACTIVE):
         sail_log = r.get("sail_log") or []
         n, not_sailing = 0, 0
         for f in fixes:
-            tws, twa, stw = f.get("tws"), f.get("twa"), f.get("stw")
-            if tws is None or twa is None or stw is None:     # instruments or nothing
+            got = sample(f, sail_log)
+            if got is None:                   # instruments or nothing
                 continue
-            if tws < 1.0 or stw <= 0.3:
-                continue
-            twa = abs(twa)
-            if twa > 180.0:
-                twa = 360.0 - twa
-            if twa < MIN_TWA_DEG:            # head to wind / motoring — not a polar point
+            if got == NOT_SAILING:            # head to wind / motoring — not a polar point
                 not_sailing += 1
                 continue
-            cfg = _crew_config(T.config_at(sail_log, f["t"]))
-            if not T._config_plausible(cfg, twa):
-                cfg = None                                    # a douse nobody tapped
+            tws, twa, stw, cfg = got
             key = (round(tws / TWS_STEP_KN) * TWS_STEP_KN,
                    round(twa / TWA_STEP_DEG) * TWA_STEP_DEG, cfg, rec)
             got = _cover(mine, f["t"], stride)

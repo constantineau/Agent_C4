@@ -35,6 +35,8 @@ from . import replay as _replay  # noqa: E402 — debrief replay + strip chart (
 app.include_router(_replay.router)
 from . import sailchart as _sailchart  # noqa: E402 — the sail crossover chart (#501)
 app.include_router(_sailchart.router)
+from . import sailchart_learn as _sailchart_learn  # noqa: E402 — the chart from our sailing (#501)
+app.include_router(_sailchart_learn.router)
 
 from .optimizer import CourseTooWide  # noqa: E402
 

@@ -1,0 +1,196 @@
+"""#501 part 4: the sail chart from our own sailing, end to end through the Lab's endpoints:
+look at the record, list proposals, Accept (a NEW chart version, the race's locked copy
+untouched), Reject (remembered until the evidence grows), and the refusals.
+
+No network: a fake agent serving one recording in the boat log's shape (fixes {t, lat, lon, sog,
+cog, tws, twa 0-360, stw}, sail-log taps {t, flying, reef, out_of_service}), a temp boat library,
+race store and learning archive.
+"""
+import json
+import os
+import shutil
+import tempfile
+
+import pytest
+
+_tmp = tempfile.mkdtemp()
+os.environ["INGESTED_DIR"] = _tmp
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+from shared import sail_chart as SC  # noqa: E402
+
+from app import boats, labstate, learning, monitor, sessionboat  # noqa: E402
+from app import sailtests as ST  # noqa: E402
+
+labstate._PATH = os.path.join(_tmp, "_labstate.json")
+
+START = 1_784_000_000.0
+BLOCK = 220                                  # one sail per block: settle, then a steady test
+
+
+def sq(a0, a1, t0, t1):
+    return [[a0, t0], [a0, t1], [a1, t1], [a1, t0]]
+
+
+CHART = [{"name": "J2", "color": "#4f6bed", "polygon": sq(30, 100, 0, 14)},
+         {"name": "J3", "color": "#3fbf5f", "polygon": sq(30, 100, 14, 30)},
+         {"name": "A3", "color": "#e04a5a", "polygon": sq(100, 180, 0, 30)}]
+
+
+def recording(blocks):
+    """J2 and J3 in turn at 13 kn, 45 deg; J3 0.6 kn faster. `blocks` sail changes."""
+    fixes, log = [], []
+    for k in range(blocks):
+        sail = "J2" if k % 2 == 0 else "J3"
+        t0 = START + k * BLOCK
+        log.append({"t": t0, "flying": [sail], "reef": None, "out_of_service": []})
+        for i in range(BLOCK):
+            fixes.append({"t": t0 + i, "lat": 43.0, "lon": -82.4, "sog": 6.0, "cog": 10.0,
+                          "tws": 13.0, "twa": 45.0, "stw": 6.0 if sail == "J2" else 6.6})
+    return fixes, log
+
+
+STATE = {"blocks": 10}
+
+
+def fake_agent(path, timeout=None):
+    end = START + STATE["blocks"] * BLOCK
+    if path.startswith("/racelog/sessions"):
+        return {"sessions": [{"id": 1, "name": "Race A", "race_id": "r1", "boat_id": "sr33",
+                              "start_ts": START,
+                              "window": {"start_ts": START, "end_ts": end, "hours": 1.0}}]}
+    if path.startswith("/racelog/track"):
+        fixes, log = recording(STATE["blocks"])
+        return {"fixes": fixes, "sail_log": log}
+    return {"danger": {}, "summary": {"line": "no danger windows", "danger_s": 0}}
+
+
+@pytest.fixture()
+def lab(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import auth, main
+    root = tempfile.mkdtemp(dir=_tmp)
+    monkeypatch.setattr(boats, "EDITED_DIR", os.path.join(root, "edited"))
+    monkeypatch.setattr(boats, "BUNDLED_DIR", os.path.join(root, "bundled"))
+    monkeypatch.setattr(learning, "LEARNING_DB", os.path.join(root, "learning", "learning.db"))
+    monkeypatch.setattr(monitor, "agent_json", fake_agent)
+    os.makedirs(boats.BUNDLED_DIR)
+    shutil.copy(os.path.join(HERE, "boats", "sr33.json"), boats.BUNDLED_DIR)
+    STATE["blocks"] = 10
+    main._write_race({"race_id": "r1", "name": "Race 1", "courses": []})
+    c = TestClient(main.app)
+    c.headers.update({"Authorization": "Bearer " + auth.issue_token()})
+    r = c.post("/api/boats/sr33/sail-chart", json={"chart": {"sails": CHART}, "base_version": None})
+    assert r.status_code == 200, r.text
+    return c, main
+
+
+def learn(c, **body):
+    r = c.post("/api/boats/sr33/sail-chart/learn", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_nothing_looked_at_yet(lab):
+    c, _ = lab
+    r = c.get("/api/boats/sr33/sail-chart/learn").json()
+    assert r["built"] is False and r["proposals"] == [] and r["stretches"] == []
+    assert c.get("/api/boats/nobody/sail-chart/learn").status_code == 404
+
+
+def test_look_finds_stretches_cells_and_a_proposal(lab):
+    c, _ = lab
+    r = learn(c)
+    assert r["built"] and len(r["races"]) == 1 and r["races"][0]["sail_taps"] == 10
+    assert r["counts"]["stretches"] == 10                     # one steady test per block
+    assert {s["sail"] for s in r["stretches"]} == {"J2", "J3"}
+    assert all(s["seconds"] >= ST.MIN_SECONDS for s in r["stretches"])
+    cells = {(x["sail"], x["ti"], x["ai"]): x for x in r["cells"]}
+    assert cells[("J3", 6, 3)]["n"] == 5 and cells[("J2", 6, 3)]["n"] == 5
+    assert len(r["proposals"]) == 1
+    p = r["proposals"][0]
+    assert p["status"] == "proposed" and p["chart_version"] == 1 and not p["stale"]
+    assert p["text"].startswith("Move J2/J3 from 14 to 12 kn at 30–50°: 10 stretches, J3 0.6 kn faster")
+    assert p["proposal"]["cells"] and p["proposal"]["evidence"]["J3"]["n"] == 5
+    # GET shows the same look without reading the record again
+    g = c.get("/api/boats/sr33/sail-chart/learn").json()
+    assert [x["id"] for x in g["proposals"]] == [p["id"]]
+
+
+def test_per_race_selection(lab):
+    c, _ = lab
+    r = learn(c, recordings=[START + 999999])                 # a race with nothing in it
+    assert r["counts"]["stretches"] == 0 and r["proposals"] == []
+    r = learn(c, recordings=[START])
+    assert r["counts"]["stretches"] == 10 and len(r["proposals"]) == 1
+
+
+def test_thin_data_gives_no_proposal(lab):
+    c, _ = lab
+    STATE["blocks"] = 4                                       # 2 tests a sail: under the bar
+    assert learn(c, refresh=True)["proposals"] == []
+
+
+def test_accept_saves_a_new_version_and_leaves_the_lock(lab):
+    c, _ = lab
+    lk = c.post("/api/races/r1/sail-chart-lock", json={"boat_id": "sr33", "version": 1})
+    assert lk.status_code == 200, lk.text
+    locked = json.loads(json.dumps(lk.json()["sail_chart"]))
+    p = learn(c)["proposals"][0]
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/accept", json={"note": "agreed"})
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 2
+    chart = c.get("/api/boats/sr33/sail-chart").json()["chart"]
+    assert chart["version"] == 2
+    assert SC.sails_at(chart, 13.0, 45.0) == ["J3"] and SC.sails_at(chart, 9.0, 45.0) == ["J2"]
+    assert [s for s in chart["sails"] if s["name"] == "A3"] == [CHART[2]]
+    # the race's locked copy is still v1, shapes and all
+    _, main = lab
+    from app import store
+    assert store.get_race("r1")["sail_chart"] == locked
+    assert locked["version"] == 1 and SC.sails_at(locked, 13.0, 45.0) == ["J2"]
+    # the audit trail; the chart now agrees, so nothing is open
+    g = c.get("/api/boats/sr33/sail-chart/learn").json()
+    assert g["proposals"] == []
+    d = g["decided"][0]
+    assert d["status"] == "applied" and d["applied_version"] == 2 and d["decided_note"] == "agreed"
+    # deciding twice is refused
+    assert c.post(f"/api/sail-chart/proposals/{p['id']}/accept").status_code == 409
+
+
+def test_accept_refuses_when_the_chart_changed(lab):
+    c, _ = lab
+    p = learn(c)["proposals"][0]
+    moved = [dict(CHART[0], polygon=sq(30, 95, 0, 14))] + CHART[1:]
+    assert c.post("/api/boats/sr33/sail-chart",
+                  json={"chart": {"sails": moved}, "base_version": 1}).status_code == 200
+    assert c.get("/api/boats/sr33/sail-chart/learn").json()["proposals"][0]["stale"]
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/accept")
+    assert r.status_code == 409 and "changed" in r.json()["detail"]
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"]["version"] == 2     # not v3
+    assert c.post("/api/sail-chart/proposals/9999/accept").status_code == 404
+
+
+def test_reject_is_remembered_until_the_evidence_grows(lab):
+    c, _ = lab
+    p = learn(c)["proposals"][0]
+    r = c.post(f"/api/sail-chart/proposals/{p['id']}/reject", json={"note": "J2 was old"})
+    assert r.status_code == 200
+    assert learn(c)["proposals"] == []                         # same evidence: stays away
+    g = c.get("/api/boats/sr33/sail-chart/learn").json()
+    assert g["decided"][0]["status"] == "rejected" and g["decided"][0]["decided_note"] == "J2 was old"
+    STATE["blocks"] = 10 + 2 * ST.GROW                         # GROW more tests of each sail
+    again = learn(c, refresh=True)["proposals"]
+    assert len(again) == 1 and again[0]["key"] == p["key"] and again[0]["n"] > p["n"]
+    assert c.post(f"/api/sail-chart/proposals/{p['id']}/reject").status_code == 409
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"]["version"] == 1      # untouched
+
+
+def test_no_chart_no_proposals(lab):
+    c, _ = lab
+    assert c.post("/api/boats/sr33/sail-chart",
+                  json={"chart": None, "base_version": 1}).status_code == 200
+    r = learn(c)
+    assert r["proposals"] == [] and r["counts"]["stretches"] == 10
+    assert any("Save a chart" in n for n in r["notes"])
+    assert sessionboat.revision() == 0
