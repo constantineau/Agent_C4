@@ -50,26 +50,35 @@ def label(chart):
     return f"Chart v{chart.get('version')} · locked for {lk.get('race_name') or lk.get('race_id')}"
 
 
-def _recent(path, now, window):
+def _recent(path, source, now, window):
+    """The last `window` s of `path` from ONE publisher: the one the live value is from (the
+    strip's lead). A failover to a backup sensor then averages the backup, never the dropped
+    sensor's older samples. Unknown publisher or no read: [] (the caller uses the live value)."""
+    if not source:
+        return []
     try:
-        rows = datasource.active().series(path, 1) or []
+        rows = datasource.active().series_by_source(path, 1) or []
     except Exception:  # noqa: BLE001 — no archive read: fall back to the live value
         return []
-    return [v for t, v in rows if v is not None and now - t <= window]
+    return [v for src, t, v in rows if src == source and v is not None and now - t <= window]
 
 
 def smooth_wind(now=None, window=WINDOW_S):
-    """(tws kn, twa deg folded 0-180, note) averaged over the last `window` s; (None, None, note) when the
-    live wind is past its dead limit or missing."""
+    """(tws kn, twa deg folded 0-180, note) averaged over the last `window` s from the publisher
+    each live value comes from; (None, None, note) when the live wind is past its dead limit or
+    missing. No samples from that publisher: the live value itself."""
     s = onboard_conditions.get_strip() or {}
     if s.get("tws") is None or s.get("twa") is None:
         return None, None, "No live wind"
     now = time.time() if now is None else now
-    tws = [v * MS_TO_KN for v in _recent(TWS_PATH, now, window)]
+    raw = s.get("raw") or {}
+    src = lambda ch: (raw.get(ch) or {}).get("source")  # noqa: E731
+    tws = [v * MS_TO_KN for v in _recent(TWS_PATH, src("tws"), now, window)]
     # each sample folded to 0-180 BEFORE averaging: the chart is port/starboard symmetric, and a
     # tack inside the window (+45 then -45) must average to 45, not 0. A run wobbling across
     # +/-180 folds to ~178-180, so a plain mean is right.
-    twa = [SC.fold(units.rad_to_signed_twa_deg(v)) for v in _recent(TWA_PATH, now, window)]
+    twa = [SC.fold(units.rad_to_signed_twa_deg(v))
+           for v in _recent(TWA_PATH, src("twa"), now, window)]
     out_tws = sum(tws) / len(tws) if tws else float(s["tws"])
     out_twa = sum(twa) / len(twa) if twa else SC.fold(float(s["twa"]))
     return out_tws, out_twa, None

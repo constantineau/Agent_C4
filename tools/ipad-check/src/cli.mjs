@@ -224,7 +224,9 @@ async function main() {
           for (const state of STATES) {
             if (state.chart) {
               await pushFrame(page, mo.index, { "/sail/chart": SAIL_CHART });
-              await page.waitForTimeout(1500);
+              // the console reads /sail/chart on its own 5 s poll: wait for the CHART button
+              // (longer than the poll), never a fixed time; a miss is reported by the tap below
+              await page.waitForSelector("#sbChart:not([hidden])", { state: "visible", timeout: 12000 }).catch(() => {});
             }
             const label = `${devId} ${mo.id} ${state.id}`;
             const file = `shots/${devId}__${mo.id}__${state.id}.png`;

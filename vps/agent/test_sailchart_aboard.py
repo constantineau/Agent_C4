@@ -71,13 +71,17 @@ def clean(monkeypatch):
     except OSError:
         pass
     boatlib.bump()
-    state = {"tws": 12.0, "twa": 45.0, "series": {}, "flying": ["J2"]}
+    state = {"tws": 12.0, "twa": 45.0, "series": {}, "flying": ["J2"], "src": "wind-a"}
     monkeypatch.setattr(SA.onboard_conditions, "get_strip",
-                        lambda: {"tws": state["tws"], "twa": state["twa"]})
+                        lambda: {"tws": state["tws"], "twa": state["twa"],
+                                 "raw": {"tws": {"source": state["src"]},
+                                         "twa": {"source": state["src"]}}})
 
     class Src:
-        def series(self, path, minutes):
-            return state["series"].get(path, [])
+        def series_by_source(self, path, minutes):
+            # plain (t, v) rows are the live publisher's; (src, t, v) rows name their own
+            return [r if len(r) == 3 else (state["src"], *r)
+                    for r in state["series"].get(path, [])]
     monkeypatch.setattr(SA.datasource, "active", lambda: Src())
     monkeypatch.setattr(SA.matcher, "get_sail_state",
                         lambda: {"flying": state["flying"], "hoisted": (state["flying"] or [None])[0]})
@@ -161,6 +165,33 @@ def test_wind_is_averaged_and_old_samples_dropped(clean):
                                     (now - 10, 0.7854), (now - 5, -0.7854)]
     _tws, twa, _n = SA.smooth_wind(now)
     assert abs(twa - 45.0) < 0.1
+
+
+def test_a_failover_averages_the_backup_not_the_dropped_sensor(clean):
+    # Codex on #507: the preferred sensor stopped 25 s ago; the live value is the backup's
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p)
+    now = time.time()
+    kn = 1 / SA.MS_TO_KN
+    clean["src"] = "wind-b"
+    clean["tws"], clean["twa"] = 20.0, 45.0
+    clean["series"] = {
+        SA.TWS_PATH: [("wind-a", now - 28, 12 * kn), ("wind-a", now - 26, 12 * kn),
+                      ("wind-b", now - 4, 20 * kn), ("wind-b", now - 2, 20 * kn)],
+        SA.TWA_PATH: [("wind-a", now - 28, 0.7854), ("wind-b", now - 2, 0.7854)],
+    }
+    out = SA.get(now)
+    assert out["wind"]["tws"] == 20.0
+    assert out["advice"]["line"] == "J2 is out of range here. Chart says J3."
+    # the backup has no archived samples yet: the live value, never "No live wind"
+    clean["series"] = {SA.TWS_PATH: [("wind-a", now - 28, 12 * kn)],
+                       SA.TWA_PATH: [("wind-a", now - 28, 0.7854)]}
+    out = SA.get(now)
+    assert out["wind"]["live"] is True and out["wind"]["tws"] == 20.0 and out["wind"]["twa"] == 45.0
+    # an older strip with no publisher named: the live value too
+    clean["src"] = None
+    assert SA.smooth_wind(now)[:2] == (20.0, 45.0)
 
 
 def test_dead_wind_says_no_live_wind(clean):
