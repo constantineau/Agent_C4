@@ -307,7 +307,7 @@ def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, b
     sections, overlaps = _guide()
     tok = _PINNED.set((_resolved(sections, src), overlaps))
     try:
-        return _with_chart(_advice(tws, twa, hoisted, boat_model, src), tws, twa)
+        return _with_chart(_advice(tws, twa, hoisted, boat_model, src), tws, twa, src)
     finally:
         _PINNED.reset(tok)
 
@@ -330,6 +330,21 @@ def _aboard_chart():
         return None
 
 
+def _chart_speeds(src=None):
+    """speed_of(sail, tws, twa) on the boat's per-sail polar curves aboard (the Deploy push's
+    polar block), priced as the router prices them (shared/chart_route.sail_speeds); None with
+    no per-sail curves (the shore agent, a cert-only boat): every charted sail counts."""
+    from shared import chart_route as CR
+    if os.environ.get("DATA_SOURCE", "").strip().lower() != "onboard":
+        return None
+    try:
+        from . import orinassets
+        block = orinassets.boat_polar()
+    except Exception:  # noqa: BLE001 — no polar readable: nothing to price with
+        return None
+    return CR.sail_speeds((block or {}).get("sail_polars"), src)
+
+
 def _fit_on_chart(chart, sail, tws, a_twa):
     """Why the chart puts `sail` out of range here: "overpowered" (its shape holds this angle in
     less wind), "underpowered" (in more), else "wrong_angle"."""
@@ -345,7 +360,7 @@ def _fit_on_chart(chart, sail, tws, a_twa):
     return "wrong_angle"
 
 
-def _with_chart(out, tws, twa):
+def _with_chart(out, tws, twa, src=None):
     if not isinstance(out, dict) or not out.get("available") or tws is None or twa is None:
         return out
     chart = _aboard_chart()
@@ -361,14 +376,24 @@ def _with_chart(out, tws, twa):
         out["chart"] = dict(info, note=CHART_NONE_HERE)
         out["recommendation"] = f"{out.get('recommendation') or ''} {CHART_NONE_HERE}".strip()
         return out
-    up = {n.upper(): n for n in allowed}
+    # the router's rule (shared/chart_route.choose): the polar's sail when the chart allows it,
+    # else the fastest charted sail; charted sails the polar can't sail here (a kite drawn on a
+    # beat) keep the polar's advice, with the same plain warning the route gives
+    from shared import chart_route as CR
+    spd = _chart_speeds(src)
+    polar = out.get("optimal_sail")
+    pick, _v, kind = CR.choose(allowed, polar, (lambda s: spd(s, tws, a_twa)) if spd
+                               else (lambda s: None))
+    if kind == "unsailable":
+        line = CR.unsailable_line(allowed, tws, a_twa, f"Polar says {polar}." if polar else None)
+        out["chart"] = dict(info, note=line, unsailable=True)
+        out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
+        return out
     crew = out.get("crew_sail")
     on_chart = bool(crew) and any(str(s.get("name")).upper() == str(crew).upper()
                                   for s in chart.get("sails") or [])
     adv = SC.advice(chart, tws, a_twa, [crew] if on_chart else [])
-    polar = out.get("optimal_sail")
-    # the chart's sail: the polar's when the chart allows it (inside an overlap, the faster one)
-    optimal = up.get(str(polar).upper()) or allowed[0]
+    optimal = next((n for n in allowed if n.upper() == str(pick).upper()), pick)
     out.update(optimal_sail=optimal, tossup_with=[n for n in allowed if n != optimal],
                source="chart", recommendation=adv["line"],
                chart=dict(info, advice=adv["line"], level=adv["level"],
@@ -383,8 +408,9 @@ def _with_chart(out, tws, twa):
             out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
         else:
             out.update(fit=_fit_on_chart(chart, crew, tws, a_twa),
-                       change_to=next((n for n in allowed if n.upper() != str(crew).upper()),
-                                      optimal),
+                       change_to=(optimal if optimal.upper() != str(crew).upper() else
+                                  next((n for n in allowed if n.upper() != str(crew).upper()),
+                                       optimal)),
                        wrong_sail=True, in_range=False)
     return out
 

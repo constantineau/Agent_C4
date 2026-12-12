@@ -216,16 +216,14 @@ def compare_chart(result, route_polar, say=None):
 
     The same course routed once more on the polar alone (`route_polar()`, on the fields already
     loaded: no second download) and the finish times compared → `cost_min`, `polar_finish_epoch`,
-    `text` ("Chart costs 4 min vs polar."). A route on which the chart never changed a sail isn't
-    routed again: the chart cost it nothing there (`compared: False`). A route that doesn't finish
-    (either one) gets no number, and says why."""
+    `text` ("Chart costs 4 min vs polar."). Always, when a chart applies: the chart can push the
+    search onto a slower way whose sails it happens to allow, so a route that flew no forbidden
+    sail can still have cost time (Codex on #509). A route that doesn't finish (either one) gets
+    no number, and says why."""
     say = say or (lambda *_: None)
     sc = result["sail_chart"]
     if not result.get("complete") or not result.get("finish_epoch"):
         sc.update(cost_min=None, compared=False, text="No chart cost: the route doesn't finish.")
-        return
-    if not sc.get("forced"):
-        sc.update(cost_min=0, compared=False, text="Chart costs nothing on this route.")
         return
     import time as _t
     t0 = _t.time()

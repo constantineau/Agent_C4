@@ -106,6 +106,83 @@ class Rule:
         return not here or _key(sail) in {_key(n) for n in here}
 
 
+def choose(here, polar_sail, speed_of):
+    """The chart's call at one wind → (sail, speed, kind). One rule for the router and the advice:
+
+      uncovered   no shape here: the polar's sail (speed None: the caller's own)
+      polar       the chart allows the polar's sail: it (it is the fastest)
+      chart       the fastest allowed sail by `speed_of` (chart order breaks a tie)
+      unsailable  the chart draws sails here but the polar has no speed for any of them (a
+                  drawing mistake, e.g. a kite on a beat): the polar's sail, and say so
+                  (`unsailable_line`). Never blocked: a wrong drawing must not strand a route.
+
+    `speed_of(sail)` → kn, or None when unknown (no per-sail polars: every sail counts as
+    sailable, and the first allowed one is the chart's call)."""
+    if not here:
+        return polar_sail, None, "uncovered"
+    if polar_sail is not None and _key(polar_sail) in {_key(n) for n in here}:
+        return polar_sail, speed_of(polar_sail), "polar"
+    best, bv = None, -1.0
+    for s in here:
+        v = speed_of(s)
+        if v is None:
+            return s, None, "chart"
+        if v > bv + 1e-9:
+            best, bv = s, v
+    if best is None or bv < MIN_SPEED:
+        return polar_sail, None, "unsailable"
+    return best, bv, "chart"
+
+
+def unsailable_line(sails, tws, twa, then):
+    """"Chart's A3 has no polar speed at 12 kn / 42°. <then>" (`then`: "Flew J1." on a route,
+    "Polar says J1." in the live advice)."""
+    names = list(sails)
+    who = names[0] + " has" if len(names) == 1 else \
+        ", ".join(names[:-1]) + " and " + names[-1] + " have"
+    return f"Chart's {who} no polar speed at {_kn(tws)} kn / {round(float(twa)):g}°." + \
+        (f" {then}" if then else "")
+
+
+# per-sail polar speeds as the router prices them: a jib change-down or a Code 0 reads the rated
+# headsail's curve; outside a curve's TWA span (+/- the margin) a sail can't be sailed (0)
+DOMAIN_MARGIN = 5.0
+
+
+def curve_key(sail, rated, src=None):
+    """The per-sail curve a sail is priced on (optimizer._sail_polar_key's rule)."""
+    from shared import sail_vocab
+    if not sail or sail in rated:
+        return sail
+    if sail_vocab.family(sail, src) in sail_vocab.HEADSAILS + ("code0",):
+        return next((r for r in rated if sail_vocab.family(r, src) in sail_vocab.HEADSAILS), sail)
+    return sail
+
+
+def sail_speeds(sail_polars, src=None, margin=DOMAIN_MARGIN):
+    """speed_of(sail, tws, twa) on `sail_polars` ({sail: [(tws, twa, stw)]}), or None when there
+    are no per-sail curves (nothing to price a sail with)."""
+    from shared import polar as SPOL
+    curves = {k: [tuple(float(x) for x in q) for q in v] for k, v in (sail_polars or {}).items()
+              if v}
+    if not curves:
+        return None
+    rated = list(curves)
+    dom = {k: (min(p[1] for p in v), max(p[1] for p in v)) for k, v in curves.items()}
+
+    def speed_of(sail, tws, twa):
+        k = curve_key(sail, rated, src)
+        pts = curves.get(k)
+        if not pts:
+            return 0.0
+        a = SC.fold(twa)
+        lo, hi = dom[k]
+        if a < lo - margin or a > hi + margin:
+            return 0.0
+        return SPOL.lookup(pts, tws, a, lo_margin=margin)
+    return speed_of
+
+
 def fastest(allowed, speed_of):
     """(sail, speed) of the fastest allowed sail by `speed_of(sail)`; ties go to chart order.
     (None, 0.0) when none of them can be sailed (speed 0)."""
@@ -154,14 +231,9 @@ def uncovered_text(c):
 
 
 def unsailable_text(c):
-    """'Chart's J1 has no polar speed at 8 kn / 40°. Flew S1.': the chart draws sails here,
-    but the polar can't sail any of them (a drawing mistake, e.g. a kite on a beat). The
-    polar's sail was flown; the chart needs fixing."""
-    names = list(c["sail"])
-    who = names[0] + " has" if len(names) == 1 else \
-        ", ".join(names[:-1]) + " and " + names[-1] + " have"
-    flew = f" Flew {c['polar']}." if c.get("polar") else ""
-    return f"Chart's {who} no polar speed at {_kn(c['tws'])} kn / {_mid(c):g}°.{flew}"
+    """'Chart's J1 has no polar speed at 8 kn / 40°. Flew S1.' (see `unsailable_line`)."""
+    return unsailable_line(c["sail"], c["tws"], _mid(c), f"Flew {c['polar']}." if c.get("polar")
+                           else None)
 
 
 def cost_text(minutes):

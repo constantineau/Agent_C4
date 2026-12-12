@@ -122,3 +122,57 @@ def test_the_reader_is_the_locked_chart_aboard(monkeypatch):
         raise OSError("gone")
     monkeypatch.setattr(sailchart_aboard, "locked_chart", boom)
     assert sails._aboard_chart() is None
+
+
+# ---- Codex round 2 on #509: a charted sail the polar can't sail -------------------------------
+def _sr33_speeds():
+    from shared import boat_polar as BP
+    from shared import chart_route as CR
+    block = BP.resolve(BOAT)
+    assert block and block.get("sail_polars"), "sr33's sail polars not found"
+    return CR.sail_speeds(block["sail_polars"])
+
+
+KITE_ON_BEAT = {"version": 6, "sails": [
+    {"name": "A3", "color": "#336699", "polygon": sq(0, 90, 0, 40)},
+    {"name": "S1", "color": "#336699", "polygon": sq(90, 180, 0, 40)}],
+    "locked": {"race_id": "r1", "race_name": "Race 1", "at": 1, "boat_id": "sr33"}}
+
+
+def test_a_kite_drawn_on_a_beat_keeps_the_polar_advice_and_warns(chart, monkeypatch):
+    """The router's rule: a charted sail with no polar speed here falls back to the polar's sail,
+    with the same plain warning."""
+    chart(None)
+    before = sails.get_sail_advice(12, 40, "J1", BOAT)
+    spd = _sr33_speeds()
+    monkeypatch.setattr(sails, "_chart_speeds", lambda src=None: spd)
+    chart(KITE_ON_BEAT)
+    r = sails.get_sail_advice(12, 40, "J1", BOAT)
+    assert r["optimal_sail"] == before["optimal_sail"] == "J1"
+    assert r["fit"] == before["fit"] and r["wrong_sail"] is False
+    line = "Chart's A3 has no polar speed at 12 kn / 40°. Polar says J1."
+    assert r["chart"]["note"] == line and r["chart"]["unsailable"] is True
+    assert r["recommendation"].endswith(line)
+
+
+def test_the_fastest_charted_sail_is_the_call(chart, monkeypatch):
+    """J1 and A3 both drawn at 160° in 12 kn (S1, the polar's, not): the A3 is faster there."""
+    spd = _sr33_speeds()
+    monkeypatch.setattr(sails, "_chart_speeds", lambda src=None: spd)
+    chart({"version": 7, "sails": [{"name": "J1", "color": "#336699", "polygon": sq(0, 180, 0, 40)},
+                                   {"name": "A3", "color": "#336699", "polygon": sq(90, 180, 0, 40)}],
+           "locked": {"race_id": "r1", "at": 1, "boat_id": "sr33"}})
+    assert sails.get_sail_advice(12, 160, None, BOAT)["optimal_sail"] == "A3"
+
+
+def test_chart_speeds_read_the_polar_aboard(monkeypatch):
+    from app import orinassets
+    from shared import boat_polar as BP
+    monkeypatch.delenv("DATA_SOURCE", raising=False)
+    assert sails._chart_speeds() is None                     # the shore agent: nothing to price
+    monkeypatch.setenv("DATA_SOURCE", "onboard")
+    monkeypatch.setattr(orinassets, "boat_polar", lambda: BP.resolve(BOAT))
+    fn = sails._chart_speeds()
+    assert fn("A3", 12, 40) == 0.0 and fn("J1", 12, 40) > 5
+    monkeypatch.setattr(orinassets, "boat_polar", lambda: None)
+    assert sails._chart_speeds() is None

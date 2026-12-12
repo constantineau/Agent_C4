@@ -220,7 +220,9 @@ def test_the_cost_is_the_chart_route_against_the_polar_route():
     assert sc["compare_s"] >= 0
 
 
-def test_no_second_route_when_the_chart_changed_nothing():
+def test_the_polar_route_runs_whenever_a_chart_applies_and_never_aboard():
+    """Even a route that flew no forbidden sail is compared: the chart can push the search onto a
+    slower way whose sails it allows (Codex on #509). The Orin (compare off): one route."""
     calls = []
     real = OPT.optimize_course
 
@@ -231,12 +233,16 @@ def test_no_second_route_when_the_chart_changed_nothing():
     OPT.optimize_course, saved = count, OPT.optimize_course
     try:
         r = run(OVERLAP)
-        assert r["sail_chart"]["cost_min"] == 0 and r["sail_chart"]["compared"] is False
-        assert r["sail_chart"]["text"] == "Chart costs nothing on this route."
-        assert len(calls) == 1
+        assert r["sail_chart"]["forced"] == []
+        assert len(calls) == 2 and calls[1] is None            # the second on the polar alone
+        assert r["sail_chart"]["compared"] is True and r["sail_chart"]["cost_min"] == 0
+        assert r["sail_chart"]["text"] == "Chart costs nothing vs polar."
         calls.clear()
         r = run(ONLY_J1, compare=False)             # the Orin: no comparison, one route
         assert len(calls) == 1 and "cost_min" not in r["sail_chart"]
+        calls.clear()
+        run(None)                                   # no chart: one route
+        assert len(calls) == 1
     finally:
         OPT.optimize_course = saved
 
@@ -424,6 +430,7 @@ def test_a_charted_sail_the_polar_cannot_sail_flies_the_polar_sail_and_warns():
     r = opt(up, sail_chart=kite_on_beat)
     assert r["complete"] and r["finish_epoch"] == free["finish_epoch"]
     assert flown(r) == flown(free) == {"J1"}
+    assert [lg["sail"] for lg in r["legs"]] == [lg["sail"] for lg in free["legs"]] == ["J1"]
     sc = r["sail_chart"]
     assert sc["unsailable"] and sc["unsailable"][0]["sails"] == ["A3"]
     t = sc["unsailable"][0]["text"]
@@ -444,3 +451,23 @@ def test_vs_polar_names_unsailable_cells():
     out = CR.vs_polar(kite_on_beat, lambda s, t, a: OPT._sail_speed(SP, dom, s, t, a), list(SP))
     assert out["unsailable_cells"] > 0
     assert out["unsailable"][0]["text"].startswith("Chart's A3 has no polar speed at ")
+
+
+def test_choose_is_one_rule():
+    speeds = {"J1": 7.0, "A3": 0.0, "S1": 6.0}
+    sp = speeds.get
+    assert CR.choose((), "J1", sp) == ("J1", None, "uncovered")
+    assert CR.choose(("A3", "J1"), "J1", sp) == ("J1", 7.0, "polar")
+    assert CR.choose(("A3", "S1"), "J1", sp) == ("S1", 6.0, "chart")
+    assert CR.choose(("A3",), "J1", sp) == ("J1", None, "unsailable")
+    assert CR.choose(("A3", "S1"), "J1", lambda s: None) == ("A3", None, "chart")   # no curves
+
+
+def test_sail_speeds_price_like_the_router():
+    P, SP = OPT.POL.polars_stw(), OPT.POL.sail_polars()
+    dom = OPT._sail_domains(SP)
+    fn = CR.sail_speeds(SP)
+    for s in ("J1", "J3", "C0", "A3", "S1", "SS"):
+        for tws, twa in ((6, 40), (12, 100), (16, 150), (20, 60), (12, 178)):
+            assert fn(s, tws, twa) == pytest.approx(OPT._sail_speed(SP, dom, s, tws, twa)), (s, tws, twa)
+    assert CR.sail_speeds({}) is None
