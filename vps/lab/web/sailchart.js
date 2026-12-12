@@ -272,8 +272,10 @@ function scPaint() {
       </div>
       <div class="sc-side">${scSidePanel()}</div>
     </div>
+    <div id="scLearn" class="card sc-learn"></div>
   </div>`;
   scPaintChart();
+  if (typeof sclMount === "function") sclMount();   // "From our sailing" (sailchart_learn.js, #501)
   if (typeof syncDirty === "function") syncDirty();
   scLoadVsPolar();
 }
@@ -354,8 +356,11 @@ function scPaintChart() {
   const tgt = SCs.ov.targets && tg ? ["up", "down"].map((k) => (tg[k] || []).length > 1
     ? `<polyline points="${scPts((tg[k] || []).filter(([a, t]) => t <= SCD.T1))}" fill="none" class="sc-tgt"/>` : "").join("") : "";
   const colors = Object.fromEntries(SCs.work.sails.map((s) => [s.name, s.color]));
-  const dots = SCs.ov.log && SCs.log ? SCs.log.filter((p) => p.twa >= SCD.A0 && p.tws <= SCD.T1)
-    .map((p) => `<circle cx="${scX(p.twa).toFixed(1)}" cy="${scY(p.tws).toFixed(1)}" r="3" fill="${esc(colors[p.sail] || "#8899a6")}" class="sc-dot"/>`).join("") : "";
+  // one dot per steady stretch once "From our sailing" has looked (sailchart_learn.js), else the log
+  const logPts = (typeof sclDots === "function" && sclDots()) || SCs.log;
+  const dots = SCs.ov.log && logPts ? logPts.filter((p) => p.twa >= SCD.A0 && p.tws <= SCD.T1)
+    .map((p) => `<circle cx="${scX(p.twa).toFixed(1)}" cy="${scY(p.tws).toFixed(1)}" r="${p.r || 3}" fill="${esc(colors[p.sail] || "#8899a6")}" class="sc-dot"/>`).join("") : "";
+  const learn = typeof sclChartLayer === "function" ? sclChartLayer() : "";
   const s = scSail();
   const edges = s ? s.polygon.map((p, i) => {
     const q = s.polygon[(i + 1) % s.polygon.length];
@@ -365,7 +370,7 @@ function scPaintChart() {
   const logNote = SCs.ov.log && SCs.log && !SCs.log.length ? '<div class="muted" style="font-size:12px">No logged sailing for this boat yet.</div>' : "";
   el.innerHTML = `<svg id="scSvg" class="sc-svg" viewBox="-40 -10 ${W + 56} ${H + 48}" preserveAspectRatio="xMidYMid meet">
       <rect x="0" y="0" width="${W}" height="${H}" class="sc-bg"/>${grid.join("")}
-      ${shapes}${labels}${tgt}${dots}${edges}${handles}
+      ${shapes}${labels}${tgt}${learn}${dots}${edges}${handles}
       <text x="${W / 2}" y="${H + 36}" class="sc-lab" text-anchor="middle">True wind angle (°)</text>
       <text x="-32" y="${H / 2}" class="sc-lab" text-anchor="middle" transform="rotate(-90 -32 ${H / 2})">True wind (kn)</text>
     </svg>${logNote}`;
