@@ -295,3 +295,111 @@ def test_export_writes_the_first_sail_in_an_overlap():
     assert (36, 95) not in cells                                          # outside: blank
     text = SC.to_table(c)
     assert text.split("\r\n")[0].startswith("TWS\\TWA\t30\t35")
+
+
+# ---- live advice (#501 part 2: the iPad line; part 3's agent reuses it) ---------------------
+# J1 0-10 kn, J2 8-16 kn (overlap with J1 at 8-10), J3 16-24 kn (touching J2 at 16), all 30-90 deg;
+# A2 90-180 deg 0-20 kn
+LADDER = chart(("J1", sq(30, 90, 0, 10)), ("J2", sq(30, 90, 8, 16)), ("J3", sq(30, 90, 16, 24)),
+               ("A2", sq(90, 180, 0, 20)))
+
+
+def test_advice_no_chart_is_none():
+    assert SC.advice(None, 12, 45, ["J2"]) is None
+    assert SC.advice({"version": 1, "sails": []}, 12, 45, ["J2"]) is None
+
+
+def test_advice_in_range_names_the_next_sail_up():
+    a = SC.advice(LADDER, 12, 45, ["J2"])
+    assert a["line"] == "In J2. J3 from 16 kn. J1 below 10 kn."
+    assert a["level"] == "ok" and a["in_range"] is True and a["set"] == "J2"
+    assert a["allowed"] == ["J2"] and a["lit"] == ["J2"]
+    assert a["up"] == {"sail": "J3", "tws": 16.0}
+
+
+def test_advice_top_of_the_chart_has_no_next_sail():
+    a = SC.advice(LADDER, 20, 45, ["J3"])
+    assert a["line"] == "In J3. J2 below 16 kn." and a["up"] is None
+    assert SC.advice(LADDER, 12, 150, ["A2"])["line"] == "In A2."
+
+
+def test_advice_overlap_either_is_fine():
+    a = SC.advice(LADDER, 9, 45, ["J2"])
+    assert a["line"] == "J2 or J1: either is fine."
+    assert a["overlap"] is True and a["level"] == "ok"
+    assert a["lit"] == ["J1", "J2"]
+
+
+def test_advice_out_of_range_is_amber_and_says_what_the_chart_wants():
+    a = SC.advice(LADDER, 20, 45, ["J2"])
+    assert a["line"] == "J2 is out of range here. Chart says J3."
+    assert a["level"] == "warn" and a["in_range"] is False
+    assert a["lit"] == ["J3"]
+
+
+def test_advice_set_sail_sticks_near_its_edge_no_flicker():
+    # J2 ends at 16 kn; 16.8 is past it but within STICK_TWS: still in range, J3 lit too
+    a = SC.advice(LADDER, 16 + SC.STICK_TWS * 0.8, 45, ["J2"])
+    assert a["in_range"] is True and a["level"] == "ok" and "J2" in a["lit"]
+    # well past the edge: out of range
+    a = SC.advice(LADDER, 16 + SC.STICK_TWS * 1.5, 45, ["J2"])
+    assert a["in_range"] is False and a["level"] == "warn"
+
+
+def test_advice_boundaries_and_folded_angle():
+    # exactly on the J2/J3 edge both count (edges are inside): either is fine
+    assert SC.advice(LADDER, 16, 45, ["J3"])["overlap"] is True
+    # a port beat (TWA -45, or 315) reads as 45
+    assert SC.advice(LADDER, 12, -45, ["J2"])["line"] == SC.advice(LADDER, 12, 315, ["J2"])["line"]
+    # a downwind angle with a jib set
+    assert SC.advice(LADDER, 12, 140, ["J2"])["line"] == "J2 is out of range here. Chart says A2."
+
+
+def test_advice_no_live_wind_and_no_set_sail():
+    a = SC.advice(LADDER, None, 45, ["J2"])
+    assert a["line"] == "No live wind" and a["level"] == "none" and a["lit"] == []
+    assert SC.advice(LADDER, 12, 45, [])["line"] == "Chart says J2."
+    assert SC.advice(LADDER, 9, 45, [])["line"] == "J1 or J2: either is fine."
+    assert SC.advice(LADDER, 30, 45, [])["line"] == "No sail on the chart here."
+    # out of range with nothing on the chart here
+    assert SC.advice(LADDER, 30, 45, ["J3"])["line"] == \
+        "J3 is out of range here. No sail on the chart here."
+
+
+def test_advice_multi_select_and_names_off_the_chart():
+    # a main or staysail on the bar is not on the chart: ignored; case doesn't matter
+    a = SC.advice(LADDER, 12, 45, ["MAIN", "j2"])
+    assert a["set"] == "J2" and a["in_range"] is True
+    # kite + jib flying downwind: the jib is out of range and says so (Codex on #507)
+    a = SC.advice(LADDER, 12, 120, ["J2", "A2"])
+    assert a["set"] == "A2" and a["level"] == "warn" and a["out"] == ["J2"]
+    assert a["line"] == "J2 is out of range here. Chart says A2."
+    assert a["lit"] == ["A2"]
+
+
+def test_advice_every_set_sail_is_judged():
+    # J2 + A2 set on a beat: J2 in range, A2 out -> amber, the chart's J2 named
+    a = SC.advice(LADDER, 12, 45, ["A2", "J2"])
+    assert a["level"] == "warn" and a["in_range"] is False and a["out"] == ["A2"]
+    assert a["line"] == "A2 is out of range here. Chart says J2."
+    assert a["set"] == "J2" and "J2" in a["lit"]
+    # both out: both named
+    a = SC.advice(LADDER, 30, 45, ["J2", "A2"])
+    assert a["line"] == "J2 is out of range here. A2 is out of range here. No sail on the chart here."
+    # a sail not on the chart still never warns
+    assert SC.advice(LADDER, 12, 45, ["J2", "MAIN"])["level"] == "ok"
+
+
+def test_advice_sticky_edge_finds_narrow_shapes():
+    # Codex on #507: a 2-deg-wide sail, wind 0.5 kn above its top, was called out of range
+    thin = chart(("J4", sq(44, 46, 10, 20)), ("J3", sq(30, 90, 20, 30)))
+    a = SC.advice(thin, 20.5, 45, ["J4"])
+    assert a["in_range"] is True and "J4" in a["lit"]
+    # a narrow diagonal sliver passing through the box, no vertex in it
+    sliver = [[30, 0], [31, 0], [91, 30], [90, 30]]
+    assert SC._near(sliver, 66.0, 17.0) and not SC._near(sliver, 80.0, 10.0)
+    # an edge crossing the box with no vertex inside it and no box corner inside the shape
+    bar = [[0, 15.2], [180, 15.2], [180, 15.4], [0, 15.4]]
+    assert SC._near(bar, 90, 16.0) and not SC._near(bar, 90, 17.0)
+    # far away stays out
+    assert SC.advice(thin, 23, 45, ["J4"])["in_range"] is False

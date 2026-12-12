@@ -39,6 +39,7 @@ alerting/summarizer/polar-analysis (those are cloud / C4 Performance Lab), and *
 ## Endpoints (port 8200)
 
 `/health` · `/conditions` · `/conditions/full` · `/sources` · `/series` · `/fatigue` · `/sail` ·
+`/sail/chart` (the race-locked sail chart from the Deploy push, averaged live wind, the chart's advice; #501) ·
 `/sails/state` (GET+POST — crew-set hoisted sail + out-of-service gear) · `/course` ·
 `POST /course/practice` · `POST /course/load` · `/navigator` · `POST /navigator/start` ·
 `POST /navigator/undo` · `POST /navigator/mark {index}` (the crew's Start / Undo / pick-a-mark) · `/tactics` · `/forecast` · `/route` ·

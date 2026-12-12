@@ -16,8 +16,10 @@ version from `package.json`), so the host needs no WebKit libraries. The first r
 send anything but GET. Each run takes about 4 minutes.
 
 **What it walks:** 4 iPad profiles (Pro 11 and Air 10.9", portrait and landscape, touch) ×
-3 race moments (3 %, 50 % and 97 % through the timeline) × 4 screens (the tile grid, and the
-detail slide-over of WIND, DATA and ETA) = 48 screenshots.
+3 race moments (3 %, 50 % and 97 % through the timeline) × 5 screens (the tile grid, the
+detail slide-over of WIND, DATA and ETA, and the sail chart opened from the sails bar's CHART
+button) = 60 screenshots. The timeline has no sail chart, so the check adds a made-up locked one
+(`SAIL_CHART` in `src/cli.mjs`) to the frame for that screen only.
 
 **What fails a shot:**
 

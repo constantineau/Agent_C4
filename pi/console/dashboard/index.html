@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>C4 Crew Dashboard</title>
-  <link rel="stylesheet" href="dashboard.css?v=tp1210a">
+  <link rel="stylesheet" href="dashboard.css?v=sc1211a">
 </head>
 <body>
   <!-- ===== top bar ===== -->
@@ -45,6 +45,8 @@
   <section class="sailsbar" id="sailsBar" hidden aria-label="Current sails">
     <span class="sb-tag">CURRENT SAILS</span>
     <span id="sbChips"></span>
+    <!-- the race-locked sail chart (#501), view only; shown only when one came aboard -->
+    <button class="sb-chip chart" id="sbChart" hidden title="Sail chart (view only)">CHART</button>
     <span class="sb-sep"></span>
     <span class="sb-tag" title="Tuck in or shake out reef 1">MAIN</span>
     <span id="sbReef"></span>
@@ -126,6 +128,27 @@
     </footer>
   </section>
 
+  <!-- ===== the race-locked sail chart (#501): view only, edited and locked in the Lab ===== -->
+  <section class="detail sc-panel" id="scPanel" hidden aria-modal="true" role="dialog" aria-label="Sail chart">
+    <header class="det-head">
+      <button class="det-back" id="scBack" aria-label="Back to grid">‹ back</button>
+      <span class="det-name">SAIL CHART</span>
+      <span class="sc-wind"><span>TWS <b id="scTws">—</b></span><span>TWA <b id="scTwa">—</b></span></span>
+    </header>
+    <div class="det-body sc-body">
+      <p class="sc-advice" id="scAdvice"></p>
+      <div class="sc-main">
+        <div class="sc-chart" id="scChart"></div>
+        <div class="sc-side">
+          <span class="slot-lbl">TAP WHAT'S FLYING</span>
+          <div class="sc-chips" id="scChips"></div>
+          <p class="sc-key">Lit: in range now. Dim: out of range, still tappable.</p>
+          <p class="sc-foot" id="scFoot"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <script src="/sun.js"></script>
   <script src="crewwatch.js?v=cw1102z"></script>
   <script src="collisionwatch.js?v=cw1102z"></script>
@@ -137,6 +160,7 @@
   <script src="reroute.js?v=ce1124a"></script>
   <script src="coursedit.js?v=ce1124a"></script>
   <script src="reclog.js?v=bp1110a"></script>
-  <script src="dashboard.js?v=ll1209a"></script>
+  <script src="sailchart.js?v=sc1211b"></script>
+  <script src="dashboard.js?v=sc1211a"></script>
 </body>
 </html>

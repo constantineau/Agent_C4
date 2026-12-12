@@ -132,7 +132,7 @@ test("index.html: boat button in the pick row, the boat name on LOG; dashboard s
 });
 test("console cache-bust tags bumped for this change", () => {
   assert.match(html, /reclog\.js\?v=bp1110a/);
-  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390
+  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501
 });
 
 console.log(failed ? "FAILED" : "ALL OK");

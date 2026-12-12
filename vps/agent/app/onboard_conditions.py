@@ -200,8 +200,10 @@ def get_strip():
         "ages": ages_by_ch,
         # Per channel (#247): the lead's raw value, its age and ok/late/dead against that
         # channel's limits. A dead value is still shown (red age); past 30 min it is gone.
+        # `source`: the publisher the value is from, so a windowed read can stay on it (#501)
         "raw": {name: {"value": c["preferred"]["value"], "age_s": c["preferred"]["age_s"],
-                       "state": staleness.state(name, c["preferred"]["age_s"])}
+                       "state": staleness.state(name, c["preferred"]["age_s"]),
+                       "source": c["preferred"].get("source")}
                 for name, c in ch.items()},
         "dead": sorted(n for n, a in ages_by_ch.items() if staleness.is_dead(n, a)),
         # The per-channel stale alert (#247): one entry per sensor group whose key channel is dead.

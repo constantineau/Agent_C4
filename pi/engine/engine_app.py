@@ -368,6 +368,15 @@ def sail(tws: float | None = None, twa: float | None = None, hoisted: str | None
     return out
 
 
+@app.get("/sail/chart")
+def sail_chart_ep():
+    """The race-locked sail chart the Deploy push carried, with the live wind (averaged) and the
+    chart's advice for the sails set (#501): the iPad's view-only chart and its sail buttons.
+    {available: false} with none aboard. Read only; works with no shore link."""
+    from app import sailchart_aboard
+    return sailchart_aboard.get()
+
+
 @app.get("/course")
 def course(route: str | None = None):
     """The active course: marks + per-leg bearing/distance (for the schematic plot)."""

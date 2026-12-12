@@ -65,9 +65,12 @@ export function nearestFrame(times, iso) {
  * top-level there (no review page around it), so the frame is posted to the window itself;
  * the shim only checks the message type.
  */
-export async function pushFrame(page, index) {
-  await page.evaluate(async (i) => {
+export async function pushFrame(page, index, extra = null) {
+  // `extra`: endpoint answers to add to this frame ({"/sail/chart": {...}}), for a screen the
+  // timeline never captured
+  await page.evaluate(async ({ i, extra }) => {
     const frame = await (await fetch(`/replay/frame?i=${i}`)).json();
+    if (extra) frame.data = Object.assign({}, frame.data, extra);
     window.postMessage({ type: "replay:frame", frame }, "*");
-  }, index);
+  }, { i: index, extra });
 }
