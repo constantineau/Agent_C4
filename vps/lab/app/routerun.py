@@ -87,7 +87,7 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                obstacles=None, time_budget_s=None, fallback_tries=None, bbox=None, t_end=None,
                briefing=True, grids=True, on_phase=None, leg_obstacles=None, boat_polar=None,
                offline=False, corrections=None, criticality=False, windfield=None, currents=None,
-               seastate=None, speed_scale=1.0):
+               seastate=None, speed_scale=1.0, sail_chart=None, chart_compare=False):
     """Blocking: build the multi-model wind field, route the course, write the briefing.
 
     `models` are model names or ModelSource instances (the Orin passes cache-first wrappers).
@@ -104,7 +104,9 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
     per-leg time-loss grid (#379, opt-in: slower). `windfield` / `currents` / `seastate` = fields
     the caller already built (the Study batch, #378, loads them once for many runs): no download,
     no model-skill pass, and any corrections are the field's own. `speed_scale` multiplies the
-    boat's speed (the Study's "Boat 95%")."""
+    boat's speed (the Study's "Boat 95%"). `sail_chart` = the race-locked sail chart to route on
+    (#501; None: none). `chart_compare` also routes the course once on the polar alone, on the
+    same loaded fields, to say what the chart costs (`compare_chart`)."""
     from .wind import build_windfield
     from shared.boat_polar import NO_POLAR
     binputs = boat_inputs(boat, boat_polar)
@@ -152,7 +154,9 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                                            leg_obstacles=leg_obstacles,
                                            time_budget_s=time_budget_s, per_model=per_model,
                                            resolution=resolution, cur=cur, waves=waves,
-                                           criticality=criticality, **binputs)
+                                           criticality=criticality,
+                                           sail_chart=(sail_chart if sail_chart is not None
+                                                       else optimizer.KEEP), **binputs)
         return wf, cur, waves, result
 
     wf, cur, waves, result = weather_and_route(t_end, windfield)
@@ -175,6 +179,13 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                 log.append("Longer weather window didn't reach further: kept the first route")
     except Exception as exc:  # noqa: BLE001
         log.append(f"Longer weather window failed ({type(exc).__name__}): kept the first route")
+    if chart_compare and result.get("sail_chart") is not None:
+        phase("routing")
+        compare_chart(result, lambda: optimizer.optimize_course(
+            definition, course_id, start_epoch, wf, avoid=avoid, source=chart_source,
+            obstacles=obstacles, leg_obstacles=leg_obstacles, time_budget_s=time_budget_s,
+            per_model=False, resolution=resolution, cur=cur, waves=waves,
+            emit_exploration=False, sail_chart=None, **binputs), log.append)
     result["current"] = cur.status()
     result["waves"] = waves.status()
     result["model_skill"] = skill                # venue model-skill weights + scorecard (UI panel)
@@ -198,6 +209,42 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                 result["wave_grid"] = sg
     result["log"] = log
     return result
+
+
+def compare_chart(result, route_polar, say=None):
+    """#501: what the locked sail chart costs against the polar, into `result["sail_chart"]`.
+
+    The same course routed once more on the polar alone (`route_polar()`, on the fields already
+    loaded: no second download) and the finish times compared → `cost_min`, `polar_finish_epoch`,
+    `text` ("Chart costs 4 min vs polar."). Always, when a chart applies: the chart can push the
+    search onto a slower way whose sails it happens to allow, so a route that flew no forbidden
+    sail can still have cost time (Codex on #509). A route that doesn't finish (either one) gets
+    no number, and says why."""
+    say = say or (lambda *_: None)
+    sc = result["sail_chart"]
+    if not result.get("complete") or not result.get("finish_epoch"):
+        sc.update(cost_min=None, compared=False, text="No chart cost: the route doesn't finish.")
+        return
+    import time as _t
+    t0 = _t.time()
+    say("sail chart: routing once more on the polar alone, to see what the chart costs")
+    try:
+        ref = route_polar()
+    except Exception as exc:  # noqa: BLE001 — the chart's route stands; only the number is lost
+        say(f"sail chart: polar route failed ({type(exc).__name__})")
+        ref = None
+    sc["compare_s"] = round(_t.time() - t0, 1)
+    if not ref or not ref.get("available") or not ref.get("complete") \
+            or not ref.get("finish_epoch"):
+        sc.update(cost_min=None, compared=True,
+                  text="No chart cost: the polar route doesn't finish.")
+        return
+    from shared import chart_route as CR
+    cost = (result["finish_epoch"] - ref["finish_epoch"]) / 60.0
+    sc.update(cost_min=round(max(0.0, cost), 1), compared=True,
+              polar_finish_epoch=ref["finish_epoch"],
+              polar_total_hours=ref.get("total_hours"),
+              text=CR.cost_text(max(0.0, cost)))
 
 
 SECOND_PASS_MARGIN = 1.2      # #473: the reload reaches the first route's ETA x this

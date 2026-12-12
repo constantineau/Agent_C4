@@ -1161,6 +1161,42 @@ _room = job.JOB_TIMEOUT_S - job.W.DOWNLOAD_BUDGET_S - job.JOB_HEADROOM_S
 check("…a long one gets more, but never past what the job timeout leaves",
       seen.get("budget") == max(job.ROUTE_BUDGET_S, min(job.optimizer.BUDGET_MAX_S, _room))
       and seen.get("budget") + job.W.DOWNLOAD_BUDGET_S < job.JOB_TIMEOUT_S)
+# #501: the re-route follows the race-locked sail chart the Deploy push carried in the boat
+# profile, through the same optimizer as the Lab; a draft, or no chart, routes as before
+print("3g) the locked sail chart aboard")
+
+
+def chart_spy(*a, **k):
+    seen["sail_chart"] = k.get("sail_chart")
+    seen["chart_compare"] = k.get("chart_compare")
+    return _orig(*a, **k)
+
+
+_SQ = [[0, 0], [0, 40], [180, 40], [180, 0]]
+LOCKED = {"version": 4, "sails": [{"name": "J1", "color": "#336699", "polygon": _SQ}],
+          "locked": {"race_id": "r", "race_name": "Race", "at": 1, "boat_id": "sr33"}}
+_own = job._get_boat
+job.routerun.run_course = chart_spy
+plain = job.run(REQ, now=NOW, is_online=lambda: False)
+check("no chart aboard: none routed on, the result says none",
+      seen.get("sail_chart") is None and plain.get("sail_chart") is None)
+job._get_boat = lambda: dict(_own(), sail_chart={k: v for k, v in LOCKED.items() if k != "locked"})
+draft = job.run(REQ, now=NOW, is_online=lambda: False)
+check("a draft chart (no lock) is never routed on", seen.get("sail_chart") is None
+      and draft.get("sail_chart") is None and draft.get("finish_eta") == plain.get("finish_eta"))
+job._get_boat = lambda: dict(_own(), sail_chart=LOCKED)
+on_chart = job.run(REQ, now=NOW, is_online=lambda: False)
+check("the locked chart reaches the route run, no cost comparison aboard",
+      seen.get("sail_chart") == LOCKED and not seen.get("chart_compare"))
+check("…the route follows it (only the chart's J1) and says so",
+      (on_chart.get("sail_chart") or {}).get("version") == 4
+      and set(on_chart.get("sail_plan") or []) <= {"J1"} and on_chart.get("sail_plan"))
+job._get_boat = lambda: dict(_own(), sail_chart=dict(LOCKED, locked=dict(LOCKED["locked"],
+                                                                        boat_id="bravo")))
+job.run(REQ, now=NOW, is_online=lambda: False)
+check("a chart locked for another boat is never routed on", seen.get("sail_chart") is None)
+job._get_boat = _own
+job.routerun.run_course = _orig
 try:
     job.run(dict(REQ, position={}), now=NOW, is_online=lambda: False)
     check("no position → refused", False)
