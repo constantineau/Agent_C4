@@ -32,6 +32,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from shared import polar as SPOL
+from shared import sail_chart as SC
 
 from . import atomicio, boats, learning, obspolar, sailchart, sessionboat
 from . import sailtests as ST
@@ -54,6 +55,11 @@ def _conn():
         created_at REAL, boat_id TEXT, status TEXT, kind TEXT, key TEXT, n INTEGER,
         chart_version INTEGER, text TEXT, proposal_json TEXT, recordings_json TEXT,
         decided_at REAL, decided_note TEXT, applied_version INTEGER)""")
+    have = {r["name"] for r in c.execute("PRAGMA table_info(sail_chart_proposals)")}
+    for col, decl in (("target_version", "INTEGER"), ("target_json", "TEXT")):
+        if col not in have:          # additive, for a table made before the column
+            c.execute(f"ALTER TABLE sail_chart_proposals ADD COLUMN {col} {decl}")
+    c.commit()
     return c
 
 
@@ -61,6 +67,7 @@ def _row(r):
     d = dict(r)
     d["proposal"] = json.loads(d.pop("proposal_json") or "{}")
     d["recordings"] = json.loads(d.pop("recordings_json") or "null")
+    d.pop("target_json", None)
     return d
 
 
@@ -113,13 +120,21 @@ def _cache(bid):
                         f"sail_stretches.{re.sub(r'[^A-Za-z0-9_-]', '', bid)}.json")
 
 
-def collect(bid):
+def recordings_rev(wins):
+    """What the boat log holds for this boat, as a key: every window's start and end. A newly
+    recorded race (or a window that grew) changes it, so the cache is a miss."""
+    return sorted([round(float((w["window"] or {}).get("start_ts") or 0), 3),
+                   round(float((w["window"] or {}).get("end_ts") or 0), 3), bool(w.get("skipped"))]
+                  for w in wins)
+
+
+def collect(bid, wins=None):
     """Every steady stretch in this boat's recordings -> the artifact (slow: reads each race from
     the agent). Windows the Polar tab skips are skipped and said; a window that overlaps one
     already read adds only stretches that don't overlap."""
     races, stretches, seen = [], [], []
     done = set()
-    for win in obspolar.windows(bid):
+    for win in (wins if wins is not None else obspolar.windows(bid)):
         s, rec = win["session"], win["recording"]
         meta = {"recording": rec, "name": s.get("name"), "race_id": s.get("race_id")}
         if win.get("skipped"):
@@ -143,8 +158,9 @@ def collect(bid):
 
 
 def build(bid, force=False):
-    """The cached stretches artifact; recomputed when asked, when older code built it, or when
-    sessions moved between boats since. A failed refresh keeps the last good one and says so."""
+    """The cached stretches artifact; recomputed when asked, when older code built it, when
+    sessions moved between boats, or when the boat log's recordings changed (a new race, a
+    window that grew). A failed refresh keeps the last good one and says so."""
     path = _cache(bid)
     art = None
     try:
@@ -153,15 +169,24 @@ def build(bid, force=False):
     except (OSError, ValueError):
         pass
     rev = sessionboat.revision()
-    if art and not force and art.get("version") == ST.VERSION and art.get("session_rev") == rev:
+    try:
+        wins = obspolar.windows(bid)
+    except Exception as exc:
+        if art:
+            return dict(art, refresh_error=f"{type(exc).__name__}: {exc}")
+        return {"races": [], "stretches": [], "error": f"Couldn't read the boat log: {exc}"}
+    recs = recordings_rev(wins)
+    if art and not force and art.get("version") == ST.VERSION and art.get("session_rev") == rev \
+            and art.get("recordings_rev") == recs:
         return art
     try:
-        new = collect(bid)
+        new = collect(bid, wins)
     except Exception as exc:
         if art:
             return dict(art, refresh_error=f"{type(exc).__name__}: {exc}")
         return {"races": [], "stretches": [], "error": f"Couldn't read the boat log: {exc}"}
     new["session_rev"] = rev
+    new["recordings_rev"] = recs
     os.makedirs(os.path.dirname(path), exist_ok=True)
     atomicio.write_json(path, new)
     return new
@@ -277,10 +302,44 @@ def _recordings(raw):
     return out
 
 
+RECOVERED = "Recorded after a restart: the chart was saved."
+
+
+def reconcile(bid):
+    """Settle proposals left 'deciding' by an accept that never finished (the process died).
+    The chart at the version and shapes the accept was saving -> applied (and said so in the
+    note); anything else -> open again. An accept still running in this process is left alone."""
+    if not _ACCEPT_LOCK.acquire(blocking=False):
+        return
+    try:
+        c = _conn()
+        try:
+            rows = c.execute("SELECT id, target_version, target_json, decided_note FROM "
+                             "sail_chart_proposals WHERE boat_id=? AND status=?",
+                             (bid, DECIDING)).fetchall()
+        finally:
+            c.close()
+        if not rows:
+            return
+        chart = _chart(boats.get_boat(bid) or {}) or {}
+        for r in rows:
+            want = json.loads(r["target_json"]) if r["target_json"] else None
+            if want is not None and r["target_version"] is not None \
+                    and chart.get("version") == r["target_version"] \
+                    and SC.same_shapes(chart, {"sails": want}):
+                note = " ".join(x for x in (r["decided_note"], RECOVERED) if x)
+                _decide(r["id"], "applied", note, r["target_version"], frm=DECIDING)
+            else:
+                _decide(r["id"], "proposed", "", None, frm=DECIDING)
+    finally:
+        _ACCEPT_LOCK.release()
+
+
 @router.get("/api/boats/{bid}/sail-chart/learn")
 def get_learn(bid: str, recordings: str = None):
     if not boats.get_boat(bid):
         return JSONResponse({"detail": "unknown boat_id"}, status_code=404)
+    reconcile(bid)
     return _out(bid, _cached(bid), _recordings(recordings))
 
 
@@ -291,6 +350,7 @@ def post_learn(bid: str, body: dict = None):
         return JSONResponse({"detail": "unknown boat_id"}, status_code=404)
     body = body or {}
     recs = _recordings(body.get("recordings"))
+    reconcile(bid)
     art = build(bid, bool(body.get("refresh")))
     refresh_proposals(bid, recs, art)
     return _out(bid, art, recs)
@@ -316,7 +376,7 @@ def accept(pid: int, body: dict = None):
                                 status_code=409)
         done = False
         try:
-            r = _accept(p)
+            r = _accept(p, pid)
             done = not isinstance(r, JSONResponse)
             if done:
                 _decide(pid, "applied", note, r["version"], frm=DECIDING)
@@ -328,7 +388,7 @@ def accept(pid: int, body: dict = None):
     return r
 
 
-def _accept(p):
+def _accept(p, pid):
     boat = boats.get_boat(p["boat_id"])
     chart = _chart(boat or {})
     if not chart:
@@ -342,12 +402,26 @@ def _accept(p):
     if pv != (p["proposal"].get("preview") or pv):
         return JSONResponse({"detail": CHANGED}, status_code=409)
     sails, _problem, _change = ST.apply_edit(chart, p["proposal"].get("edit"), names)
+    # what the save will make, written BEFORE the save, so a crash between the two can be
+    # settled later (reconcile): the chart's version only goes up, by one per changed save
+    target = max(int(chart.get("version") or 0), int(boat.get("sail_chart_rev") or 0)) + 1
+    _set_target(pid, target, sails)
     r = sailchart.save_chart(p["boat_id"], {"chart": {"sails": sails, "from": "edit"},
                                             "base_version": chart.get("version")})
     if isinstance(r, JSONResponse):
         return r
     ver = (r.get("chart") or {}).get("version")
     return {"ok": True, "chart": r.get("chart"), "version": ver, "note": f"Saved as v{ver}."}
+
+
+def _set_target(pid, version, sails):
+    c = _conn()
+    try:
+        c.execute("UPDATE sail_chart_proposals SET target_version=?, target_json=? WHERE id=? "
+                  "AND status=?", (version, json.dumps(sails), pid, DECIDING))
+        c.commit()
+    finally:
+        c.close()
 
 
 @router.post("/api/sail-chart/proposals/{pid}/reject")

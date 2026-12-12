@@ -6,7 +6,7 @@
    sclMount() after it paints, sclChartLayer() for the highlighted cells and sclDots() for the
    per-stretch dots. The pure helpers (scl*) are tested in tools/lab-web/sail_chart_learn.test.mjs. */
 
-const SCL = { bid: null, data: null, sel: null, off: [], busy: false, msg: "" };
+const SCL = { bid: null, data: null, sel: null, off: [], busy: false, msg: "", seq: 0 };
 
 // minutes, plain: 95 s -> "2 min", 30 s -> "30 s"
 function sclDur(s) {
@@ -83,7 +83,7 @@ function sclPanelHtml(d, st, dirty) {
   const races = ((d && d.races) || []);
   const raceRows = races.map((r) => r.skipped
     ? `<span class="muted" style="font-size:12px">${esc(r.name || "")}: not counted (${esc(r.skipped)})</span>`
-    : `<label class="scl-race"><input type="checkbox" ${(st.off || []).includes(r.recording) ? "" : "checked"} onchange="sclToggleRace(${r.recording})">
+    : `<label class="scl-race"><input type="checkbox" ${(st.off || []).includes(r.recording) ? "" : "checked"} ${st.busy ? "disabled" : ""} onchange="sclToggleRace(${r.recording})">
         ${esc(r.name || String(r.recording))} <span class="muted">${r.stretches || 0} stretches${r.sail_taps ? "" : ", no sail taps"}</span></label>`).join("");
   const props = (d && d.proposals) || [];
   const rules = (d && d.rules) || {};
@@ -149,30 +149,40 @@ function sclRepaint() {
   if (el) el.innerHTML = sclPanelHtml(SCL.data, SCL, typeof scDirty === "function" && scDirty());
   if (typeof scPaintChart === "function") scPaintChart();
 }
+// Every load and look takes a ticket; an answer whose ticket a newer request has replaced is
+// dropped, so a slow answer for races since unticked can't overwrite a newer one.
+function sclTicket() { SCL.seq += 1; return SCL.seq; }
+function sclCurrent(ticket, bid) { return ticket === SCL.seq && bid === SCL.bid; }
 async function sclLoad() {
-  const bid = SCL.bid;
+  const bid = SCL.bid, t = sclTicket();
+  let data;
   try {
     const r = await apiGet(`/api/boats/${encodeURIComponent(bid)}/sail-chart/learn`);
     const j = await r.json();
-    if (SCL.bid !== bid) return;
-    SCL.data = r.ok ? j : { error: j.detail || "Couldn't load." };
-  } catch (e) { SCL.data = { error: "Couldn't load: " + (e.message || e) }; }
+    data = r.ok ? j : { error: j.detail || "Couldn't load." };
+  } catch (e) { data = { error: "Couldn't load: " + (e.message || e) }; }
+  if (!sclCurrent(t, bid)) return;
+  SCL.data = data;
   if (!stale("sailchart")) sclRepaint();
 }
 async function sclLook(refresh) {
+  const bid = SCL.bid, t = sclTicket();
   SCL.busy = true; SCL.msg = refresh ? "Reading the boat log… about 30 s." : "Looking…"; sclRepaint();
+  let data = null, msg = "";
   try {
     const body = { recordings: sclRecordings((SCL.data || {}).races, SCL.off), refresh: !!refresh };
-    const r = await apiPost(`/api/boats/${encodeURIComponent(SCL.bid)}/sail-chart/learn`, body);
+    const r = await apiPost(`/api/boats/${encodeURIComponent(bid)}/sail-chart/learn`, body);
     const j = await r.json();
-    if (r.ok) { SCL.data = j; SCL.msg = ""; SCL.sel = ((j.proposals || [])[0] || {}).id ?? null; }
-    else SCL.msg = j.detail || "Couldn't look.";
-  } catch (e) { SCL.msg = "Couldn't look: " + (e.message || e); }
-  SCL.busy = false;
+    if (r.ok) data = j; else msg = j.detail || "Couldn't look.";
+  } catch (e) { msg = "Couldn't look: " + (e.message || e); }
+  if (!sclCurrent(t, bid)) return;               // a newer look owns the panel now
+  SCL.busy = false; SCL.msg = msg;
+  if (data) { SCL.data = data; SCL.sel = ((data.proposals || [])[0] || {}).id ?? null; }
   if (!stale("sailchart")) sclRepaint();
 }
 function sclPick(pid) { SCL.sel = SCL.sel === pid ? null : pid; sclRepaint(); }
 function sclToggleRace(rec) {
+  if (SCL.busy) return;                          // the boxes are off while a look runs
   SCL.off = SCL.off.includes(rec) ? SCL.off.filter((x) => x !== rec) : SCL.off.concat([rec]);
   sclLook(false);
 }

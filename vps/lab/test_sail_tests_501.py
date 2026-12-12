@@ -122,6 +122,19 @@ def test_the_sail_a_config_tests():
     assert ST.chart_sail("SS", ["J1"]) is None
     assert ST.chart_sail("C0+SS", []) == "C0"               # not on the chart: still the driver
     assert ST.chart_sail(None) is None
+    # a peel logged with only one of the two jibs on the chart is still a peel
+    assert ST.chart_sail("J1+J2", ["J1"]) == ST.AMBIGUOUS
+    assert ST.chart_sail("A3+S1", ["A3"]) == ST.AMBIGUOUS
+    assert ST.chart_sail("A3+J1", ["J1"]) == "A3"           # the kite is the test, charted or not
+    assert ST.chart_sail("HEAVY", ["HEAVY"]) == "HEAVY"     # a charted sail with no family
+
+
+def test_a_half_tapped_peel_is_no_evidence_for_the_charted_jib():
+    one = {"version": 1, "sails": [{"name": "J1", "color": "#4f6bed", "polygon": sq(30, 100, 0, 30)}]}
+    st = [stretch(13.0, 45.0, 7.0, "J1+J2", t0=T0 + 1000 * i) for i in range(5)]
+    sc = ST.score(st, flat, ["J1"])
+    assert all(s["sail"] is None for s in sc)
+    assert ST.cells(sc) == [] and ST.propose(sc, one) == []
 
 
 # ---- 2. per-cell evidence -----------------------------------------------------------------------

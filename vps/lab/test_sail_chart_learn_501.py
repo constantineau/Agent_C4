@@ -37,12 +37,12 @@ CHART = [{"name": "J2", "color": "#4f6bed", "polygon": sq(30, 100, 0, 14)},
          {"name": "A3", "color": "#e04a5a", "polygon": sq(100, 180, 0, 30)}]
 
 
-def recording(blocks):
+def recording(blocks, start=START):
     """J2 and J3 in turn at 13 kn, 45 deg; J3 0.6 kn faster. `blocks` sail changes."""
     fixes, log = [], []
     for k in range(blocks):
         sail = "J2" if k % 2 == 0 else "J3"
-        t0 = START + k * BLOCK
+        t0 = start + k * BLOCK
         log.append({"t": t0, "flying": [sail], "reef": None, "out_of_service": []})
         for i in range(BLOCK):
             fixes.append({"t": t0 + i, "lat": 43.0, "lon": -82.4, "sog": 6.0, "cog": 10.0,
@@ -50,17 +50,22 @@ def recording(blocks):
     return fixes, log
 
 
-STATE = {"blocks": 10}
+STATE = {"blocks": 10, "second": False}
+SECOND = START + 100_000
+
+
+def session(i, start):
+    end = start + STATE["blocks"] * BLOCK
+    return {"id": i, "name": f"Race {i}", "race_id": "r1", "boat_id": "sr33", "start_ts": start,
+            "window": {"start_ts": start, "end_ts": end, "hours": 1.0}}
 
 
 def fake_agent(path, timeout=None):
-    end = START + STATE["blocks"] * BLOCK
     if path.startswith("/racelog/sessions"):
-        return {"sessions": [{"id": 1, "name": "Race A", "race_id": "r1", "boat_id": "sr33",
-                              "start_ts": START,
-                              "window": {"start_ts": START, "end_ts": end, "hours": 1.0}}]}
+        return {"sessions": [session(1, START)] + ([session(2, SECOND)] if STATE["second"] else [])}
     if path.startswith("/racelog/track"):
-        fixes, log = recording(STATE["blocks"])
+        start = float(path.split("start=")[1].split("&")[0])
+        fixes, log = recording(STATE["blocks"], start)
         return {"fixes": fixes, "sail_log": log}
     return {"danger": {}, "summary": {"line": "no danger windows", "danger_s": 0}}
 
@@ -77,6 +82,7 @@ def lab(monkeypatch):
     os.makedirs(boats.BUNDLED_DIR)
     shutil.copy(os.path.join(HERE, "boats", "sr33.json"), boats.BUNDLED_DIR)
     STATE["blocks"] = 10
+    STATE["second"] = False
     main._write_race({"race_id": "r1", "name": "Race 1", "courses": []})
     c = TestClient(main.app)
     c.headers.update({"Authorization": "Bearer " + auth.issue_token()})
@@ -259,3 +265,55 @@ def test_the_proposal_carries_its_full_change(lab):
     assert pv["problem"] is None
     assert {tuple(x) for x in pv["change"]["J3"]["added"]} == {tuple(x) for x in p["edit"]["add"]["J3"]}
     assert pv["change"]["J2"]["lost"] and pv["change"]["J3"]["added_boxes"]
+
+
+def test_a_new_race_is_seen_without_reading_the_log_again(lab):
+    c, _ = lab
+    assert learn(c)["counts"]["stretches"] == 10
+    STATE["second"] = True                                     # a race recorded since
+    r = learn(c)                                               # "Look again", no refresh
+    assert len(r["races"]) == 2 and r["counts"]["stretches"] == 20
+    assert learn(c, recordings=[SECOND])["counts"]["stretches"] == 10
+
+
+def crash_mid_accept(c, save):
+    """An accept that claimed the proposal, wrote its target and (when `save`) saved the chart,
+    then died before recording the result."""
+    from app import sailchart_learn as SL
+    p = learn(c)["proposals"][0]
+    assert SL._decide(p["id"], SL.DECIDING, "my note")
+    row = SL.get_proposal(p["id"])
+    boat = boats.get_boat("sr33")
+    chart = boat["sail_chart"]
+    sails, problem, _ = ST.apply_edit(chart, row["proposal"]["edit"])
+    assert problem is None
+    SL._set_target(p["id"], 2, sails)
+    if save:
+        r = c.post("/api/boats/sr33/sail-chart",
+                   json={"chart": {"sails": sails, "from": "edit"}, "base_version": 1})
+        assert r.json()["chart"]["version"] == 2
+    return SL, p
+
+
+def test_an_accept_that_died_after_the_save_is_recorded_as_applied(lab):
+    c, _ = lab
+    SL, p = crash_mid_accept(c, save=True)
+    g = c.get("/api/boats/sr33/sail-chart/learn").json()       # the next load settles it
+    row = SL.get_proposal(p["id"])
+    assert row["status"] == "applied" and row["applied_version"] == 2
+    assert SL.RECOVERED in row["decided_note"] and "my note" in row["decided_note"]
+    assert g["decided"][0]["id"] == p["id"]
+
+
+def test_an_accept_that_died_before_the_save_is_open_again(lab):
+    c, _ = lab
+    SL, p = crash_mid_accept(c, save=False)
+    learn(c)                                                   # the next look settles it
+    assert SL.get_proposal(p["id"])["status"] in ("proposed", "superseded")
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"]["version"] == 1
+    # a hand save to the target version with other shapes is not this accept
+    SL2, p2 = crash_mid_accept(c, save=False)
+    moved = [dict(CHART[0], polygon=sq(30, 95, 0, 14))] + CHART[1:]
+    c.post("/api/boats/sr33/sail-chart", json={"chart": {"sails": moved}, "base_version": 1})
+    c.get("/api/boats/sr33/sail-chart/learn")
+    assert SL2.get_proposal(p2["id"])["status"] == "proposed"

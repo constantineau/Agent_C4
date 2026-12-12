@@ -64,21 +64,25 @@ AMBIGUOUS = "ambiguous"
 # ------------------------------------------------------------------------------- sails & cells
 
 def chart_sail(config, chart_names=(), profile=None):
-    """The sail a configuration is a test OF: 'A3+SS' -> 'A3', 'J2' -> 'J2'. A chart sail in the
-    config first, else the driving sail (kite over jib over staysail); a reef token is not a sail.
-    Two sails in one slot (two jibs or two kites up: a peel the crew didn't finish tapping)
-    -> AMBIGUOUS. None for no config."""
+    """The sail a configuration is a test OF: 'A3+SS' -> 'A3', 'J2' -> 'J2', 'A3+J1' -> 'A3' (the
+    driving sail: kite over Code 0 over jib; a staysail or a reef token is not the test).
+
+    Every driving sail logged counts, chart or not: two in one slot (two jibs or two kites up, a
+    peel the crew didn't finish tapping) -> AMBIGUOUS, even when only one of them is on the chart
+    ('J1+J2' with only J1 charted is not J1 evidence). A chart sail the boat gives no family still
+    counts as a driving sail. None for no config or no driving sail."""
     if not config:
         return None
-    toks = [t for t in str(config).split("+") if t]
     named = set(chart_names or ())
-    cands = [t for t in toks if t in named] or \
-        [t for t in toks if SV.family(t, profile) in SV.DRIVE_ORDER and SV.family(t, profile) != "staysail"]
+    fam = lambda t: SV.family(t, profile)  # noqa: E731
+    toks = list(dict.fromkeys(t for t in str(config).split("+") if t))
+    cands = [t for t in toks if fam(t) != "staysail"
+             and (fam(t) in SV.DRIVE_ORDER or t in named)]
     if not cands:
         return None
     cands.sort(key=lambda t: SV.drive_rank(t, profile))
-    slot = lambda t: ("head" if SV.family(t, profile) in SV.HEADSAILS else  # noqa: E731
-                      "kite" if SV.family(t, profile) in SV.KITES else t)
+    slot = lambda t: ("head" if fam(t) in SV.HEADSAILS else  # noqa: E731
+                      "kite" if fam(t) in SV.KITES else fam(t) or t)
     if len(cands) > 1 and slot(cands[0]) == slot(cands[1]):
         return AMBIGUOUS
     return cands[0]

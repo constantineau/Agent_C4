@@ -14,12 +14,12 @@ const web = path.join(here, "..", "..", "vps", "lab", "web");
 const src = fs.readFileSync(path.join(web, "sailchart.js"), "utf8") + "\n"
   + fs.readFileSync(path.join(web, "sailchart_learn.js"), "utf8");
 
-function lab() {
-  const ctx = { window: { addEventListener: () => {} }, Opt: {},
+function lab(extra = {}) {
+  const ctx = { ...extra, window: { addEventListener: () => {} }, Opt: {},
     esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;") };
   vm.createContext(ctx);
   vm.runInContext(src + `\nthis.__f = { SCD, scX, scY, SCL, SCs, sclDur, sclRecordings, sclSummary,
-    sclEvidence, sclChangeLines, sclBlock, sclProposalHtml, sclPanelHtml, sclRects, sclDotsOf, sclDots, sclChartLayer };`, ctx);
+    sclEvidence, sclChangeLines, sclBlock, sclProposalHtml, sclPanelHtml, sclRects, sclDotsOf, sclDots, sclChartLayer, sclTicket, sclCurrent, sclLook };`, ctx);
   return ctx.__f;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -119,8 +119,8 @@ test("the panel: races to tick, proposals, the decisions kept", () => {
   assert.match(h, /From our sailing/);
   assert.match(h, /Look again/);
   assert.match(h, /onchange="sclToggleRace\(100\.5\)"/);
-  assert.match(h, /<input type="checkbox" checked onchange="sclToggleRace\(100\.5\)"/);
-  assert.match(h, /<input type="checkbox"  onchange="sclToggleRace\(200\.5\)"/);
+  assert.match(h, /<input type="checkbox" checked\s+onchange="sclToggleRace\(100\.5\)"/);
+  assert.match(h, /<input type="checkbox"\s+onchange="sclToggleRace\(200\.5\)"/);
   assert.match(h, /Bench: not counted/);
   assert.match(h, /Accepted, saved as v2/);
   assert.match(h, /Rejected/);
@@ -160,4 +160,32 @@ test("one dot per stretch, sized by its length; none before a look", () => {
   assert.equal(d[1].r, 7);                                    // capped
   f.SCs.bid = "b"; f.SCL.bid = "b"; f.SCL.data = DATA;
   assert.equal(f.sclDots().length, 2);
+});
+
+test("the race boxes are off while a look runs", () => {
+  const f = lab();
+  const busy = f.sclPanelHtml(DATA, { off: [], busy: true }, false);
+  assert.equal((busy.match(/type="checkbox" checked disabled/g) || []).length, 2);
+  const idle = f.sclPanelHtml(DATA, { off: [], busy: false }, false);
+  assert.doesNotMatch(idle, /checkbox[^>]*disabled/);
+});
+
+test("an answer a newer look replaced is dropped", async () => {
+  const calls = [];
+  const apiPost = (url, body) => new Promise((res) => calls.push({ body, answer: (j) => res({ ok: true, json: async () => j }) }));
+  const document = { getElementById: () => null, head: { appendChild: () => {} } };
+  const f = lab({ apiPost, document, stale: () => false });
+  f.SCs.bid = "b"; f.SCL.bid = "b"; f.SCL.data = DATA;
+  const first = f.sclLook(false);                   // all races
+  f.SCL.busy = false; f.SCL.off = [100.5];          // (a box changed in between)
+  const second = f.sclLook(false);                  // Race B only
+  assert.equal(calls.length, 2);
+  calls[1].answer({ ...DATA, counts: { stretches: 0 }, proposals: [] });
+  await second;
+  calls[0].answer({ ...DATA, counts: { stretches: 99 } });    // the older answer, late
+  await first;
+  assert.equal(f.SCL.data.counts.stretches, 0);
+  assert.equal(f.SCL.busy, false);
+  assert.equal(f.sclCurrent(f.SCL.seq, "b"), true);
+  assert.equal(f.sclCurrent(f.SCL.seq - 1, "b"), false);
 });
