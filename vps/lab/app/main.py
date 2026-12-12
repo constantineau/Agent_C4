@@ -445,12 +445,17 @@ def _run_optimize(definition, course_id, start_epoch, model_names, ensemble_memb
     if why:
         return {"available": False, "note": why,
                 "skipped_marks": coursecheck.missing(definition, course_id)}
+    from . import sailchart
+    boat = boats.active_boat()
     r = routerun.run_course(definition, course_id, start_epoch, model_names,
                             ensemble_members=ensemble_members, avoid=avoid, per_model=per_model,
                             resolution=resolution, use_waves=use_waves, use_current=use_current,
-                            on_progress=on_progress, boat=boats.active_boat(),
+                            on_progress=on_progress, boat=boat,
                             chart_source=chart_source(), corrections=corrections,
-                            criticality=criticality)
+                            criticality=criticality,
+                            # #501: the race's locked sail chart for this boat, and its cost
+                            sail_chart=sailchart.race_lock(definition, (boat or {}).get("boat_id")),
+                            chart_compare=True)
     return _no_route_if_nothing_routed(r)
 
 

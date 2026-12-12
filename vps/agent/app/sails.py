@@ -307,9 +307,82 @@ def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, b
     sections, overlaps = _guide()
     tok = _PINNED.set((_resolved(sections, src), overlaps))
     try:
-        return _advice(tws, twa, hoisted, boat_model, src)
+        return _with_chart(_advice(tws, twa, hoisted, boat_model, src), tws, twa)
     finally:
         _PINNED.reset(tok)
+
+
+# ---- the race-locked sail chart aboard (#501 part 3) ---------------------------------------------
+# When the Deploy push carried a locked chart for the boat being sailed, the CHART calls the sail
+# (Cole: the router and the advice follow the locked chart): the chart's sail is the optimal one,
+# a sail inside an overlap is fine (no change call, like the toss-ups), and the crew-set sail is
+# judged against its shape. A wind no shape covers keeps the polar's advice and says so. No chart
+# aboard: the advice is exactly what it was. The zones (the dial) stay the polar's.
+CHART_NONE_HERE = "Chart has no sail here. Polar advice."
+
+
+def _aboard_chart():
+    """The locked chart aboard for the boat being sailed (part 2's reader), or None."""
+    try:
+        from . import sailchart_aboard
+        return sailchart_aboard.locked_chart()
+    except Exception:  # noqa: BLE001 — no chart readable: the polar's advice, as before
+        return None
+
+
+def _fit_on_chart(chart, sail, tws, a_twa):
+    """Why the chart puts `sail` out of range here: "overpowered" (its shape holds this angle in
+    less wind), "underpowered" (in more), else "wrong_angle"."""
+    from shared import sail_chart as SC
+    poly = next((s.get("polygon") for s in chart.get("sails") or []
+                 if str(s.get("name")).upper() == str(sail).upper()), None) or []
+    lower = any(SC.inside(poly, a_twa, t / 2.0) for t in range(0, int(tws * 2)))
+    higher = any(SC.inside(poly, a_twa, t / 2.0) for t in range(int(tws * 2) + 1, 121))
+    if lower and not higher:
+        return "overpowered"
+    if higher and not lower:
+        return "underpowered"
+    return "wrong_angle"
+
+
+def _with_chart(out, tws, twa):
+    if not isinstance(out, dict) or not out.get("available") or tws is None or twa is None:
+        return out
+    chart = _aboard_chart()
+    if chart is None:
+        return out
+    from shared import sail_chart as SC
+    a_twa = SC.fold(units.signed_twa(twa))
+    allowed = SC.sails_at(chart, tws, a_twa)
+    lk = chart.get("locked") or {}
+    info = {"version": chart.get("version"), "race": lk.get("race_name") or lk.get("race_id"),
+            "allowed": allowed}
+    if not allowed:
+        out["chart"] = dict(info, note=CHART_NONE_HERE)
+        out["recommendation"] = f"{out.get('recommendation') or ''} {CHART_NONE_HERE}".strip()
+        return out
+    up = {n.upper(): n for n in allowed}
+    crew = out.get("crew_sail")
+    on_chart = bool(crew) and any(str(s.get("name")).upper() == str(crew).upper()
+                                  for s in chart.get("sails") or [])
+    adv = SC.advice(chart, tws, a_twa, [crew] if on_chart else [])
+    polar = out.get("optimal_sail")
+    # the chart's sail: the polar's when the chart allows it (inside an overlap, the faster one)
+    optimal = up.get(str(polar).upper()) or allowed[0]
+    out.update(optimal_sail=optimal, tossup_with=[n for n in allowed if n != optimal],
+               source="chart", recommendation=adv["line"],
+               chart=dict(info, advice=adv["line"], level=adv["level"],
+                          overlap=len(allowed) > 1, polar_sail=polar))
+    if on_chart:
+        if adv.get("in_range"):
+            # in range, or in an overlap: fine, no change call (the toss-up rule)
+            out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
+        else:
+            out.update(fit=_fit_on_chart(chart, crew, tws, a_twa),
+                       change_to=next((n for n in allowed if n.upper() != str(crew).upper()),
+                                      optimal),
+                       wrong_sail=True, in_range=False)
+    return out
 
 
 def _advice(tws: float = None, twa: float = None, hoisted: str = None, boat_model: dict = None,
