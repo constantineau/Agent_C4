@@ -32,8 +32,8 @@ function rlControlHtml(ab, def) {
       <td><input type="text" id="rlR_${key}" value="${rlShow(r[key])}" placeholder="boat's" style="width:58px" onchange="rlSaveRace()"${def && def.race_id ? "" : " disabled"}></td></tr>`).join("");
   return `<details class="rl-limits" style="display:inline-block;vertical-align:top"><summary title="Wind and waves the route keeps the boat out of. Blank = no limit.">Wind limits${n ? ` (${n})` : ""}</summary>
     <table class="legs" style="width:auto;margin-top:4px"><thead><tr><th></th><th>Boat</th><th>This race</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted" style="font-size:11px">Upwind = wind forward of the beam. This race: a number, "off", or blank for the boat's. Gusts are not checked yet (no gust data).</div>
-    <div class="muted" id="rlMsg" style="font-size:11px"></div></details>`;
+    <div class="t-sm muted">Upwind = wind forward of the beam. This race: a number, "off", or blank for the boat's. Gusts are not checked yet (no gust data).</div>
+    <div class="t-sm muted" id="rlMsg"></div></details>`;
 }
 
 // the column's limits → {key: value}, or null when one is out of range (then nothing is saved)
@@ -85,5 +85,5 @@ function rlResultNote(r) {
   const warned = new Set(r.warnings || []);
   const lines = lim.notes.filter((t) => !warned.has(t));
   if (!lines.length) return "";
-  return `<div class="muted rl-note" style="font-size:12px;margin:4px 0">Limits: ${lines.map(esc).join(" ")}</div>`;
+  return `<div class="muted rl-note" style="font-size:var(--fs-sm);margin:4px 0">Limits: ${lines.map(esc).join(" ")}</div>`;
 }

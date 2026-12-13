@@ -1818,10 +1818,13 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     while node is not None:
         if node.get("calm") and node["parent"] is not None:
             calm_s += node["t"] - node["parent"]["t"]
-        path.append({"lat": round(node["lat"], 5), "lon": round(node["lon"], 5), "t": node["t"]})
+        h_in = None if node.get("calm") else node["hdg"]       # heading sailed INTO this point
+        # `hdg_in` rides the final path only (the step table reads it, #477); never in the result
+        path.append({"lat": round(node["lat"], 5), "lon": round(node["lon"], 5), "t": node["t"],
+                     "hdg_in": h_in})
         sails.append(node.get("sail"))
         peels = max(peels, node.get("pl", 0))     # modeled peels accrue monotonically along the path
-        into.append(None if node.get("calm") else node["hdg"])   # heading sailed INTO this point
+        into.append(h_in)
         node = node["parent"]
     path.reverse(); into.reverse(); sails.reverse()
     # the SAILED segments as (k, heading leaving path[k]); a calm wait (#326) isn't sailed, so it
@@ -2059,7 +2062,10 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
             return None
         tt += d / kn * 3600.0
         extra += d
-        steps.append({"lat": round(b[0], 5), "lon": round(b[1], 5), "t": tt})
+        # hdg_in / corner ride the final path only (the step table, #477): a rounding board is
+        # sailed and priced without the current
+        steps.append({"lat": round(b[0], 5), "lon": round(b[1], 5), "t": tt,
+                      "hdg_in": _bearing(*a, *b), "corner": True})
         if tack:
             tt += TACK_COST_S
     if not steps:
@@ -2259,12 +2265,14 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
                     leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False,
-                    peel_cost_s=None, peel_hold_tol=None, route_limits=None, sail_chart=KEEP):
+                    peel_cost_s=None, peel_hold_tol=None, route_limits=None, sail_chart=KEEP,
+                    steps=False):
     """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483),
     and its wind + wave limits (`route_limits`, else the ones set by `boat_limits`) with the race's
     override on top (#474). With limits, the result's `limits` says what they did, in words.
     `sail_chart` (#501): the race-locked sail chart to route on (None: none; KEEP: the one
-    `route_chart` set, if any). With one, the result's `sail_chart` says what it did."""
+    `route_chart` set, if any). With one, the result's `sail_chart` says what it did.
+    `steps` adds the per-step table (#477, `routesteps`): the Lab asks, the Orin doesn't."""
     # the boat's stay set for the run: nested runs (the per-model routes) keep them too
     btok = _BOAT_LIMITS.set(RL.clean(route_limits)) if route_limits is not None else None
     lim, lim_from = RL.merge(_BOAT_LIMITS.get(), (definition or {}).get("route_limits"))
@@ -2287,7 +2295,7 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                 wave_coeffs=wave_coeffs, polar=polar, from_mark=from_mark,
                 exclude_sails=exclude_sails, maneuver_prune_mult=maneuver_prune_mult,
                 sail_config=sail_config, leg_obstacles=leg_obstacles, boat_polar=boat_polar,
-                criticality=criticality)
+                criticality=criticality, steps=steps)
     finally:
         if btok is not None:
             _BOAT_LIMITS.reset(btok)
@@ -2309,7 +2317,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
                     resolution="auto", cur=None, waves=None, helm_factor=1.0,
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
-                    leg_obstacles=None, boat_polar=None, criticality=False):
+                    leg_obstacles=None, boat_polar=None, criticality=False, steps=False):
     """Route the whole course from its start through every mark to the finish via `wf`.
 
     The polar is the BOAT's (#303): `boat_polar` is its polar block (`boats.polar_for(boat)`:
@@ -2324,7 +2332,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     `avoid` is set, one is built from the course bbox + this race's zones + island marks. `source`
     (Natural Earth vs NOAA ENC) and `safety_depth` (the active boat draft + margin) flow into it.
     `leg_obstacles` (optional) is one ObstacleField per routed leg, used in place of `obstacles` for
-    that leg. `criticality` (opt-in, #379) adds the per-leg time-loss grid (`criticality.py`).
+    that leg. `criticality` (opt-in, #379) adds the per-leg time-loss grid (`criticality.py`);
+    "lines" / "both" add the reverse isochrone lines (#479, shore only).
     With neither given and `avoid` set, both are built here (`geo.build_leg_fields`): land,
     zones and island disks on every leg, an island's rounding barrier only on the leg that rounds it
     (#141), so a course passing the same island twice, once each way, doesn't wall itself off."""
@@ -2647,11 +2656,22 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         chart_summary = dict(_tally.summary(), version=_rule.version, label=_rule.label)
         # a chart drawn where the polar can't sail it needs fixing: said with the route's warnings
         warnings += [w for w in chart_summary["warnings"] if w not in warnings]
-    crit = None
-    if criticality and not land_failed:        # no land check: no band either
+    crit = {}
+    if criticality:      # #379 band / #479 reverse lines; no land check: none either
         from . import criticality as CRIT
-        crit = CRIT.course_bands(wf, P, crit_legs, cur=cur, waves=waves, helm_factor=helm_factor,
-                                 wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
+        crit = CRIT.course_result(criticality, wf, P, None if land_failed else crit_legs,
+                                  start_epoch, t, complete=incomplete is None,
+                                  cur=cur, waves=waves, helm_factor=helm_factor,
+                                  wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
+    path_out = [{"lat": p["lat"], "lon": p["lon"], "t": round(p["t"])} for p in full_path]
+    step_rows = None
+    if steps:                  # #477: rebuilt from the final path, after the search
+        from . import routesteps
+        step_rows = routesteps.route_steps(
+            path_out, wf, P, hdg_in=[p.get("hdg_in") for p in full_path],
+            no_current=[bool(p.get("corner")) for p in full_path], legs=legs,
+            leg_end_idx=leg_end_idx, sail_plan=sail_seq, cur=cur, waves=waves,
+            wind_over_water=_wind_over_water, polar_speed=_polar_speed, nearby_wind=_nearby_wind)
     return {
         "available": True, "course_id": cid,
         "safety": safety,                  # #242: can this route be frozen, deployed, sent as GPX?
@@ -2682,7 +2702,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "isochrones": isochrones,
         "laylines": laylines,
         "candidate_paths": candidate_paths,
-        "path": [{"lat": p["lat"], "lon": p["lon"], "t": round(p["t"])} for p in full_path],
+        "path": path_out,
         "windfield": wf.status(),
         "obstacles": dict((_obstacle_summary(obstacles, leg_obstacles) if leg_obstacles
                            else obstacles.summary() if obstacles is not None
@@ -2691,10 +2711,11 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "obstacle_steps_avoided": sum(l.get("blocked_steps", 0) for l in legs),
         "timed_out": timed_out,
         **({"crosses_180": True} if crosses_180 else {}),   # path lons run past 180 (#436)
-        # #379: time lost off the best route, per leg — only when asked for (opt-in, slower)
-        **({"criticality": crit} if criticality else {}),
+        # #379 time lost off the best route / #479 reverse lines — only when asked (opt-in, slower)
+        **crit,
         # #501: the locked sail chart this route followed, and what it did (None = no chart)
         **({"sail_chart": chart_summary} if chart_summary is not None else {}),
+        **({"steps": step_rows} if steps else {}),     # #477: one row per router step (Lab)
     }
 
 

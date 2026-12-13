@@ -81,7 +81,7 @@ const Valsuite = (function () {
   function pageHtml(esc, qhelp) {
     const d = V.data || {};
     return `<div class="card vc"><h3>Router check</h3>
-      <div class="muted" style="font-size:13px">Past races routed on the forecast known at the gun, against the times sailed.
+      <div class="t-sm muted">Past races routed on the forecast known at the gun, against the times sailed.
         ${qhelp("The router never sees the track. Fleet boats use their ORC polar; our own recordings use the active boat. Our races' spread sets the Study's tie: two routes closer than that can't be told apart. Runs nightly.")}</div>
       <div style="margin:8px 0"><button class="primary" ${V.running ? "disabled" : ""} onclick="Valsuite.run()">${V.running ? "Running…" : "Run now"}</button>
         <span class="muted vc-msg">${esc(V.msg || "")}</span></div>
