@@ -1219,6 +1219,7 @@ async function refreshRaceList() {
     Lab.races = (await (await apiGet("/api/races")).json()).races || [];
     // Gameplan and Deploy keep their own copy of the library: a new race must reach them too
     Opt.races = null; Dep.races = null;
+    if (typeof Shell !== "undefined") Shell.loadRaces();   // and the top bar's race picker
     const el = document.getElementById("racelist");
     if (el) el.innerHTML = Lab.races.map(raceItem).join("");
   } catch (e) {}
@@ -2377,6 +2378,8 @@ async function runOptimize() {
     renderGameplan();
   } catch (e) {
     Opt.running = false; jobWebVersion(false);
+    Opt.result = null;                                      // the last route is gone from the pane: and from the chart
+    if (typeof Shell !== "undefined") Shell.syncChart();
     out.innerHTML = '<div class="card"><div class="placeholder">Routing failed: ' + esc(String(e)) + '</div></div>';
     const b = document.getElementById("optRun"); if (b) { b.disabled = false; b.textContent = "Find route →"; }
   }
@@ -2422,6 +2425,7 @@ function renderOptResult(r) {
       ${typeof scRouteNote === "function" ? scRouteNote(r) : ""}
       ${seaDataNote(r.data, false)}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
+      ${typeof rhPanel === "function" ? rhPanel(r) : ""}
       ${r.timed_out ? '<div class="pill warn">Routing ran out of time. The route may be incomplete.</div>' : ""}
       <details class="rail-sec" open><summary>Legs</summary>
         <div class="legs-head"><span class="t-sm muted">Tap a leg to show it on the map.</span>

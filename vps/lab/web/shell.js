@@ -75,7 +75,7 @@ const Shell = (function () {
     const mode = modeOf(sec);
     if (!mode) return;
     S.sec = sec;
-    if (!S.races && !S.loading) loadRaces();                 // the first request failed: try again
+    loadRaces();                                             // the race library may have changed (or failed before)
     forgetDefs();                                            // the chart's course: fresh per tab
     const last = load(MODE_KEY); last[mode] = sec; save(MODE_KEY, last);
     document.body.dataset.mode = mode;
@@ -322,6 +322,7 @@ const Shell = (function () {
     return S.loading;
   }
   function paintRaces() {
+    if (typeof document === "undefined") return;
     const sel = $("shellRace");
     if (!sel) return;
     const list = raceList(S.races, typeof Lab !== "undefined" && Lab.races, typeof Opt !== "undefined" && Opt.races) || [];
