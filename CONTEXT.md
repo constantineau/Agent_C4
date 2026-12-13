@@ -120,6 +120,13 @@ combinations the crossover chart doesn't rate.
 **Crossover**:
 The sail-selection boundary chart: which sail wins at a given TWS/TWA.
 
+**Sail chart**:
+The boat's ONE sail-selection chart (#501): one drawn shape per sail over TWA x TWS. Every boat
+with sail polars has one (built from its polar as v1 if it never had one). The router follows the
+race's **locked** copy, else the boat's **current** (unlocked) chart; overlaps fly the fastest
+sail by the polar (chart order on a tie), uncovered cells the polar's fastest sail. The old
+crossover table (+ jib change-downs, Code 0 band) no longer picks a sail where a chart applies.
+
 **Oracle re-route**:
 The hindsight-optimal route computed for the conditions that actually occurred; the
 debrief scores the sailed track against it (regret, XTE, helm %).

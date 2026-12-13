@@ -15,9 +15,13 @@ Endpoints:
   POST /api/races/{rid}/sail-chart-lock      {boat_id, version} locks it; {unlock: true} removes
   POST /api/boats/{bid}/sail-chart/vs-polar  the chart as drawn against the polar (#501 part 3)
 
-The router follows a race's locked copy (optimizer.route_chart, shared/chart_route.py): the Lab's
-Gameplan and playbook, the Orin's re-route (the copy the Deploy push carried) and the debrief (the
-copy frozen with the playbook).
+The sail chart is the ONE sail chart (#501 single source, part 1). Every boat with sail polars
+has one: a boat that never had a chart gets one built from its polar, saved as v1 (`seed_chart`,
+on read and by `python -m app.sailchart seed`). The router follows the race's locked copy, else
+the boat's current chart ("Unlocked chart v7", `route_chart_for`): the Lab's Gameplan, playbook,
+Study and Router check. A playbook freezes the chart it routed on (`playbook_chart`), so the
+Deploy push carries it aboard even with no lock, for the Orin's re-route and the Pi; the debrief
+routes on the copy frozen with the playbook.
 """
 import re
 import time
@@ -61,12 +65,101 @@ def locks_for(boat_id):
     return sorted(out, key=lambda x: -(x.get("at") or 0))
 
 
+class _Skip(Exception):
+    pass
+
+
+SEED_FAILED = "No sail chart built from the polar: {why}"
+
+
+def seed_chart(bid, now=None):
+    """Boat `bid`'s chart, built from its polar and saved as v1 when the boat never had one.
+    Never overwrites: a boat with a chart keeps it, and a boat whose chart was deleted on purpose
+    (`sail_chart_rev` set) gets none back. Safe to call again and again. → (chart|None, note):
+    note says why there is none (no polar, no sail polars, names that don't fit the boat)."""
+    b = boats.get_boat(bid)
+    if not b:
+        return None, "unknown boat_id"
+    if isinstance(b.get("sail_chart"), dict):
+        return b["sail_chart"], None
+    if b.get("sail_chart_rev"):
+        return None, "The sail chart was deleted."
+    polar = boats.polar_for(b)
+    if not polar:
+        return None, "No polar for this boat."
+    chart, note = SC.build_from_polar(polar, b, int(time.time() if now is None else now))
+    if not chart:
+        return None, note
+    new = {"version": 1, "sails": chart["sails"], "from": "polar",
+           "updated_at": chart.get("updated_at") or int(time.time())}
+    errs = SC.errors(new, _names(b))
+    if errs:
+        return None, SEED_FAILED.format(why=errs[0])
+    new = SC.clean(new)
+
+    def fields(cur):
+        # under the save lock: someone saved (or deleted) a chart meanwhile, theirs stands
+        if isinstance(cur.get("sail_chart"), dict) or cur.get("sail_chart_rev"):
+            raise _Skip()
+        return {"sail_chart": new, "sail_chart_rev": 1}
+    try:
+        saved, errs = boats.update_fields(bid, fields,
+                                          lambda merged: boat_profile.validate(merged)[0])
+    except _Skip:
+        cur = boats.get_boat(bid) or {}
+        c = cur.get("sail_chart")
+        return (c, None) if isinstance(c, dict) else (None, "The sail chart was deleted.")
+    except ValueError as exc:                # save_boat's owned-field check
+        return None, SEED_FAILED.format(why=exc)
+    if errs:
+        return None, SEED_FAILED.format(why=errs[0])
+    return saved.get("sail_chart"), None
+
+
+def current_chart(boat):
+    """The boat's current (working) chart, seeded from its polar when it never had one."""
+    if not isinstance(boat, dict) or not boat.get("boat_id"):
+        return None
+    c = boat.get("sail_chart")
+    if isinstance(c, dict):
+        return c
+    try:
+        return seed_chart(boat["boat_id"])[0]
+    except Exception as exc:  # noqa: BLE001 — a failed seed routes as before, never fails a run
+        print(f"[sailchart] seed failed: {type(exc).__name__}: {exc}", flush=True)
+        return None
+
+
+def route_chart_for(definition, boat):
+    """The chart a route for `boat` on race `definition` follows: the race's lock for this boat,
+    else the boat's current chart (seeded if it has none), else None."""
+    bid = (boat or {}).get("boat_id")
+    return CR.effective(race_lock(definition, bid), current_chart(boat), bid)
+
+
+def playbook_chart(definition, boat, now=None):
+    """The chart a playbook routes on and freezes: the race's lock, else the boat's current chart
+    stamped as frozen with this playbook (SC.frozen_copy: the Deploy push carries it, and the
+    boat routes on it, like a lock), else None."""
+    bid = (boat or {}).get("boat_id")
+    lock = race_lock(definition, bid)
+    if lock:
+        return lock
+    cur = CR.routable(current_chart(boat), bid)
+    if not cur:
+        return None
+    d = definition or {}
+    return SC.frozen_copy(cur, d.get("race_id"), d.get("name"),
+                          int(time.time() if now is None else now), bid)
+
+
 def carried_chart(bundle, definition, boat_id):
     """The chart that goes aboard with the Deploy push → (chart|None, problem|None).
 
     The playbook's frozen chart when the locked playbook carries one (a bundle frozen before
     charts: the race's lock). Without a playbook: the race's lock. A lock changed since the
-    playbook was frozen is said (the bundle's still goes: it is what was signed)."""
+    playbook was frozen is said (the bundle's still goes: it is what was signed). A playbook
+    that froze the boat's unlocked chart (no lock then) only says so once the race locks one."""
     lock = race_lock(definition, boat_id)
     if isinstance(bundle, dict) and "sail_chart" in bundle:
         frozen = bundle.get("sail_chart")
@@ -74,7 +167,10 @@ def carried_chart(bundle, definition, boat_id):
                                    or (frozen.get("locked") or {}).get("boat_id") != boat_id):
             frozen = None
         problem = None
-        if (lock or {}).get("version") != (frozen or {}).get("version") \
+        if frozen is not None and (frozen.get("locked") or {}).get("unlocked"):
+            if lock:
+                problem = LOCK_CHANGED
+        elif (lock or {}).get("version") != (frozen or {}).get("version") \
                 or bool(lock) != bool(frozen):
             problem = LOCK_CHANGED
         return frozen, problem
@@ -91,7 +187,7 @@ def get_chart(bid: str):
     if not b:
         return JSONResponse({"detail": "unknown boat_id"}, status_code=404)
     polar = boats.polar_for(b)
-    chart = b.get("sail_chart") if isinstance(b.get("sail_chart"), dict) else None
+    chart = current_chart(b)                 # a boat that never had one: built from its polar
     names = _names(b)
     if not names and polar:
         names = sorted((polar.get("sail_polars") or {}).keys())
@@ -292,3 +388,26 @@ def lock_chart(rid: str, body: dict):
     d["sail_chart"] = copy
     main._write_race(d, sail_chart=True)
     return {"saved": True, "race_id": rid, "sail_chart": copy, "label": SC.lock_label(copy)}
+
+
+def seed_all(say=print):
+    """The one-time migration (safe to re-run): every boat that never had a chart gets one built
+    from its polar, saved as v1. Boats with a chart are left alone. → [(boat_id, version|None,
+    note|None)]."""
+    out = []
+    for s in boats.list_boats():
+        bid = s.get("boat_id")
+        had = isinstance((boats.get_boat(bid) or {}).get("sail_chart"), dict)
+        chart, note = seed_chart(bid)
+        v = (chart or {}).get("version")
+        say(f"{bid}: " + (f"kept v{v}" if had else f"seeded v{v}" if chart else f"none ({note})"))
+        out.append((bid, v, note))
+    return out
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["seed"]:
+        seed_all()
+    else:
+        print("usage: python -m app.sailchart seed")

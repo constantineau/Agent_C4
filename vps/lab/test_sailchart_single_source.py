@@ -1,0 +1,177 @@
+"""#501 single source, part 1: the sail chart decides every sail the router and the race plan pick.
+
+  * ties and gaps: overlapping shapes fly the fastest sail by the polar, chart order on a tie;
+    a cell no shape covers flies the polar's fastest sail, never the old crossover table's
+  * the playbook's sail zones (boat_model) and its "sail guidance" plays come from the chart
+
+The no-lock → current chart, lock-beats-current, seeding and playbook-freeze rules are in
+test_chart_route_501.py and test_sail_chart_501.py.
+"""
+import os
+import tempfile
+
+import pytest
+
+os.environ.setdefault("INGESTED_DIR", tempfile.mkdtemp())
+
+from app import optimizer as OPT  # noqa: E402
+from app import sailplan, synthesis  # noqa: E402
+from shared import chart_route as CR  # noqa: E402
+from shared import sail_chart as SC  # noqa: E402
+
+import polar_fixture  # noqa: E402
+
+polar_fixture.install()
+
+SLAT, SLON = 44.0, -82.0
+UP = (SLAT + 10.0 / 60.0, SLON)              # 10 nm dead upwind in a northerly
+# ~8 nm on a broad reach (100°): the old table says J1 there, the polar's fastest is the A3
+REACH = (SLAT - 8.0 * 0.17365 / 60.0, SLON + 8.0 * 0.98481 / 60.0 / 0.71934)
+
+
+class Const:
+    loaded = True
+
+    def __init__(self, tws=12.0, twd=0.0):
+        self.tws, self.twd = tws, twd
+
+    def wind_at(self, lat, lon, t):
+        return (self.tws, self.twd)
+
+    def detail_at(self, lat, lon, t):
+        return {"tws": self.tws, "twd": self.twd, "confidence": 0.8}
+
+    def status(self):
+        return {"models": [], "loaded": True}
+
+
+def sq(a0, a1, t0, t1):
+    return [[a0, t0], [a0, t1], [a1, t1], [a1, t0]]
+
+
+def chart(*sails, version=5):
+    return {"version": version, "sails": [{"name": n, "color": "#336699", "polygon": p}
+                                          for n, p in sails]}
+
+
+def course(dlat, dlon):
+    return {"courses": [{"id": "x", "start": {"lat": SLAT, "lon": SLON}, "marks": [],
+                         "finish": {"points": [{"lat": dlat, "lon": dlon}]}}]}
+
+
+def opt(to, **kw):
+    return OPT.optimize_course(course(*to), "x", 0, Const(), avoid=False, emit_exploration=False,
+                               resolution="fast", **kw)
+
+
+def flown(r):
+    return {s["sail"] for s in r.get("sail_plan") or []}
+
+
+# ---- ties: chart order -------------------------------------------------------------------------
+@pytest.mark.parametrize("order", [("J2", "J1"), ("J1", "J2")])
+def test_a_tie_in_an_overlap_goes_to_chart_order(order):
+    """J1 and J2 share one curve (a jib change-down): equally fast, so the first in the chart
+    wins, never the crossover table's (or jib change-down's) pick."""
+    c = chart(*((n, sq(0, 90, 0, 40)) for n in order), ("S1", sq(90, 180, 0, 40)))
+    jibs = [{"sail": "J3"}]                  # the old jib change-down says J3: ignored
+    r = opt(UP, sail_chart=c, jib_crossovers=jibs)
+    assert r["complete"] and flown(r) == {order[0]}
+    assert {lg["sail"] for lg in r["legs"]} == {order[0]}
+    assert r["sail_chart"]["forced"] == []   # no time lost: same curve
+
+
+@pytest.mark.parametrize("order", [("S1", "A3"), ("A3", "S1")])
+def test_an_overlap_takes_the_fastest_by_the_polar_whatever_the_order(order):
+    c = chart(("J1", sq(0, 90, 0, 40)), *((n, sq(90, 180, 0, 40)) for n in order))
+    r = opt((SLAT - 10.0 / 60.0, SLON), sail_chart=c)
+    assert "S1" in flown(r) and "A3" not in flown(r)
+
+
+# ---- gaps: the polar's fastest sail, never the crossover table ---------------------------------
+def test_a_gap_flies_the_polars_fastest_sail_not_the_crossover_table():
+    """On a 100° reach the old crossover table says J1, but the A3 is faster by the polar. With a
+    chart that draws nothing on the reach, the route flies the A3 and says the chart has no sail
+    there."""
+    xo = sailplan.of(polar_fixture.sr33())
+    assert sailplan.optimal_sail(12, 100, None, None, xo=xo) == "J1", "fixture drifted"
+    gap = chart(("J1", sq(0, 60, 0, 40)), ("S1", sq(130, 180, 0, 40)))
+    r = opt(REACH, sail_chart=gap)
+    assert r["complete"] and "A3" in flown(r) and "J1" not in flown(r)
+    assert all(lg["sail"] == "A3" for lg in r["legs"])
+    sc = r["sail_chart"]
+    assert sc["uncovered"] and sc["uncovered"][0]["polar"] == "A3"
+    assert sc["notes"][0].startswith("Chart has no sail at 12 kn / ")
+
+
+def test_choose_for_the_router_breaks_ties_by_chart_order():
+    sp = {"J1": 7.0, "J2": 7.0, "S1": 6.0}.get
+    assert CR.choose(("J2", "J1"), "J1", sp, prefer_polar=False) == ("J2", 7.0, "chart")
+    assert CR.choose(("J1", "J2"), "J1", sp, prefer_polar=False) == ("J1", 7.0, "polar")
+    assert CR.choose(("J2", "J1"), "J1", sp) == ("J1", 7.0, "polar")      # the advice: as before
+    assert CR.choose((), "A3", sp, prefer_polar=False) == ("A3", None, "uncovered")
+
+
+def test_routable_and_effective():
+    cur = chart(("J1", sq(0, 180, 0, 40)), version=7)
+    lock = SC.locked_copy(chart(("J1", sq(0, 90, 0, 40)), version=3), "r1", "Race 1", 1, "b")
+    assert CR.routable(cur) is cur and CR.locked(cur) is None
+    assert CR.effective(lock, cur, "b") is lock                 # a lock wins
+    assert CR.effective(None, cur, "b") is cur                  # none: the current chart
+    assert CR.effective(lock, cur, "other") is cur              # another boat's lock: ours
+    assert CR.effective(None, None, "b") is None
+    assert CR.routable({"version": 1, "sails": []}) is None
+    assert SC.chart_label(cur) == "Unlocked chart v7"
+    assert SC.chart_label(lock) == "Locked for Race 1 (v3)"
+
+
+# ---- the race plan from the chart --------------------------------------------------------------
+UPWIND = chart(("J1", sq(0, 90, 0, 10)), ("J3", sq(0, 90, 10, 40)),
+               ("A3", sq(90, 140, 0, 40)), ("S1", sq(140, 180, 0, 40)), version=9)
+
+
+def test_boat_model_sail_zones_come_from_the_chart():
+    pol = polar_fixture.sr33()
+    boat = {"boat_id": "sr33", "jib_crossovers": [{"sail": "J1", "tws_max": 14},
+                                                  {"sail": "J2", "tws_min": 14}]}
+    old = synthesis._boat_model(boat, pol)
+    bm = synthesis._boat_model(boat, pol, UPWIND)
+    assert "sail_zones_from" not in old
+    assert bm["sail_zones_from"] == "Unlocked chart v9"
+    xo = sailplan.of(pol)
+    assert sorted(bm["crossovers"], key=float) == [str(b) for b in xo["tws_buckets"]]
+    up = {z["sail"] for z in bm["crossovers"]["12"] if z["twa_min"] < 60}
+    assert up == {"J3"}                                        # the chart's, not J1/J2's table
+    assert {z["sail"] for z in bm["crossovers"]["8"] if z["twa_min"] < 60} == {"J1"}
+    assert all(z["sail"] in {"J1", "J3", "A3", "S1"} for zs in bm["crossovers"].values() for z in zs)
+    # crew settings with no chart equivalent yet stay as they were (step 5 derives them)
+    assert bm["jib_crossovers"] == boat["jib_crossovers"]
+
+
+def leg(sail, tws, pos):
+    return {"sail": sail, "wind": {"tws": tws}, "point_of_sail": pos}
+
+
+def test_sail_guidance_plays_come_from_the_chart():
+    """A beat in 8 kn under the J1: the chart changes to the J3 at 10 kn (the old table and jib
+    change-downs would say J2 at 14). The play says so and names the chart."""
+    pol = polar_fixture.sr33()
+    jibs = [{"sail": "J1", "tws_max": 14}, {"sail": "J2", "tws_min": 14}]
+    cons = {"legs": [leg("J1", 8.0, "beat")]}
+    plays = synthesis._sail_guidance_plays(cons, jibs, None, pol, sail_chart=UPWIND)
+    over = [p for p in plays if p["params"]["direction"] == "over"]
+    assert over and over[0]["params"]["change_to"] == "J3"
+    assert 10 <= over[0]["params"]["tws_threshold"] <= 11
+    assert "From the sail chart (Unlocked chart v9)" in over[0]["guidance"]
+    old = synthesis._sail_guidance_plays(cons, jibs, None, pol)
+    assert all(p["params"]["change_to"] != "J3" for p in old)    # the old table never says J3
+    assert all("sail chart" not in p["guidance"] for p in old)
+
+
+def test_sail_guidance_plays_downwind_follow_the_chart():
+    pol = polar_fixture.sr33()
+    cons = {"legs": [leg("A3", 12.0, "reach")]}
+    two = chart(("A3", sq(90, 180, 0, 14)), ("S1", sq(90, 180, 14, 40)), ("J1", sq(0, 90, 0, 40)))
+    plays = synthesis._sail_guidance_plays(cons, None, None, pol, sail_chart=two)
+    assert [(p["params"]["change_to"], p["params"]["tws_threshold"]) for p in plays
+            if p["params"]["direction"] == "over"] == [("S1", 15.0)]

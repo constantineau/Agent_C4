@@ -1,4 +1,7 @@
-"""#501 part 3: the router follows the race-locked sail chart, and says what that costs.
+"""#501 part 3: the router follows the sail chart, and says what that costs.
+
+Single source, part 1: with no race lock the boat's current chart routes ("Unlocked chart v7");
+a lock still wins.
 
 Cole's decision: a step may only fly a sail whose chart shape holds that step's TWS/TWA; inside
 an overlap the faster polar sail of the allowed ones; a cell no shape covers flies the polar's
@@ -92,7 +95,7 @@ OVERLAP = chart(("J1", sq(0, 100, 0, 40)), ("A3", sq(90, 180, 0, 40)), ("S1", sq
 def test_no_chart_gives_an_identical_route():
     before = opt()
     assert before["available"] and before["complete"] and "sail_chart" not in before
-    for kw in ({"sail_chart": None}, {"sail_chart": chart(("J1", sq(0, 180, 0, 40)), locked=False)},
+    for kw in ({"sail_chart": None},
                {"sail_chart": {"version": 1, "sails": "nonsense", "locked": {"race_id": "r"}}}):
         r = opt(**kw)
         assert same_route(r, before), kw
@@ -265,10 +268,14 @@ def test_compare_chart_words():
     assert res["sail_chart"]["cost_min"] == 0.0
 
 
+CURRENT = chart(("J1", sq(0, 180, 0, 40)), ("S1", sq(90, 180, 0, 40)), locked=False, version=7)
+
+
 def test_the_lab_gameplan_routes_on_the_race_lock_and_compares(monkeypatch):
+    """A lock wins; no lock (or one for another boat): the boat's current chart (#501)."""
     from app import boats, main
     seen = {}
-    monkeypatch.setattr(boats, "active_boat", lambda: {"boat_id": "sr33"})
+    monkeypatch.setattr(boats, "active_boat", lambda: {"boat_id": "sr33", "sail_chart": CURRENT})
     monkeypatch.setattr(routerun, "run_course",
                         lambda *a, **k: seen.update(k) or {"available": False})
     monkeypatch.setattr("app.coursecheck.refusal", lambda *a: None)
@@ -277,9 +284,18 @@ def test_the_lab_gameplan_routes_on_the_race_lock_and_compares(monkeypatch):
     assert seen["sail_chart"] == ONLY_J1 and seen["chart_compare"] is True
     main._run_optimize(course(*RUN, race_id="r1", sail_chart=chart(("J1", sq(0, 180, 0, 40)),
                                                                    boat_id="other")), "x", 0, [], 0)
-    assert seen["sail_chart"] is None                       # locked for another boat: none
+    assert seen["sail_chart"] == CURRENT                    # locked for another boat: ours
     main._run_optimize(course(*RUN, race_id="r1"), "x", 0, [], 0)
-    assert seen["sail_chart"] is None
+    assert seen["sail_chart"] == CURRENT
+
+
+def test_an_unlocked_chart_drives_the_route_and_says_so():
+    """#501 single source: the boat's current chart routes when the race locked none."""
+    r = opt(sail_chart=chart(("J1", sq(0, 180, 0, 40)), locked=False, version=7))
+    assert flown(r) == {"J1"}
+    sc = r["sail_chart"]
+    assert sc["label"] == "Unlocked chart v7" and sc["version"] == 7 and sc["locked"] is False
+    assert opt(sail_chart=ONLY_J1)["sail_chart"]["locked"] is True
 
 
 # ---- the playbook and the debrief ------------------------------------------------------------
@@ -296,9 +312,16 @@ def test_the_playbook_routes_on_the_lock_it_freezes(monkeypatch):
     synthesis.synthesize({"courses": [], "sail_chart": ONLY_J1}, "c", 0, [],
                          boat={"boat_id": "sr33", "draft_m": 2.0}, boat_polar={"x": 1})
     assert seen["version"] == 3
-    synthesis.synthesize({"courses": []}, "c", 0, [], boat={"boat_id": "sr33", "draft_m": 2.0},
+    # no lock: the boat's current chart (#501)
+    synthesis.synthesize({"courses": []}, "c", 0, [],
+                         boat={"boat_id": "sr33", "draft_m": 2.0, "sail_chart": CURRENT},
                          boat_polar={"x": 1})
-    assert seen["version"] is None
+    assert seen["version"] == 7
+    # a lock still wins over the current chart
+    synthesis.synthesize({"courses": [], "sail_chart": ONLY_J1}, "c", 0, [],
+                         boat={"boat_id": "sr33", "draft_m": 2.0, "sail_chart": CURRENT},
+                         boat_polar={"x": 1})
+    assert seen["version"] == 3
     assert OPT.run_chart() is None                          # nothing left set after the run
 
 

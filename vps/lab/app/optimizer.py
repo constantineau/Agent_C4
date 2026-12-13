@@ -119,18 +119,20 @@ def run_limits():
     return _RUN_LIMITS.get()
 
 
-# The race-locked sail chart (#501 part 3, shared/chart_route.py). Set for a run by `route_chart`
-# (or optimize_course's `sail_chart`); route_leg reads it. None = no chart: the route is exactly
-# what it was. With one, a step only flies a sail the chart allows at its wind (the faster polar
-# sail inside an overlap); a cell no shape covers flies the polar's sail, and the route says so.
+# The sail chart the run routes on (#501, shared/chart_route.py): the race's lock, else the boat's
+# current chart (the caller picks, chart_route.effective). Set for a run by `route_chart` (or
+# optimize_course's `sail_chart`); route_leg reads it. None = no chart: the route is exactly what
+# it was. With one, a step only flies a sail the chart allows at its wind (the fastest by the
+# polar inside an overlap, chart order on a tie); a cell no shape covers flies the polar's
+# fastest sail, and the route says so. The old crossover table never picks a sail then.
 _RUN_CHART = contextvars.ContextVar("route_sail_chart", default=None)
 KEEP = object()        # optimize_course(sail_chart=KEEP): the chart the context already set
 
 
 @contextlib.contextmanager
 def route_chart(chart):
-    """Route everything inside on this locked sail chart (None, or a chart with no lock: none)."""
-    ok = CR.locked(chart)
+    """Route everything inside on this sail chart (locked or the boat's current one; None: none)."""
+    ok = CR.routable(chart)
     tok = _RUN_CHART.set(CR.Rule(ok) if ok else None)
     try:
         yield
@@ -855,7 +857,12 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     def polar_sail(tws, twa):
         """The polar's sail here: the crossover table's call, or under a gear loss the fastest
         REMAINING sail (the cert-optimal one has no curve in the filtered inventory; the rebuilt
-        envelope already prices it)."""
+        envelope already prices it). With a sail chart (#501) the polar's fastest sail by its
+        own curves, never the crossover table (which only names one with no per-sail curves)."""
+        if rule is not None and sail_aware:
+            best = CR.fastest(SP, lambda s: _sail_speed(SP, dom, s, tws, twa, sail_config))[0]
+            if best is not None:
+                return best
         opt = sailplan.optimal_sail(tws, twa, jib_crossovers, sail_config, xo=xo)
         if sail_aware and opt is not None and _sail_polar_key(opt, rated, sail_config) not in dom:
             opt = max(SP, key=lambda s: _sail_speed(SP, dom, s, tws, twa, sail_config), default=None)
@@ -880,7 +887,7 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
                 if okey is not None and _sail_polar_key(s, rated, sail_config) == okey:
                     return sp_env
                 return _sail_speed(SP, dom, s, tws, twa, sail_config)
-        sail, v, kind = CR.choose(here, opt, speed)
+        sail, v, kind = CR.choose(here, opt, speed, prefer_polar=False)
         return (sail, v, up, kind, here)
 
     def chart_step(cur_sail, tws, twa, best, v_best, up):
@@ -2263,8 +2270,9 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
     """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483),
     and its wind + wave limits (`route_limits`, else the ones set by `boat_limits`) with the race's
     override on top (#474). With limits, the result's `limits` says what they did, in words.
-    `sail_chart` (#501): the race-locked sail chart to route on (None: none; KEEP: the one
-    `route_chart` set, if any). With one, the result's `sail_chart` says what it did."""
+    `sail_chart` (#501): the sail chart to route on, the race's lock or the boat's current one
+    (None: none; KEEP: the one `route_chart` set, if any). With one, the result's `sail_chart`
+    says what it did and which chart it was (`label`, `version`, `locked`)."""
     # the boat's stay set for the run: nested runs (the per-model routes) keep them too
     btok = _BOAT_LIMITS.set(RL.clean(route_limits)) if route_limits is not None else None
     lim, lim_from = RL.merge(_BOAT_LIMITS.get(), (definition or {}).get("route_limits"))
@@ -2272,7 +2280,7 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
     if polar is not None:
         sail_chart = None              # another boat's injected polar: our chart isn't its
     if sail_chart is not KEEP:
-        ok = CR.locked(sail_chart)
+        ok = CR.routable(sail_chart)
         ctok = _RUN_CHART.set(CR.Rule(ok) if ok else None)
     else:
         ctok = None
@@ -2390,6 +2398,16 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     def _headline_sail(tws, twa):
         """Per-leg display sail — remapped to the fastest REMAINING sail under a gear-loss
         exclusion (the crossover table doesn't know a sail is out of service)."""
+        if _rule is not None and SP:
+            # #501: with a chart the polar's fastest sail, never the crossover table. A leg whose
+            # rhumb line is tighter (or deeper) than any sail sails it at the polar's own angle
+            dom = _sail_domains(SP)
+            a = min(max(twa, min(d[0] for d in dom.values())), max(d[1] for d in dom.values()))
+            def speed(k):          # a label: every sail on its own curve (a change-down: its
+                return _sail_speed(SP, dom, k, tws, a, sail_config)    # headsail's)
+            s = CR.fastest(SP, speed)[0]
+            if s is not None:
+                return CR.choose(_rule.allowed(tws, a), s, speed, prefer_polar=False)[0]
         s = sailplan.optimal_sail(tws, twa, jib_crossovers, sail_config, xo=xo)
         if s and _gone and _sail_polar_key(s, _rated, sail_config).upper() in _gone and SP:
             s = max(SP, key=lambda k: _sail_speed(SP, _dom, k, tws, twa, sail_config), default=s)
@@ -2645,7 +2663,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         warnings.insert(0, data["warning"])
     chart_summary = None
     if _rule is not None:
-        chart_summary = dict(_tally.summary(), version=_rule.version, label=_rule.label)
+        chart_summary = dict(_tally.summary(), version=_rule.version, label=_rule.label,
+                             locked=_rule.locked)
         # a chart drawn where the polar can't sail it needs fixing: said with the route's warnings
         warnings += [w for w in chart_summary["warnings"] if w not in warnings]
     crit = {}
