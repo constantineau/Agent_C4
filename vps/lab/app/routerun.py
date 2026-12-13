@@ -87,7 +87,7 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                obstacles=None, time_budget_s=None, fallback_tries=None, bbox=None, t_end=None,
                briefing=True, grids=True, on_phase=None, leg_obstacles=None, boat_polar=None,
                offline=False, corrections=None, criticality=False, windfield=None, currents=None,
-               seastate=None, speed_scale=1.0, sail_chart=None, chart_compare=False):
+               seastate=None, speed_scale=1.0, sail_chart=None, chart_compare=False, steps=None):
     """Blocking: build the multi-model wind field, route the course, write the briefing.
 
     `models` are model names or ModelSource instances (the Orin passes cache-first wrappers).
@@ -106,7 +106,8 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
     no model-skill pass, and any corrections are the field's own. `speed_scale` multiplies the
     boat's speed (the Study's "Boat 95%"). `sail_chart` = the race-locked sail chart to route on
     (#501; None: none). `chart_compare` also routes the course once on the polar alone, on the
-    same loaded fields, to say what the chart costs (`compare_chart`)."""
+    same loaded fields, to say what the chart costs (`compare_chart`). `steps` = the per-step route
+    table (#477); None: with the Lab extras (`grids`), so the Orin never pays for it."""
     from .wind import build_windfield
     from shared.boat_polar import NO_POLAR
     binputs = boat_inputs(boat, boat_polar)
@@ -155,6 +156,7 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
                                            time_budget_s=time_budget_s, per_model=per_model,
                                            resolution=resolution, cur=cur, waves=waves,
                                            criticality=criticality,
+                                           steps=grids if steps is None else steps,
                                            sail_chart=(sail_chart if sail_chart is not None
                                                        else optimizer.KEEP), **binputs)
         return wf, cur, waves, result

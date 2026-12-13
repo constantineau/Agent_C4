@@ -692,3 +692,10 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .sc-pts { margin-top: 10px; width: 100%; font-size: 12px; }
 .sc-pts tr.sel td { background: var(--panel2); }
 .sc-imp label { font-size: 13px; }
+/* route steps (#477, routesteps.js) */
+.rs-scroll { overflow: auto; max-height: 360px; max-width: 100%; }
+table.rs-table { font-size: 12px; white-space: nowrap; }
+table.rs-table td, table.rs-table th { padding: 4px 6px; }
+table.rs-table th { position: sticky; top: 0; background: var(--panel2); }
+table.rs-table tr.on td { background: var(--panel2); font-weight: 600; }
+.rs-meteo { display: block; margin: 4px 0; }

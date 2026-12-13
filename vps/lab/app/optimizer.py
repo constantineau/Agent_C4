@@ -2259,12 +2259,14 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
                     leg_obstacles=None, boat_polar=None, tack_cost_s=None, criticality=False,
-                    peel_cost_s=None, peel_hold_tol=None, route_limits=None, sail_chart=KEEP):
+                    peel_cost_s=None, peel_hold_tol=None, route_limits=None, sail_chart=KEEP,
+                    steps=False):
     """`_optimize_course` (below) on the boat's own tack + sail-change costs when given (#305, #483),
     and its wind + wave limits (`route_limits`, else the ones set by `boat_limits`) with the race's
     override on top (#474). With limits, the result's `limits` says what they did, in words.
     `sail_chart` (#501): the race-locked sail chart to route on (None: none; KEEP: the one
-    `route_chart` set, if any). With one, the result's `sail_chart` says what it did."""
+    `route_chart` set, if any). With one, the result's `sail_chart` says what it did.
+    `steps` adds the per-step table (#477, `routesteps`): the Lab asks, the Orin doesn't."""
     # the boat's stay set for the run: nested runs (the per-model routes) keep them too
     btok = _BOAT_LIMITS.set(RL.clean(route_limits)) if route_limits is not None else None
     lim, lim_from = RL.merge(_BOAT_LIMITS.get(), (definition or {}).get("route_limits"))
@@ -2287,7 +2289,7 @@ def optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s=
                 wave_coeffs=wave_coeffs, polar=polar, from_mark=from_mark,
                 exclude_sails=exclude_sails, maneuver_prune_mult=maneuver_prune_mult,
                 sail_config=sail_config, leg_obstacles=leg_obstacles, boat_polar=boat_polar,
-                criticality=criticality)
+                criticality=criticality, steps=steps)
     finally:
         if btok is not None:
             _BOAT_LIMITS.reset(btok)
@@ -2309,7 +2311,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
                     resolution="auto", cur=None, waves=None, helm_factor=1.0,
                     polar_adjustments=None, wave_coeffs=None, polar=None,
                     from_mark=0, exclude_sails=None, maneuver_prune_mult=1.0, sail_config=None,
-                    leg_obstacles=None, boat_polar=None, criticality=False):
+                    leg_obstacles=None, boat_polar=None, criticality=False, steps=False):
     """Route the whole course from its start through every mark to the finish via `wf`.
 
     The polar is the BOAT's (#303): `boat_polar` is its polar block (`boats.polar_for(boat)`:
@@ -2652,6 +2654,14 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         from . import criticality as CRIT
         crit = CRIT.course_bands(wf, P, crit_legs, cur=cur, waves=waves, helm_factor=helm_factor,
                                  wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
+    path_out = [{"lat": p["lat"], "lon": p["lon"], "t": round(p["t"])} for p in full_path]
+    step_rows = None
+    if steps:                  # #477: rebuilt from the final path, after the search
+        from . import routesteps
+        step_rows = routesteps.route_steps(
+            path_out, wf, P, legs=legs, leg_end_idx=leg_end_idx, sail_plan=sail_seq, cur=cur,
+            waves=waves, wind_over_water=_wind_over_water, polar_speed=_polar_speed,
+            nearby_wind=_nearby_wind)
     return {
         "available": True, "course_id": cid,
         "safety": safety,                  # #242: can this route be frozen, deployed, sent as GPX?
@@ -2682,7 +2692,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "isochrones": isochrones,
         "laylines": laylines,
         "candidate_paths": candidate_paths,
-        "path": [{"lat": p["lat"], "lon": p["lon"], "t": round(p["t"])} for p in full_path],
+        "path": path_out,
         "windfield": wf.status(),
         "obstacles": dict((_obstacle_summary(obstacles, leg_obstacles) if leg_obstacles
                            else obstacles.summary() if obstacles is not None
@@ -2695,6 +2705,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         **({"criticality": crit} if criticality else {}),
         # #501: the locked sail chart this route followed, and what it did (None = no chart)
         **({"sail_chart": chart_summary} if chart_summary is not None else {}),
+        **({"steps": step_rows} if steps else {}),     # #477: one row per router step (Lab)
     }
 
 
