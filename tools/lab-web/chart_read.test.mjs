@@ -105,3 +105,14 @@ test("wiring: the chart has the strip, scale, pointer, slider and the map before
   assert.match(shell, /MapView\.addMenuItem\("copy-position"/, "and the map menu");
   assert.match(shell, /drawCourseMap\("baseMap"/, "the course before any route");
 });
+
+test("review fixes: no readout without a map, no scale from a leftover map, labels kept on the map", () => {
+  const sh = read("shell.js"), app = read("app.js"), html = read("index.html");
+  assert.match(sh, /function activeMap\(\) \{\s*\n\s*const el = S\.show && \$\(S\.show\);\s*\n\s*if \(!el \|\| !el\.classList\.contains\("on"\)\) return null;/,
+    "a map that isn't showing is not the active one");
+  assert.match(sh, /bar\.hidden = !map/, "the readout bar hides with no map");
+  assert.ok(html.includes('id="chartRead" class="chart-read" hidden'));
+  assert.ok(!sh.includes("Move over the chart"), "touch wording");
+  assert.match(app, /off the map = clipped/, "course labels that would leave the map count as a collision");
+  assert.match(app, /Shell\.syncChart\(\);\s+\/\/ the chart shows the course too/, "Course & Marks edits redraw the chart");
+});

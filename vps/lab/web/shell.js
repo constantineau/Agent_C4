@@ -100,7 +100,7 @@ const Shell = (function () {
     S.show = show;
     document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
     paintEmpty();
-    if (show === "baseMap") drawBase();
+    if (show === "baseMap") drawBase(); else hideCardMap(-1);
     paintTop(); paintStrip(); paintScale(); pointer(null);
   }
 
@@ -131,22 +131,36 @@ const Shell = (function () {
     const ok = !!(c && hasPositions(c));
     const el = $("baseMap");
     if (el) el.classList.toggle("on", ok);
+    // Course & Marks: the chart shows this course, so its own map in the card steps aside
+    const onCourse = S.sec === "course";
+    hideCardMap(ok && onCourse ? cs.indexOf(c) : -1);
     if (!ok) {
-      if (empty && d) empty.textContent = "No marks placed yet. Add them in Prep, Course & Marks.";
+      if (empty && d) paintEmpty('No marks placed yet. <a href="#course">Place them in Course &amp; Marks</a>.');
+      paintScale(); pointer(null);
       return;
     }
-    const key = id + "|" + JSON.stringify(c);
-    if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) return;
+    const st = onCourse && typeof stationPicks === "function" ? stationPicks(d) || [] : [];
+    const key = id + "|" + JSON.stringify(c) + "|" + JSON.stringify(st);
+    if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) { paintScale(); pointer(null); return; }
     S.baseKey = key;
-    drawCourseMap("baseMap", c, []);                         // app.js: the Course & Marks drawing
+    drawCourseMap("baseMap", c, st);                         // app.js: the Course & Marks drawing
     bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
     pointer(null);
     setTimeout(paintScale, 120);
   }
 
+  function hideCardMap(ci) {
+    let tag = $("chartCourseCss");
+    if (!tag) { tag = document.createElement("style"); tag.id = "chartCourseCss"; document.head.appendChild(tag); }
+    tag.textContent = ci >= 0 ? `#map${ci}.coursemap { display: none; }` : "";
+  }
+
   // ---- what the chart reads out (chartread.js) ----
   const Read = { routeMap: null, R: null, t: null, bound: typeof WeakSet !== "undefined" ? new WeakSet() : null };
+  // The map the chart is showing now; null when it shows none (no leftover map from another race).
   function activeMap() {
+    const el = S.show && $(S.show);
+    if (!el || !el.classList.contains("on")) return null;
     if (S.show === "optMap") return Read.routeMap;
     if (S.show === "baseMap") return (typeof Lab !== "undefined" && Lab._courseMaps && Lab._courseMaps.baseMap) || null;
     if (S.show === "monMap") return (typeof Mon !== "undefined" && Mon.map) || null;
@@ -171,7 +185,7 @@ const Shell = (function () {
   function pointer(ll) {
     const el = $("chartPtr");
     if (!el) return;
-    if (!ll) { el.textContent = activeMap() ? "Move over the chart, or tap it" : ""; return; }
+    if (!ll) { el.textContent = activeMap() ? "Tap for position" : ""; return; }
     let txt = ChartRead.fmtLatLon(ll.lat, ll.lng);
     if (S.show === "optMap" && Read.R && Read.R.wind_grid) {
       const w = ChartRead.windAt(Read.R.wind_grid, Read.t, ll.lat, ll.lng);
@@ -180,7 +194,8 @@ const Shell = (function () {
     el.textContent = txt;
   }
   function paintScale() {
-    const box = $("chartScale"), map = activeMap();
+    const box = $("chartScale"), map = activeMap(), bar = $("chartRead");
+    if (bar) bar.hidden = !map;                              // no map, no readout bar
     if (!box) return;
     let sb = null;
     try {

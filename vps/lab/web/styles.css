@@ -775,7 +775,7 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .chart-read { flex: none; display: flex; align-items: center; gap: 14px; min-height: 36px; padding: 4px 14px;
   background: var(--panel); border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow: hidden; }
 .chart-scale { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.chart-scale[hidden] { display: none; }
+.chart-scale[hidden], .chart-read[hidden] { display: none; }
 .chart-scale i { display: inline-block; height: 8px; border: 2px solid var(--ink); border-top: 0; }
 .chart-ptr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-strip { flex: none; display: flex; overflow-x: auto; background: var(--panel); border-top: 1px solid var(--line);

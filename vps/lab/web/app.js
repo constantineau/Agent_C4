@@ -1248,6 +1248,7 @@ function paintCourse() {
     <button id="saveCourseBtn" onclick="saveCourse()">Save course</button>
     <button class="mini" onclick="saveAndGameplan()">Save and route →</button>`;
   (d.courses || []).forEach((c, i) => drawCourseMap("map" + i, c, stationPicks(d)));
+  if (typeof Shell !== "undefined") Shell.syncChart();   // the chart shows the course too (shell.js)
   syncDirty();
 }
 function courseEditCard(c, ci) {
@@ -1493,8 +1494,9 @@ function drawCourseMap(id, course, stations, fitStations) {
   // label goes right of its pin, else left, else is hidden until hovered/tapped. Re-run after every
   // zoom/pan so zooming in brings labels back.
   const declutter = () => {
-    const kept = [];
-    const hits = (r) => kept.some((k) => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2);
+    const kept = [], box = map.getContainer().getBoundingClientRect();
+    const hits = (r) => kept.some((k) => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2)
+      || r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom;   // off the map = clipped
     pins.slice().sort((a, b) => a._cmPrio - b._cmPrio).forEach((mk) => {
       const t = mk.getTooltip(), el = t && t.getElement();
       if (!el) return;
@@ -1511,7 +1513,7 @@ function drawCourseMap(id, course, stations, fitStations) {
     });
   };
   map.on("zoomend moveend resize", declutter);
-  if (pts.length) map.fitBounds(pts, { padding: [42, 42], maxZoom: 12 });
+  if (pts.length) map.fitBounds(pts, { paddingTopLeft: [42, 42], paddingBottomRight: [120, 42], maxZoom: 12 });   // labels sit right
   else { map.setView([20, 0], 2); L.popup().setLatLng([20, 0]).setContent("No positions yet. Fill in the marks below.").openOn(map); }   // no venue default (#312)
   setTimeout(() => { try { map.invalidateSize(); declutter(); } catch (e) {} }, 80);   // settle tiles after the innerHTML layout
 }
