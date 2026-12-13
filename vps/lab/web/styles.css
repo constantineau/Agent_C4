@@ -191,7 +191,7 @@ button.mini:hover { border-color: var(--accent); }
 /* marks table: scroll sideways inside the card instead of running off it (#79) */
 .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 .marktable th, .marktable td { padding: 6px 4px; }
-.marktable .cin { width: 100px; }
+.marktable .cin { width: 118px; }   /* Inter is wider than Saira: room for -82.916417 */
 .cstack { display: flex; flex-direction: column; gap: 4px; }
 .finedit { font-size: var(--fs-sm); margin: 12px 0 4px; padding: 8px 10px; border: 1px solid var(--line);
   border-radius: 8px; }
@@ -237,7 +237,7 @@ button.mini:hover { border-color: var(--accent); }
 .routemap .mv-cc .cc-scrub input[type=range] { width: 230px; vertical-align: middle; }
 .routemap .mv-cc #mvTime { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
 .mv-canvas { will-change: transform; }
-.cin { width: 92px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line);
+.cin { width: 104px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line);
   background: var(--panel2); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 td select, .finedit select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px; font-size: var(--fs-sm); }
