@@ -111,6 +111,31 @@ def test_tack_time_in_a_cross_current_keeps_the_routers_heading():
     assert any(a["hdg"] != b["hdg"] for a, b in zip(old, r["steps"]))
 
 
+def test_mark_rounding_boards_carry_no_current(monkeypatch):
+    """The router sails and prices a rounding board on the forecast wind, no drift: the table
+    must not take a 2 kn current off it (that read ~2 kn low, with the apparent wind off)."""
+    d = F.course([(LAT0 + 0.05, LON0), (LAT0 + 0.05, LON0 + 0.07), (LAT0, LON0)])
+    for m in d["courses"][0]["marks"]:
+        m["rounding"] = "starboard"
+    cur, wf = CUR.ConstantCurrent(45.0, 2.0), F.steady(12.0, 270.0)   # along the first board
+    seen = {}
+    real = RS.route_steps
+    monkeypatch.setattr(RS, "route_steps", lambda *a, **k: seen.update(k) or real(*a, **k))
+    r = O.optimize_course(d, "c", 0, wf, polar=P, avoid=False, cur=cur, time_budget_s=300,
+                          emit_exploration=False, steps=True)
+    st, flags = r["steps"], seen["no_current"]
+    corner = [st[k] for k in range(len(st) - 1) if flags[k + 1]]
+    assert len(corner) >= 2
+    for s in corner:
+        assert s["bsp"] == pytest.approx(s["target"], rel=0.03), s
+        assert s["twa"] == round(abs(((270 - s["hdg"]) + 180) % 360 - 180))     # forecast wind
+    # read with the current taken off, a board along the current comes out ~2 kn slow
+    old = real(r["path"], wf, P, hdg_in=seen["hdg_in"], legs=r["legs"],
+               leg_end_idx=r["leg_end_idx"], cur=cur, wind_over_water=O._wind_over_water,
+               polar_speed=O._polar_speed)
+    assert any(abs(old[k]["bsp"] - st[k]["bsp"]) > 1.0 for k in range(len(st) - 1) if flags[k + 1])
+
+
 def test_without_steps_the_route_is_unchanged():
     for cur in (None, CUR.ConstantCurrent(45.0, 0.8), CUR.ConstantCurrent(90.0, 2.0)):
         a = _route(F.persistent(10.0, 350.0, 6.0), cur=cur, steps=False)

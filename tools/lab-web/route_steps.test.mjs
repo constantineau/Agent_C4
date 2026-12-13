@@ -111,3 +111,15 @@ test("the real slider moves: the step it's on lights up (MapView.onTime)", () =>
   t.H.setTime(T0 + 2000, "replay");     // the Debrief replay cursor isn't this route
   assert.equal(lit.length, n);
 });
+
+test("tap a step between frames: the tapped row stays lit until the slider moves on", () => {
+  const { t, lit, rsPick } = onMap();
+  rsPick(1);                            // T0 + 1800: the slider snaps to the T0 frame (step 0's)
+  assert.equal(t.MV.time().t, T0);
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="1"]', "on"]);
+  t.MV.setFrame(2);
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="2"]', "on"]);
+  t.MV.setFrame(1);                     // back on T0 by the slider: its own step
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="0"]', "on"]);
+});
+

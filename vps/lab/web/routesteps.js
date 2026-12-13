@@ -28,21 +28,28 @@ function rsSection(r) {
     `<td>${esc(f ? f(s[k], s) : (s[k] == null ? "—" : s[k]))}</td>`).join("")}</tr>`).join("");
   return `<details class="rail-sec rs-sec"><summary>Steps (${st.length})</summary>
     ${rsMeteogram(st)}
-    <div class="legs-head"><span class="muted" style="font-size:11px">Tap a step to set the map's time.</span>
+    <div class="legs-head"><span class="t-sm muted">Tap a step to set the map's time.</span>
       <button class="mini" onclick="rsExportCsv()" title="Every step as a spreadsheet file.">⬇ CSV</button></div>
     <div class="rs-scroll"><table class="legs rs-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
   </details>`;
 }
 
 // the map's time slider to the frame nearest the step (setFrame moves the thumb and tells the
-// map's time listeners, MapView.onTime)
+// map's time listeners, MapView.onTime). The tapped row stays lit on that frame, even when the
+// frame's time falls in another step; moving the slider off it lets the slider pick again.
+let rsPin = null;           // {i, t}: the tapped row, and the frame time the tap set
 function rsPick(i) {
   const r = Opt.result, s = r && r.steps && r.steps[i];
   if (!s) return;
+  rsPin = null;
   rsMark(i);
   if (typeof MapView === "undefined") return;
-  const k = rsNearest((r.wind_grid && r.wind_grid.times) || [], s.t);
-  if (k >= 0 && typeof MapView.setFrame === "function") MapView.setFrame(k);
+  const times = (r.wind_grid && r.wind_grid.times) || [];
+  const k = rsNearest(times, s.t);
+  if (k >= 0 && typeof MapView.setFrame === "function") {
+    rsPin = { i, t: times[k] };
+    MapView.setFrame(k);
+  }
 }
 
 // the step being sailed at time t (the last one starting at or before it), or -1
@@ -60,7 +67,10 @@ function rsMark(i) {
 if (typeof MapView !== "undefined" && typeof MapView.onTime === "function") {
   MapView.onTime((t, source) => {
     const st = typeof Opt !== "undefined" && Opt.result && Opt.result.steps;
-    if (source === "route" && st && t != null) rsMark(rsStepAt(st, t));
+    if (source !== "route" || !st || t == null) return;
+    if (rsPin && rsPin.t === t) { rsMark(rsPin.i); return; }
+    rsPin = null;
+    rsMark(rsStepAt(st, t));
   });
 }
 
@@ -92,7 +102,7 @@ function rsExportCsv() {
 // meteogram: one strip per series that has data, on a shared time axis. Wind strip carries the
 // direction as a label every few hours. Gust and pressure aren't downloaded, so they aren't drawn.
 function rsMeteogram(steps) {
-  const W = 320, H = 46, L = 34, R = 6, T0 = steps[0].t, T1 = steps[steps.length - 1].t;
+  const W = 340, H = 64, L = 44, R = 8, FS = 14, T0 = steps[0].t, T1 = steps[steps.length - 1].t;
   if (!(T1 > T0)) return "";
   const x = (t) => L + (W - L - R) * (t - T0) / (T1 - T0);
   const strips = [["Wind kn", "tws", "var(--accent)"], ["Waves m", "hs", "#4aa3ff"], ["Current kn", "cur_drift", "#3ecf8e"]]
@@ -101,23 +111,23 @@ function rsMeteogram(steps) {
   const out = strips.map(([label, k, col], si) => {
     const pts = steps.filter((s) => s[k] != null);
     const hi = Math.max(...pts.map((s) => s[k]), k === "tws" ? 5 : 0.5);
-    const y = (v) => 4 + (H - 10) * (1 - v / hi);
+    const y = (v) => FS + 4 + (H - 2 * FS - 10) * (1 - v / hi);
     const line = pts.map((s, i) => `${i ? "L" : "M"}${x(s.t).toFixed(1)},${y(s[k]).toFixed(1)}`).join("");
     let dirs = "";
-    if (k === "tws") {                 // the wind's direction, ~6 labels along the strip
-      const every = Math.max(1, Math.floor(pts.length / 6));
+    if (k === "tws") {                 // the wind's direction, ~5 labels along the strip
+      const every = Math.max(1, Math.floor(pts.length / 5));
       dirs = pts.filter((s, i) => i % every === 0 && s.twd != null).map((s) =>
-        `<text x="${x(s.t).toFixed(1)}" y="${H - 1}" font-size="8" text-anchor="middle" fill="var(--muted)">${s.twd}°</text>`).join("");
+        `<text x="${x(s.t).toFixed(1)}" y="${H - 1}" font-size="${FS}" text-anchor="middle" fill="var(--muted)">${s.twd}°</text>`).join("");
     }
     return `<g transform="translate(0,${si * H})">
-      <text x="2" y="11" font-size="9" fill="var(--muted)">${label}</text>
-      <text x="${L - 3}" y="${y(hi) + 8}" font-size="8" text-anchor="end" fill="var(--muted)">${Math.round(hi * 10) / 10}</text>
-      <line x1="${L}" y1="${H - 6}" x2="${W - R}" y2="${H - 6}" stroke="var(--line)"/>
+      <text x="${L + 4}" y="${FS}" font-size="${FS}" fill="var(--muted)">${label}</text>
+      <text x="${L - 4}" y="${y(hi) + FS / 2}" font-size="${FS}" text-anchor="end" fill="var(--muted)">${Math.round(hi * 10) / 10}</text>
+      <line x1="${L}" y1="${H - FS - 6}" x2="${W - R}" y2="${H - FS - 6}" stroke="var(--line)"/>
       <path d="${line}" fill="none" stroke="${col}" stroke-width="1.5"/>${dirs}</g>`;
   }).join("");
-  const h = strips.length * H + 12;
+  const h = strips.length * H + FS + 4;
   const ticks = [0, 0.5, 1].map((f) => { const t = T0 + f * (T1 - T0);
-    return `<text x="${x(t).toFixed(1)}" y="${h - 1}" font-size="8" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}" fill="var(--muted)">${rsHm(t)}</text>`; }).join("");
+    return `<text x="${x(t).toFixed(1)}" y="${h - 1}" font-size="${FS}" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}" fill="var(--muted)">${rsHm(t)}</text>`; }).join("");
   return `<svg class="rs-meteo" viewBox="0 0 ${W} ${h}" width="100%" role="img" aria-label="Wind, waves and current along the route">${out}${ticks}</svg>
-    <div class="muted" style="font-size:11px">Along the route. No gusts or pressure (not downloaded).</div>`;
+    <div class="t-sm muted">Along the route. No gusts or pressure (not downloaded).</div>`;
 }

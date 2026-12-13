@@ -43,8 +43,8 @@ function debAgeTable(w) {
     const a = (r.age_h || {})[m];
     return `<td>${a == null ? "no data" : a + " h old"}</td>`;
   }).join("")}</tr>`).join("");
-  return `<details style="margin-top:4px"><summary class="muted" style="font-size:12px">Age by race hour</summary>
-    <table class="fleet-tbl" style="margin-top:4px"><thead><tr><th>Race hour</th>${head}</tr></thead><tbody>${body}</tbody></table></details>`;
+  return `<details class="mt-4"><summary class="t-sm muted">Age by race hour</summary>
+    <table class="mt-4 fleet-tbl"><thead><tr><th>Race hour</th>${head}</tr></thead><tbody>${body}</tbody></table></details>`;
 }
 
 // How far the best route's wind was from our own logged wind (#416): one short line, or nothing.
@@ -58,7 +58,7 @@ function debWeatherRow(r) {
   const w = r.oracle_weather || {};
   if (!w.summary) return "";
   return `<div class="dep-row">${DEB_ROW}Weather used</b> ${esc(w.summary)}
-    ${w.note ? `<div class="muted" style="font-size:12px">${esc(w.note)}</div>` : ""}${debAgeTable(w)}</div>` + debVsLogRow(w);
+    ${w.note ? `<div class="t-sm muted">${esc(w.note)}</div>` : ""}${debAgeTable(w)}</div>` + debVsLogRow(w);
 }
 
 // The weather row plus the time-lost rows. `oldRow` is the tab's own single "Time lost" row,
@@ -77,7 +77,7 @@ function debBasisRows(r, oldRow) {
       + (fe ? `<div class="dep-row">${DEB_ROW}${check === "rough" ? "Forecast (rough)" : real ? "Forecast" : "Two forecasts"}</b> The plan's route ${esc(fe)}`
         + (said && took ? ` <span class="muted">(said ${esc(said)}, took ${esc(took)})</span>` : "") + "</div>" : "");
   } else {
-    lost = (oldRow || "") + (reg.split_note ? `<div class="dep-row muted" style="font-size:12px">${esc(reg.split_note)}</div>` : "");
+    lost = (oldRow || "") + (reg.split_note ? `<div class="t-sm dep-row muted">${esc(reg.split_note)}</div>` : "");
   }
   return debWeatherRow(r) + lost;
 }

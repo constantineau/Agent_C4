@@ -79,11 +79,13 @@ def _water_step(gx, gy, dt_h, cx, cy, hdg):
     return max(0.0, (gx - cx * dt_h) * ux + (gy - cy * dt_h) * uy)
 
 
-def route_steps(path, wf, P, *, hdg_in=None, legs=(), leg_end_idx=(), sail_plan=None, cur=None, waves=None,
+def route_steps(path, wf, P, *, hdg_in=None, no_current=None, legs=(), leg_end_idx=(), sail_plan=None, cur=None, waves=None,
                 wind_over_water=None, polar_speed=None, nearby_wind=None):
     """The step table for a routed course. `path` = the result's path ([{lat, lon, t}]), `P` the
     polar the router sailed on, `hdg_in[k]` the heading the router sailed INTO path[k] (None: a
-    calm wait; no list: worked out from the geometry, all of the step drifting), `legs` / `leg_end_idx` / `sail_plan` the result's own.
+    calm wait; no list: worked out from the geometry, all of the step drifting), `no_current[k]`
+    True when the step INTO path[k] was sailed without the current (a mark-rounding board: the
+    router prices those on the forecast wind, no drift), `legs` / `leg_end_idx` / `sail_plan` the result's own.
     `wind_over_water(tws, twd, set, drift)` and `polar_speed(P, tws, twa)` are the router's
     (passed in so the numbers are the router's). `nearby_wind(wf, lat, lon, t)` = its borrowed
     wind where the forecast has none."""
@@ -133,7 +135,8 @@ def route_steps(path, wf, P, *, hdg_in=None, legs=(), leg_end_idx=(), sail_plan=
                 coslat = max(0.1, math.cos(math.radians(lat)))
                 gx, gy = (q["lon"] - lon) * 60.0 * coslat, (q["lat"] - lat) * 60.0
                 cog, sog = LL.course(gx / dt_h, gy / dt_h)
-                cx, cy = LL.vec(cset, cdrift) if cdrift and cdrift > 0.01 else (0.0, 0.0)
+                drifts = bool(cdrift and cdrift > 0.01) and not (no_current and no_current[k + 1])
+                cx, cy = LL.vec(cset, cdrift) if drifts else (0.0, 0.0)
                 if hdg_in is not None:       # the router's own heading on this step
                     hdg = hdg_in[k + 1]
                     bsp = 0.0 if hdg is None else _water_step(gx, gy, dt_h, cx, cy, hdg) / dt_h
@@ -145,7 +148,7 @@ def route_steps(path, wf, P, *, hdg_in=None, legs=(), leg_end_idx=(), sail_plan=
                     row["hdg"] = round(hdg) % 360
                     if tws is not None:
                         wt, wd = (wind_over_water(tws, twd, cset, cdrift)
-                                  if wind_over_water and cdrift and cdrift > 0.01 else (tws, twd))
+                                  if wind_over_water and drifts else (tws, twd))
                         signed = _wrap180(wd - hdg)
                         twa = abs(signed)
                         aws, awa = _apparent(wt, twa, bsp)

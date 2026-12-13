@@ -6,9 +6,11 @@
   <title>C4 Performance Lab</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700;800&family=Saira:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
 </head>
 <body>
   <!-- shared team login -->
@@ -45,6 +47,7 @@
       <a href="#polar" data-phase="debrief">Polar</a>
       <a href="#router" data-phase="debrief">Router check</a>
     </nav>
+    <button id="themeBtn" class="ghost" type="button">Dusk</button>
     <button class="ghost" onclick="logout()">Sign out</button>
   </header>
 
@@ -67,6 +70,7 @@
   <script src="/maphooks.js"></script>
   <script src="/mapview.js"></script>
   <script src="/criticality.js"></script>
+  <script src="/reverselines.js"></script>
   <script src="/plume.js"></script>
   <script src="/monitor-geo.js"></script>
   <script src="/app.js"></script>

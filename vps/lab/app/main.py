@@ -515,6 +515,8 @@ async def optimize(body: dict):
     from .wind import corrections as wind_corr
     corrections = wind_corr.normalize(body.get("corrections"))      # #384 manual per-model fix
     criticality = bool(body.get("criticality"))          # #379: time-loss band (opt-in, slower)
+    if body.get("reverse_lines"):                         # #479: reverse isochrone lines (opt-in)
+        criticality = "both" if criticality else "lines"
     from . import jobs
 
     def _work(progress):

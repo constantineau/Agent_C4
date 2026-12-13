@@ -2062,8 +2062,10 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
             return None
         tt += d / kn * 3600.0
         extra += d
+        # hdg_in / corner ride the final path only (the step table, #477): a rounding board is
+        # sailed and priced without the current
         steps.append({"lat": round(b[0], 5), "lon": round(b[1], 5), "t": tt,
-                      "hdg_in": _bearing(*a, *b)})
+                      "hdg_in": _bearing(*a, *b), "corner": True})
         if tack:
             tt += TACK_COST_S
     if not steps:
@@ -2330,7 +2332,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     `avoid` is set, one is built from the course bbox + this race's zones + island marks. `source`
     (Natural Earth vs NOAA ENC) and `safety_depth` (the active boat draft + margin) flow into it.
     `leg_obstacles` (optional) is one ObstacleField per routed leg, used in place of `obstacles` for
-    that leg. `criticality` (opt-in, #379) adds the per-leg time-loss grid (`criticality.py`).
+    that leg. `criticality` (opt-in, #379) adds the per-leg time-loss grid (`criticality.py`);
+    "lines" / "both" add the reverse isochrone lines (#479, shore only).
     With neither given and `avoid` set, both are built here (`geo.build_leg_fields`): land,
     zones and island disks on every leg, an island's rounding barrier only on the leg that rounds it
     (#141), so a course passing the same island twice, once each way, doesn't wall itself off."""
@@ -2653,17 +2656,20 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         chart_summary = dict(_tally.summary(), version=_rule.version, label=_rule.label)
         # a chart drawn where the polar can't sail it needs fixing: said with the route's warnings
         warnings += [w for w in chart_summary["warnings"] if w not in warnings]
-    crit = None
-    if criticality and not land_failed:        # no land check: no band either
+    crit = {}
+    if criticality:      # #379 band / #479 reverse lines; no land check: none either
         from . import criticality as CRIT
-        crit = CRIT.course_bands(wf, P, crit_legs, cur=cur, waves=waves, helm_factor=helm_factor,
-                                 wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
+        crit = CRIT.course_result(criticality, wf, P, None if land_failed else crit_legs,
+                                  start_epoch, t, complete=incomplete is None,
+                                  cur=cur, waves=waves, helm_factor=helm_factor,
+                                  wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
     path_out = [{"lat": p["lat"], "lon": p["lon"], "t": round(p["t"])} for p in full_path]
     step_rows = None
     if steps:                  # #477: rebuilt from the final path, after the search
         from . import routesteps
         step_rows = routesteps.route_steps(
-            path_out, wf, P, hdg_in=[p.get("hdg_in") for p in full_path], legs=legs,
+            path_out, wf, P, hdg_in=[p.get("hdg_in") for p in full_path],
+            no_current=[bool(p.get("corner")) for p in full_path], legs=legs,
             leg_end_idx=leg_end_idx, sail_plan=sail_seq, cur=cur, waves=waves,
             wind_over_water=_wind_over_water, polar_speed=_polar_speed, nearby_wind=_nearby_wind)
     return {
@@ -2705,8 +2711,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "obstacle_steps_avoided": sum(l.get("blocked_steps", 0) for l in legs),
         "timed_out": timed_out,
         **({"crosses_180": True} if crosses_180 else {}),   # path lons run past 180 (#436)
-        # #379: time lost off the best route, per leg — only when asked for (opt-in, slower)
-        **({"criticality": crit} if criticality else {}),
+        # #379 time lost off the best route / #479 reverse lines — only when asked (opt-in, slower)
+        **crit,
         # #501: the locked sail chart this route followed, and what it did (None = no chart)
         **({"sail_chart": chart_summary} if chart_summary is not None else {}),
         **({"steps": step_rows} if steps else {}),     # #477: one row per router step (Lab)
