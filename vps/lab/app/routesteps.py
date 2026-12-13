@@ -1,10 +1,12 @@
 """Per-step route table (#477): one row per router step along the final route.
 
-Recomputed from the route's own path after the search, never carried on the search nodes: the
-router's speed and heading come back from the geometry of each step (the ground step minus the
-current's drift over it is the step through the water, the same way `route_leg` built it), the
-wind, current and sea state are sampled where the router sampled them (the step's start), and
-the sail comes from the route's sail plan. Lab only: the Orin re-route never asks for it.
+Recomputed from the route's own path after the search, never carried on the search nodes. The
+heading is the router's own (each final path point keeps the heading sailed into it). The speed
+through the water comes back from the step's geometry: the ground step is the distance sailed
+along that heading plus the current's drift while sailing (a tack or sail change adds clock but
+no drift, as in `route_leg`). Wind, current and sea state are sampled where the router sampled
+them (the step's start), and the sail comes from the route's sail plan. Lab only: the Orin
+re-route never asks for it.
 
 Each row is the step LEAVING that point; the last row is the finish (no heading, no speeds).
 
@@ -62,10 +64,26 @@ def _sail_lookup(sail_plan, legs):
     return lambda _end_t, li: (legs[li].get("sail") if 0 <= li < len(legs) else None)
 
 
-def route_steps(path, wf, P, *, legs=(), leg_end_idx=(), sail_plan=None, cur=None, waves=None,
+def _water_step(gx, gy, dt_h, cx, cy, hdg):
+    """Distance through the water (nm) on a step that went (gx, gy) nm over the ground in `dt_h`,
+    in a current (cx, cy) kn, sailed on heading `hdg`. The router drifts the boat only while it
+    sails: a tack or sail change adds clock with no drift. So the ground step is L along the
+    heading plus s hours of drift, s <= dt_h: solved for L and s. A current along the heading
+    can't tell them apart: then it drifted the whole step."""
+    ux, uy = math.sin(math.radians(hdg)), math.cos(math.radians(hdg))
+    det = ux * cy - uy * cx
+    if abs(det) > 0.02:
+        s = (ux * gy - uy * gx) / det
+        if -1e-3 <= s <= dt_h * 1.001 + 1e-3:
+            return max(0.0, (gx * cy - gy * cx) / det)
+    return max(0.0, (gx - cx * dt_h) * ux + (gy - cy * dt_h) * uy)
+
+
+def route_steps(path, wf, P, *, hdg_in=None, legs=(), leg_end_idx=(), sail_plan=None, cur=None, waves=None,
                 wind_over_water=None, polar_speed=None, nearby_wind=None):
     """The step table for a routed course. `path` = the result's path ([{lat, lon, t}]), `P` the
-    polar the router sailed on, `legs` / `leg_end_idx` / `sail_plan` the result's own.
+    polar the router sailed on, `hdg_in[k]` the heading the router sailed INTO path[k] (None: a
+    calm wait; no list: worked out from the geometry, all of the step drifting), `legs` / `leg_end_idx` / `sail_plan` the result's own.
     `wind_over_water(tws, twd, set, drift)` and `polar_speed(P, tws, twa)` are the router's
     (passed in so the numbers are the router's). `nearby_wind(wf, lat, lon, t)` = its borrowed
     wind where the forecast has none."""
@@ -116,9 +134,14 @@ def route_steps(path, wf, P, *, legs=(), leg_end_idx=(), sail_plan=None, cur=Non
                 gx, gy = (q["lon"] - lon) * 60.0 * coslat, (q["lat"] - lat) * 60.0
                 cog, sog = LL.course(gx / dt_h, gy / dt_h)
                 cx, cy = LL.vec(cset, cdrift) if cdrift and cdrift > 0.01 else (0.0, 0.0)
-                hdg, bsp = LL.course(gx / dt_h - cx, gy / dt_h - cy)
+                if hdg_in is not None:       # the router's own heading on this step
+                    hdg = hdg_in[k + 1]
+                    bsp = 0.0 if hdg is None else _water_step(gx, gy, dt_h, cx, cy, hdg) / dt_h
+                else:
+                    hdg, bsp = LL.course(gx / dt_h - cx, gy / dt_h - cy)
+                    hdg = hdg if bsp >= 0.05 else None
                 row.update(cog=round(cog) % 360, sog=_r(sog, 2), bsp=_r(bsp, 2))
-                if bsp >= 0.05:              # moving through the water (not waiting out a calm)
+                if hdg is not None:          # sailing (not waiting out a calm)
                     row["hdg"] = round(hdg) % 360
                     if tws is not None:
                         wt, wd = (wind_over_water(tws, twd, cset, cdrift)

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { mapLab } from "./map_fake.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.join(here, "..", "..", "vps", "lab", "web");
@@ -74,23 +75,39 @@ test("meteogram: a strip per series with data, and it says gust and pressure are
   assert.equal(rsMeteogram([STEPS[0]]), "");      // one point: no time span
 });
 
-test("tap a step: the slider goes to the nearest frame and the row lights up", () => {
-  const got = [];
-  const r = { steps: STEPS, wind_grid: { times: [T0 - 3600, T0, T0 + 3600] } };
-  const { rsPick, rows } = lab(r, { setFrame: (i) => got.push(i) });
+// ---- with the real map (maphooks.js + mapview.js on a fake Leaflet) ------------------------
+function onMap() {
+  const lit = [];
+  const doc = {
+    querySelectorAll: () => [],
+    querySelector: (sel) => ({ classList: { add: (c) => lit.push([sel, c]) } }),
+  };
+  const R = { steps: STEPS, wind_grid: { times: [T0 - 3600, T0, T0 + 3600], frames: [[], [], []] } };
+  const Opt = { result: R };
+  const t = mapLab(["routesteps.js"], { Opt, esc: (x) => String(x) }, doc);
+  t.MV.render("optMap", R);
+  lit.length = 0;
+  vm.runInContext("this.__p = rsPick;", t.ctx);
+  return { t, lit, rsPick: t.ctx.__p };
+}
+
+test("tap a step: the real slider goes to the nearest frame, and the step lights up", () => {
+  const { t, lit, rsPick } = onMap();
   rsPick(2);
+  assert.deepEqual({ ...t.MV.time() }, { t: T0 + 3600, source: "route" });
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="2"]', "on"]);
   rsPick(0);
-  assert.deepEqual(got, [2, 1]);
-  assert.deepEqual(rows, [['.rs-row[data-i="2"]', "on"], ['.rs-row[data-i="0"]', "on"]]);
+  assert.equal(t.MV.time().t, T0);
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="0"]', "on"]);
 });
 
-test("the slider moves: the step it's on lights up (map hooks)", () => {
-  let fire = null;
-  const { rows } = lab({ steps: STEPS }, { onTime: (fn) => { fire = fn; return () => {}; } });
-  fire(T0 + 2000, "route");
-  fire(T0 + 2000, "replay");             // the Debrief replay cursor isn't this route
-  assert.deepEqual(rows, [['.rs-row[data-i="1"]', "on"]]);
-  const { rsStepAt } = lab({});
-  assert.equal(rsStepAt(STEPS, T0 - 1), -1);
-  assert.equal(rsStepAt(STEPS, T0 + 3600), 2);
+test("the real slider moves: the step it's on lights up (MapView.onTime)", () => {
+  const { t, lit } = onMap();
+  t.MV.setFrame(2);                     // T0 + 3600: the finish row
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="2"]', "on"]);
+  t.MV.setFrame(1);                     // T0: the first step
+  assert.deepEqual(lit.at(-1), ['.rs-row[data-i="0"]', "on"]);
+  const n = lit.length;
+  t.H.setTime(T0 + 2000, "replay");     // the Debrief replay cursor isn't this route
+  assert.equal(lit.length, n);
 });

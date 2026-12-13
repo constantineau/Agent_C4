@@ -1818,10 +1818,13 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     while node is not None:
         if node.get("calm") and node["parent"] is not None:
             calm_s += node["t"] - node["parent"]["t"]
-        path.append({"lat": round(node["lat"], 5), "lon": round(node["lon"], 5), "t": node["t"]})
+        h_in = None if node.get("calm") else node["hdg"]       # heading sailed INTO this point
+        # `hdg_in` rides the final path only (the step table reads it, #477); never in the result
+        path.append({"lat": round(node["lat"], 5), "lon": round(node["lon"], 5), "t": node["t"],
+                     "hdg_in": h_in})
         sails.append(node.get("sail"))
         peels = max(peels, node.get("pl", 0))     # modeled peels accrue monotonically along the path
-        into.append(None if node.get("calm") else node["hdg"])   # heading sailed INTO this point
+        into.append(h_in)
         node = node["parent"]
     path.reverse(); into.reverse(); sails.reverse()
     # the SAILED segments as (k, heading leaving path[k]); a calm wait (#326) isn't sailed, so it
@@ -2059,7 +2062,8 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
             return None
         tt += d / kn * 3600.0
         extra += d
-        steps.append({"lat": round(b[0], 5), "lon": round(b[1], 5), "t": tt})
+        steps.append({"lat": round(b[0], 5), "lon": round(b[1], 5), "t": tt,
+                      "hdg_in": _bearing(*a, *b)})
         if tack:
             tt += TACK_COST_S
     if not steps:
@@ -2659,9 +2663,9 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if steps:                  # #477: rebuilt from the final path, after the search
         from . import routesteps
         step_rows = routesteps.route_steps(
-            path_out, wf, P, legs=legs, leg_end_idx=leg_end_idx, sail_plan=sail_seq, cur=cur,
-            waves=waves, wind_over_water=_wind_over_water, polar_speed=_polar_speed,
-            nearby_wind=_nearby_wind)
+            path_out, wf, P, hdg_in=[p.get("hdg_in") for p in full_path], legs=legs,
+            leg_end_idx=leg_end_idx, sail_plan=sail_seq, cur=cur, waves=waves,
+            wind_over_water=_wind_over_water, polar_speed=_polar_speed, nearby_wind=_nearby_wind)
     return {
         "available": True, "course_id": cid,
         "safety": safety,                  # #242: can this route be frozen, deployed, sent as GPX?

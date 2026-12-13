@@ -37,21 +37,26 @@ def _check_steps_rebuild_path(r, cur=None):
         if dt_h == 0:                  # the path repeats a mark point between legs: no step
             assert s["hdg"] is None and s["bsp"] is None
             continue
-        # through the water on hdg at bsp, then the current's drift: lands on the next point
-        e = s["bsp"] * math.sin(math.radians(s["hdg"]))
-        n = s["bsp"] * math.cos(math.radians(s["hdg"]))
+        # bsp is the step's average through the water (tack time included), on the router's
+        # heading; the rest of the ground step is the current's drift for s <= the step's time
+        coslat = math.cos(math.radians(s["lat"]))
+        gx, gy = (q["lon"] - s["lon"]) * 60 * coslat, (q["lat"] - s["lat"]) * 60
+        if s["hdg"] is None:
+            rx, ry = gx, gy
+        else:
+            sail_nm = s["bsp"] * dt_h
+            rx = gx - sail_nm * math.sin(math.radians(s["hdg"]))
+            ry = gy - sail_nm * math.cos(math.radians(s["hdg"]))
+        cx = cy = 0.0
         if cur is not None:
             cs, cd = cur.current_at(s["lat"], s["lon"], s["t"])
-            e += cd * math.sin(math.radians(cs))
-            n += cd * math.cos(math.radians(cs))
-        x0, y0 = _xy(s["lat"], s["lon"])
-        lat1 = s["lat"] + n * dt_h / 60.0
-        x1 = x0 + e * dt_h
-        coslat = math.cos(math.radians(s["lat"]))
-        lon1 = s["lon"] + (x1 - x0) / (60.0 * coslat)
-        # within rounding (bsp 0.01 kn, hdg 1°) over the step
-        tol_nm = 0.02 + s["bsp"] * dt_h * math.radians(1.0)
-        assert math.hypot((lon1 - q["lon"]) * 60 * coslat, (lat1 - q["lat"]) * 60) < tol_nm, (k, s)
+            cx, cy = cd * math.sin(math.radians(cs)), cd * math.cos(math.radians(cs))
+        c2 = cx * cx + cy * cy
+        drift_h = (rx * cx + ry * cy) / c2 if c2 else 0.0
+        assert -0.01 <= drift_h <= dt_h + 0.01, (k, s, drift_h, dt_h)
+        # within rounding (bsp 0.01 kn, hdg 1 deg) over the step
+        tol_nm = 0.02 + (s["bsp"] or 0) * dt_h * math.radians(1.0)
+        assert math.hypot(rx - drift_h * cx, ry - drift_h * cy) < tol_nm, (k, s)
     last = st[-1]
     assert last["hdg"] is None and last["bsp"] is None and last["sail"] is None
 
@@ -85,8 +90,29 @@ def test_in_a_current_heading_is_through_the_water_and_cog_over_the_ground():
     assert s["cog"] != s["hdg"] and s["sog"] != s["bsp"]
 
 
+def test_tack_time_in_a_cross_current_keeps_the_routers_heading():
+    """A tack adds clock with no drift (route_leg): the table must not put that clock's drift
+    into the heading. 60 s tacks, 2 kn cross current: every board on the router's angle."""
+    cur = CUR.ConstantCurrent(90.0, 2.0)
+    wf = F.steady(12.0, 0.0)
+    r = O.optimize_course(WL, "c", 0, wf, polar=P, avoid=False, cur=cur, time_budget_s=300,
+                          emit_exploration=False, steps=True, tack_cost_s=60)
+    assert r["total_tacks"] >= 1
+    _check_steps_rebuild_path(r, cur)
+    beat = [s for s in r["steps"] if s["twa"] is not None and s["twa"] < 90]
+    run = [s for s in r["steps"] if s["twa"] is not None and s["twa"] >= 90]
+    assert max(s["twa"] for s in beat) - min(s["twa"] for s in beat) <= 3, beat
+    assert max(s["twa"] for s in run) - min(s["twa"] for s in run) <= 5, run
+    # the tack steps are slower on average (tack time in them), never faster than the polar
+    assert all(s["bsp"] <= s["target"] * 1.01 for s in beat + run)
+    # the old reading (all of the step drifting) bent a tack step's heading off the router's
+    old = RS.route_steps(r["path"], wf, P, legs=r["legs"], leg_end_idx=r["leg_end_idx"], cur=cur,
+                         wind_over_water=O._wind_over_water, polar_speed=O._polar_speed)
+    assert any(a["hdg"] != b["hdg"] for a, b in zip(old, r["steps"]))
+
+
 def test_without_steps_the_route_is_unchanged():
-    for cur in (None, CUR.ConstantCurrent(45.0, 0.8)):
+    for cur in (None, CUR.ConstantCurrent(45.0, 0.8), CUR.ConstantCurrent(90.0, 2.0)):
         a = _route(F.persistent(10.0, 350.0, 6.0), cur=cur, steps=False)
         b = _route(F.persistent(10.0, 350.0, 6.0), cur=cur, steps=True)
         assert "steps" not in a
