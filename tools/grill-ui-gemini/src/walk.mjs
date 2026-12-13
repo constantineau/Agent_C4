@@ -57,13 +57,15 @@ export function screenFor(url, app) {
 }
 
 /**
- * The page guard for a walk: GETs go through (mocks answered), every other request is blocked
+ * The guard for a walk, on the whole browser context: GETs go through (mocks answered), every other request is blocked
  * and recorded. With a route fixture, the Find route POST and its status poll are answered from
  * it instead (still nothing reaches the Lab).
  */
-export async function guardWalk(page, { writes, errors, routeFixture = null, acting, postReads = [] }) {
-  page.on("pageerror", (e) => errors.push(e.message.slice(0, 300)));
-  await page.route("**/*", (route) => {
+export async function guardWalk(context, { writes, errors, routeFixture = null, acting, postReads = [] }) {
+  // On the CONTEXT, before any page opens: popups and new tabs get the same block. (Service
+  // workers, which could send past it, are blocked when the context is made.)
+  context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message.slice(0, 300))));
+  await context.route("**/*", (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const m = req.method();
@@ -249,10 +251,10 @@ export async function walkTask({ browser, task, model, meter, ctx, dir, labUrl, 
   const system = walkSystem(ctx, persona, task);
   const writes = [];
   let acting = false;
-  const bctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 1, isMobile: true, hasTouch: true, userAgent: IPAD_UA });
+  const bctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 1, isMobile: true, hasTouch: true, userAgent: IPAD_UA, serviceWorkers: "block" });
   try {
+    await guardWalk(bctx, { writes, errors: out.page_errors, routeFixture, acting: () => acting, postReads: task.post_reads ?? [] });
     const page = await bctx.newPage();
-    await guardWalk(page, { writes, errors: out.page_errors, routeFixture, acting: () => acting, postReads: task.post_reads ?? [] });
     if (task.app === "lab") {
       await bctx.addInitScript((t) => sessionStorage.setItem("c4lab.token", t), token);
       await page.goto(`${labUrl}/${task.start?.hash ?? ""}`, { waitUntil: "domcontentloaded", timeout: 30000 });

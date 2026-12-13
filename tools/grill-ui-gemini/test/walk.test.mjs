@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { launchBrowser } from "../src/capture.mjs";
+import { guard, launchBrowser } from "../src/capture.mjs";
 import { describeBoat, loadContext, pickRace, raceForTimeline } from "../src/context.mjs";
 import { estimateReview, estimateWalk } from "../src/estimate.mjs";
 import { FindingsError, checkFindings, parseFindings, parseStep, reportMd } from "../src/findings.mjs";
@@ -60,20 +60,31 @@ test("findings name their persona (the call's, not the model's) and heuristic", 
   assert.deepEqual([g.task, g.state], ["nav-route", "task nav-route step 2"]);
 });
 
-test("dedup: the same problem from two personas is one finding, worst severity, both personas", () => {
+test("dedup: the same defect from two personas is one finding, worst severity, both personas", () => {
   const base = { screen: "console", size: "all", state: "all", suggested_fix: "", security: false, file: "", line: 0, task: "" };
   const merged = dedupFindings([
-    { ...base, title: "Boat speed number too small to read in glare", evidence: "BSP 7.2 at 14 px", severity: "minor", persona: "trimmer", heuristic: "other" },
-    { ...base, title: "Boat speed number is too small to read", evidence: "the 7.2 boat speed", severity: "blocker", persona: "helm", heuristic: "C4-14PX" },
+    { ...base, title: "Boat speed number too small to read in glare", evidence: "BSP tile: '7.2' at 14 px", severity: "minor", persona: "trimmer", heuristic: "other" },
+    { ...base, title: "Boat speed number is too small to read", evidence: "the BSP tile '7.2' is 14 px grey", severity: "blocker", persona: "helm", heuristic: "C4-14PX" },
     { ...base, title: "Red used for a normal state", evidence: "TWS tile red at 12 kn", severity: "major", persona: "helm", heuristic: "C4-RED" },
-    { ...base, screen: "lab-polar", title: "Boat speed number too small to read in glare", evidence: "x", severity: "minor", persona: "newcrew", heuristic: "N1" },
-    { ...base, title: "Boat speed number too small to read in glare", evidence: "x", severity: "minor", persona: "helm", heuristic: "N1", task: "helm-next-mark" },
+    { ...base, screen: "lab-polar", title: "Boat speed number too small to read in glare", evidence: "BSP tile: '7.2' at 14 px", severity: "minor", persona: "newcrew", heuristic: "N1" },
+    { ...base, title: "Boat speed number too small to read in glare", evidence: "BSP tile: '7.2' at 14 px", severity: "minor", persona: "newcrew", heuristic: "N1", task: "helm-next-mark" },
   ]);
   assert.equal(merged.length, 4);
   const bsp = merged[0];
   assert.deepEqual([bsp.severity, bsp.personas, bsp.persona, bsp.heuristic, bsp.merged], ["blocker", ["trimmer", "helm"], "trimmer, helm", "C4-14PX", 2]);
-  assert.equal(bsp.evidence, "the 7.2 boat speed"); // the fuller evidence wins
+  assert.equal(bsp.evidence, "the BSP tile '7.2' is 14 px grey"); // the fuller evidence wins
   assert.ok(similarity("boat speed", "Boat speed!") === 1 && similarity("", "x") === 0);
+});
+
+test("dedup: different defects on the same thing stay apart, from one persona or two", () => {
+  const base = { screen: "console", size: "all", state: "all", severity: "major", suggested_fix: "", security: false, file: "", line: 0, task: "", heuristic: "N1" };
+  const small = { ...base, title: "Boat speed too small", evidence: "BSP tile '7.2' at 12 px", persona: "helm" };
+  const missing = { ...base, title: "Boat speed missing", evidence: "BSP tile '7.2' has no target next to it", persona: "trimmer" };
+  assert.equal(dedupFindings([small, missing]).length, 2); // two personas, different complaint
+  assert.equal(dedupFindings([small, { ...small, title: "Boat speed too small at night" }]).length, 2); // one persona: never merged
+  // same complaint, different element (evidence)
+  assert.equal(dedupFindings([small, { ...small, persona: "trimmer", evidence: "the TWS tile '18.4' at 12 px" }]).length, 2);
+  assert.equal(dedupFindings([small, { ...small, persona: "trimmer" }]).length, 1);
 });
 
 test("walker replies: actions checked, a bad one is an error", () => {
@@ -178,7 +189,8 @@ before(async () => {
   server = createServer((req, res) => {
     if (req.method !== "GET") posts.push(`${req.method} ${req.url}`);
     res.writeHead(200, { "Content-Type": "text/html" });
-    res.end(pageHtml);
+    // a popup / new tab that writes as soon as it opens
+    res.end(req.url.startsWith("/popup") ? "<!doctype html><script>fetch('/api/deploy/push',{method:'POST',body:'{}'}); navigator.sendBeacon('/api/beacon','x')</script>popup" : pageHtml);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -290,11 +302,6 @@ test("a reply cut off by the output cap keeps the findings before the cut", () =
   assert.throws(() => parseFindings('{"findings": [ {"title": "C", "evid', "c"), FindingsError);
 });
 
-test("dedup keeps different things apart even when the complaint is the same", () => {
-  const base = { screen: "console", size: "all", state: "all", severity: "major", evidence: "e", suggested_fix: "", security: false, file: "", line: 0, task: "", heuristic: "C4-14PX" };
-  const out = dedupFindings([{ ...base, title: "Boat speed number too small", persona: "helm" }, { ...base, title: "Wind speed number too small", persona: "trimmer" }]);
-  assert.equal(out.length, 2);
-});
 
 test("walk: a control the page re-rendered is still tapped where it was", async (t) => {
   if (!browser) return t.skip("no Chromium");
@@ -351,4 +358,38 @@ test("walkthroughs: a setup failure after the review is recorded, not thrown", a
   assert.match(res2.error, /no chromium/);
   assert.equal(closed, false); // never launched in the first case
   assert.deepEqual(await runWalkthroughs({ tasks: [] }), { walked: [], error: null });
+});
+
+const POPUP_PAGE = `<!doctype html><button style="width:200px;height:60px" onclick="window.open('/popup')">Open</button>
+<a href="/popup?tab" target="_blank" style="display:block;width:200px;height:60px">New tab</a>`;
+
+test("walk: a popup or new tab a tap opens can't write either", async (t) => {
+  if (!browser) return t.skip("no Chromium");
+  for (const target of ["e1", "e2"]) {
+    posts.length = 0;
+    const r = await run({ id: `popup-${target}`, goal: "x", success: "y" }, scripted([{ thought: "tap", action: "click", target }, { thought: "", action: "done" }]), undefined, 15, POPUP_PAGE);
+    await new Promise((res) => setTimeout(res, 300));
+    assert.deepEqual(posts, [], `${target}: nothing reaches the server`);
+    assert.equal(r.status, "reached-write", target);
+    assert.match(r.reached_write, /POST \/api\/deploy\/push/);
+  }
+});
+
+test("capture guard: popups and new tabs are blocked too; service workers off", async (t) => {
+  if (!browser) return t.skip("no Chromium");
+  posts.length = 0;
+  pageHtml = POPUP_PAGE;
+  const ctx = await browser.newContext({ serviceWorkers: "block" });
+  const blocked = [];
+  await guard(ctx, { blocked, errors: [] });
+  const page = await ctx.newPage();
+  await page.goto(base);
+  const popup = ctx.waitForEvent("page");
+  await page.click("button");
+  await (await popup).waitForLoadState();
+  await page.click("a");
+  await page.waitForTimeout(800);
+  await ctx.close();
+  assert.deepEqual(posts, []);
+  assert.ok(blocked.includes("POST /api/deploy/push"), blocked.join(","));
 });

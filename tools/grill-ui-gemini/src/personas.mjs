@@ -108,15 +108,16 @@ export function canonHeuristic(h) {
 // ---- dedup across personas ----
 
 const STOP = new Set("a an the is are be to of in on at for and or not no it its this that with as by from too very".split(" "));
-// Words every UI finding uses: they say nothing about WHICH thing is wrong, so they don't count
-// ("boat speed too small" and "wind speed too small" are two findings).
-const GENERIC = new Set("too small tiny large big number numbers text label labels button buttons tile tiles shows shown show display displayed missing low contrast unclear hard read readable unreadable size font color colour hidden screen".split(" "));
-const words = (s) => new Set(String(s ?? "").toLowerCase().replace(/[^a-z0-9%°.]+/g, " ").split(" ").filter((w) => w.length > 1 && !STOP.has(w) && !GENERIC.has(w)));
+// Words every UI finding uses. They say nothing about WHICH thing is wrong, so the evidence
+// comparison leaves them out; the title comparison keeps them, because they say WHAT is wrong
+// ("boat speed too small" and "boat speed missing" are two defects).
+const GENERIC = new Set("small tiny large big number numbers text label labels button buttons tile tiles shows shown show display displayed missing low contrast unclear hard read readable unreadable size font color colour hidden screen px pt".split(" "));
+const words = (s, dropGeneric) => new Set(String(s ?? "").toLowerCase().replace(/[^a-z0-9%°.]+/g, " ").split(" ").filter((w) => w.length > 1 && !STOP.has(w) && !(dropGeneric && GENERIC.has(w))));
 
-/** Jaccard overlap of two texts' words, 0..1. */
-export function similarity(a, b) {
-  const A = words(a);
-  const B = words(b);
+/** Jaccard overlap of two texts' words, 0..1. `dropGeneric` leaves out the generic UI words. */
+export function similarity(a, b, dropGeneric = false) {
+  const A = words(a, dropGeneric);
+  const B = words(b, dropGeneric);
   if (!A.size || !B.size) return 0;
   let n = 0;
   for (const w of A) if (B.has(w)) n += 1;
@@ -126,11 +127,13 @@ export function similarity(a, b) {
 const RANK = { blocker: 0, major: 1, minor: 2 };
 
 /**
- * Merge findings that are the same problem on the same screen: same screen (and same task, if
- * any) and titles alike (or titles somewhat alike and title+evidence alike). The merged one keeps the worst severity and
- * the fullest evidence, and lists every persona that found it.
+ * Merge what several personas found as ONE defect. Only findings from different personas merge
+ * (one persona's findings are already one per problem), and only on the same screen and task
+ * when both the titles (the complaint, all words) and the evidence (the element, generic words
+ * left out) are alike. The merged one keeps the worst severity and the fullest evidence, and
+ * lists every persona that found it.
  */
-export function dedupFindings(findings, { titleMin = 0.5, titleSome = 0.25, bothMin = 0.45 } = {}) {
+export function dedupFindings(findings, { titleMin = 0.6, evidenceMin = 0.3 } = {}) {
   const out = [];
   for (const f of findings) {
     const fp = f.personas ?? (f.persona ? [f.persona] : []);
@@ -138,8 +141,9 @@ export function dedupFindings(findings, { titleMin = 0.5, titleSome = 0.25, both
       (g) =>
         g.screen === f.screen &&
         (g.task ?? "") === (f.task ?? "") &&
-        (similarity(g.title, f.title) >= titleMin ||
-          (similarity(g.title, f.title) >= titleSome && similarity(`${g.title} ${g.evidence}`, `${f.title} ${f.evidence}`) >= bothMin)),
+        !fp.some((p) => g.personas.includes(p)) &&
+        similarity(g.title, f.title) >= titleMin &&
+        similarity(g.evidence, f.evidence, true) >= evidenceMin,
     );
     if (!twin) {
       out.push({ ...f, personas: [...new Set(fp)] });
