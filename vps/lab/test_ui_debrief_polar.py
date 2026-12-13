@@ -35,7 +35,7 @@ check("debRunRecording asks with askModal when the recording is already debriefe
       "x.debrief" in run and "askModal(" in run and run.index("askModal(") < run.index("apiPost("))
 check("cancel stops before anything is posted", re.search(r'if \(go !== "yes"\) return;', run))
 card = fn("debRecordingsCard") + fn("debRecRows")   # the rows are shared with Practice sails (#322)
-check("Open sits at least 8 px from Re-run", "margin-left:8px" in card)
+check("Open sits at least 8 px from Re-run", "margin-left:8px" in card or re.search(r'class="[^"]*\bml-8\b[^"]*"[^>]*>Open<', card))
 
 print("#97 Debrief:")
 check("G61 the YB race id box is a text input (dark style applies)",
