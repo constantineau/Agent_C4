@@ -18,6 +18,8 @@
         spec.pane                          "under" = below the route exploration, wind and current
                                            (where the time-loss band sits); "over" (default) = on top.
         spec.followTime                    redraw when the route time slider moves (info.t).
+        spec.replacesRoute                 while shown, the plain route line goes invisible (its
+                                           hover tip stays): the layer draws the route (#480).
       Register before the map renders (at file load) so the checkbox and pane order apply.
 
    2. Map menu — MapView.addMenuItem(id, {label, run(lat, lon, R), when(R)?})

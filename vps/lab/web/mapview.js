@@ -328,9 +328,11 @@ const MapView = (function () {
         .bindTooltip("Direct course", { sticky: true }));
     }
 
-    // the optimized (sailed) route on top
+    // the optimized (sailed) route on top; a styled route layer (#480, routeline.js) draws it
+    // instead, and this one stays invisible for its hover tip
+    const styled = MapHooks.layerList().some((h) => h.replacesRoute && MapHooks.shown(h, R));
     items.push(L.polyline(R.path.map((p) => [p.lat, p.lon]),
-      { color: "#111", weight: 3, opacity: 0.9 }).bindTooltip("Best route", { sticky: true }));
+      { color: "#111", weight: styled ? 8 : 3, opacity: styled ? 0 : 0.9 }).bindTooltip("Best route", { sticky: true }));
 
     // sail-change chips ON the track — the 2g sail_plan carries the real peel points ({sail,lat,lon,t});
     // the per-leg fallback form has no positions and simply draws nothing here.
@@ -475,7 +477,11 @@ const MapView = (function () {
         d.querySelectorAll('input[type="checkbox"][data-k]').forEach((el) =>
           el.addEventListener("change", () => toggle(el.dataset.k, el.checked)));
         d.querySelectorAll('input[type="checkbox"][data-hook]').forEach((el) =>
-          el.addEventListener("change", () => { MapHooks.setOn(el.dataset.hook, el.checked); refreshHook(el.dataset.hook); }));
+          el.addEventListener("change", () => {
+            const h = MapHooks.setOn(el.dataset.hook, el.checked);
+            refreshHook(el.dataset.hook);
+            if (h && h.replacesRoute) buildRoute();
+          }));
         const ws = d.querySelector("[data-windmode]");
         if (ws) ws.addEventListener("change", () => { windMode = ws.value; windLayer.redraw(); });
         const fl = d.querySelector("[data-follow]");
