@@ -18,7 +18,7 @@ function lab(boat = { boat_id: "b1", draft_m: 2 }) {
     document: { getElementById: () => ({ value: ctx.value }) },
     apiGet: async () => ({ json: async () => ({ boat: { ...boat } }) }),
     apiPost: async (url, body) => { posted.push([url, body]); },
-    reloadBoats: async () => {}, renderGameplan: () => {},
+    reloadBoats: async () => {}, renderGameplan: () => {}, renderBoatFields: () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(src + "\nthis.__f = { mhParse, mhControlHtml, optSaveMast };", ctx);
@@ -62,7 +62,7 @@ test("saving sends only the height to the field endpoint, or null to clear it (#
   assert.equal(t.posted.length, 0);                       // out of range: nothing saved
 });
 
-test("Gameplan shows it beside Draft and Helm %, and the page loads the module", () => {
+test("Profile & limits shows it beside Draft and Helm %, and the page loads the module", () => {
   const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
   assert.match(app, /mhControlHtml\(ab\)/);
   const html = fs.readFileSync(path.join(web, "index.html"), "utf8");

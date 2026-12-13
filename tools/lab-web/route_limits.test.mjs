@@ -17,7 +17,7 @@ function lab(values = {}, reply = { ok: true }) {
     Opt: { activeBoat: "b1", def: { race_id: "r1" } },
     document: { getElementById: (id) => (id in values ? { value: values[id] } : null) },
     apiPost: async (url, body) => { posted.push([url, body]); return Object.assign({ json: async () => ({ detail: "nope" }) }, reply); },
-    reloadBoats: async () => {}, renderGameplan: () => {},
+    reloadBoats: async () => {}, renderGameplan: () => {}, renderBoatFields: () => {},
     esc: (s) => String(s).replace(/</g, "&lt;"),
   };
   vm.createContext(ctx);

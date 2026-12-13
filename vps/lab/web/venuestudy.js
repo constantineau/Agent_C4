@@ -30,7 +30,7 @@ function paintVenueStudy() {
       <span class="muted">${esc(s.window_label || "")}</span>
       <span class="muted vs-verdict">${esc(s.verdict || "")}</span></button>`).join("");
   view.innerHTML = `<div class="vs">
-    <div class="card"><h3>Venue study</h3>
+    <div class="card"><h3>Venue &amp; weather</h3>
       <div class="t-sm muted">Which weather model is right at a place, and what the wind is usually like there.
         ${qhelp("We compare each model's past forecasts with the measured wind at nearby stations, in your race window, every year back to 2021. A race near a studied place uses the result for its route automatically.")}</div>
       ${saved ? `<div class="vs-list">${saved}</div>` : ""}
