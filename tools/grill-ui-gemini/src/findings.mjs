@@ -205,8 +205,12 @@ export function numberFindings(findings) {
 /** The human report: public findings by severity, then only a count of security ones. */
 const cell = (s, n = 140) => String(s ?? "").replace(/\s+/g, " ").replace(/\|/g, "/").slice(0, n);
 
-/** The walkthrough table: one row per task. */
-export function taskTable(tasks = []) {
+/**
+ * The walkthrough table: one row per task. report.md is the public report, so a task's own words
+ * (answer, hesitations, errors) are withheld when the task raised a security finding or the
+ * words themselves read like one; they stay in tasks.json.
+ */
+export function taskTable(tasks = [], findings = []) {
   if (!tasks.length) return [];
   const lines = [
     `## Task walkthroughs (${tasks.filter((t) => t.status === "success").length} of ${tasks.length} succeeded)`,
@@ -215,8 +219,13 @@ export function taskTable(tasks = []) {
     "|---|---|---|---|---|",
   ];
   for (const t of tasks) {
-    const result = t.status === "reached-write" ? `reached the write step (${cell(t.reached_write, 60)})` : t.status;
-    const trouble = [t.answer, ...(t.hesitations ?? []).map((h) => `step ${h.n}: ${h.text}`), t.error].filter(Boolean).map((x) => cell(x)).join("; ");
+    const words = [t.answer, ...(t.hesitations ?? []).map((h) => `step ${h.n}: ${h.text}`), t.error].filter(Boolean);
+    const secIds = findings.filter((f) => f.security && f.task === t.id).map((f) => f.id);
+    const withhold = secIds.length > 0 || words.some((w) => looksSecurity(w)) || looksSecurity(t.reached_write);
+    const result = t.status === "reached-write" ? (withhold ? "reached the write step" : `reached the write step (${cell(t.reached_write, 60)})`) : t.status;
+    const trouble = withhold
+      ? `(withheld: security-related${secIds.length ? `, see ${secIds.join(", ")}` : ""}; details in tasks.json and findings.json only)`
+      : words.map((x) => cell(x)).join("; ");
     lines.push(`| \`${t.id}\` ${cell(t.goal, 80)} | ${t.persona} | ${result} | ${t.steps} | ${trouble} |`);
   }
   lines.push("", "Each task's path (a screenshot per step) is in `tasks/<task>/`, its steps in `tasks.json`.", "");
@@ -249,7 +258,7 @@ export function reportMd({ findings, summary, errors = [], tasks = [] }) {
       lines.push("");
     }
   }
-  lines.push(...taskTable(tasks));
+  lines.push(...taskTable(tasks, findings));
   if (sec.length) lines.push(`## Security (${sec.length})`, "", `Ids: ${sec.map((f) => f.id).join(", ")}. Details in findings.json only. They go to the private c4-ops file, never GitHub.`, "");
   if (errors.length) lines.push("## Screens that failed", "", ...errors.map((e) => `- \`${e.screen}\`: ${e.error}`), "");
   return `${lines.join("\n")}\n`;

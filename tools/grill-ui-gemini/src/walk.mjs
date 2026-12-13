@@ -61,8 +61,7 @@ export function screenFor(url, app) {
  * and recorded. With a route fixture, the Find route POST and its status poll are answered from
  * it instead (still nothing reaches the Lab).
  */
-export async function guardWalk(page, { writes, errors, routeFixture = null, armed, postReads = [] }) {
-  const background = new Set();
+export async function guardWalk(page, { writes, errors, routeFixture = null, acting, postReads = [] }) {
   page.on("pageerror", (e) => errors.push(e.message.slice(0, 300)));
   await page.route("**/*", (route) => {
     const req = route.request();
@@ -76,12 +75,12 @@ export async function guardWalk(page, { writes, errors, routeFixture = null, arm
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     }
     if (m !== "GET" && m !== "HEAD") {
-      // Blocked, always. It ends a task only when a step caused it: not a read sent as a POST,
-      // and not something the page already sent on its own before the first step.
+      // Blocked, always. It ends a task when it is sent while a step's action is in progress
+      // (the action and the settle after it), unless it is a read sent as a POST. What the page
+      // sends on its own between steps is background; the same endpoint hit by a step still counts.
       const what = `${m} ${url.pathname}`;
-      const quiet = postReads.some((p) => what.startsWith(p)) || background.has(what);
-      if (!armed()) background.add(what);
-      writes.push({ what, after_action: armed() && !quiet });
+      const quiet = postReads.some((p) => what.startsWith(p));
+      writes.push({ what, after_action: acting() && !quiet });
       return route.abort();
     }
     return route.continue();
@@ -249,11 +248,11 @@ export async function walkTask({ browser, task, model, meter, ctx, dir, labUrl, 
   mkdirSync(taskDir, { recursive: true });
   const system = walkSystem(ctx, persona, task);
   const writes = [];
-  let actionCount = 0;
+  let acting = false;
   const bctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 1, isMobile: true, hasTouch: true, userAgent: IPAD_UA });
   try {
     const page = await bctx.newPage();
-    await guardWalk(page, { writes, errors: out.page_errors, routeFixture, armed: () => actionCount > 0, postReads: task.post_reads ?? [] });
+    await guardWalk(page, { writes, errors: out.page_errors, routeFixture, acting: () => acting, postReads: task.post_reads ?? [] });
     if (task.app === "lab") {
       await bctx.addInitScript((t) => sessionStorage.setItem("c4lab.token", t), token);
       await page.goto(`${labUrl}/${task.start?.hash ?? ""}`, { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -325,13 +324,15 @@ export async function walkTask({ browser, task, model, meter, ctx, dir, labUrl, 
         break;
       }
       const before = writes.length;
-      actionCount += 1;
+      acting = true;
       try {
         await perform(page, step, elements);
         await settle(page, task.app);
       } catch (e) {
         rec.error = e.message.split("\n")[0].slice(0, 200);
         out.hesitations.push({ n, text: `went wrong: ${rec.error}` });
+      } finally {
+        acting = false;
       }
       out.path.push(rec);
       history.push(rec);
@@ -372,4 +373,35 @@ export async function walkTask({ browser, task, model, meter, ctx, dir, labUrl, 
   }
   say(`  task ${task.id} (${task.persona}): ${out.status}${out.reached_write ? ` at ${out.reached_write}` : ""} in ${out.steps} steps, ${out.findings.length} findings`);
   return out;
+}
+
+/**
+ * Walk every task in one browser. Never throws: a setup failure (the replay index, the browser)
+ * comes back as `error`, so a run that already paid for its static review still writes its
+ * outputs. `launch` and `getTimes` can be swapped in tests.
+ */
+export async function runWalkthroughs({ tasks, replayUrl, launch, getTimes = defaultTimes, onTask = () => {}, ...walkArgs }) {
+  const walked = [];
+  if (!tasks.length) return { walked, error: null };
+  let browser;
+  try {
+    const times = tasks.some((t) => t.app === "console") ? await getTimes(replayUrl) : [];
+    browser = await launch();
+    for (const task of tasks) {
+      const t = await walkTask({ ...walkArgs, browser, task, replayUrl, times });
+      walked.push(t);
+      onTask(t);
+    }
+    return { walked, error: null };
+  } catch (e) {
+    return { walked, error: `walkthroughs stopped: ${String(e?.message ?? e).split("\n")[0].slice(0, 300)}` };
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+async function defaultTimes(replayUrl) {
+  const r = await fetch(`${replayUrl}/replay/index`);
+  if (!r.ok) throw new Error(`replay index: HTTP ${r.status}`);
+  return (await r.json()).t;
 }

@@ -14,7 +14,7 @@ import { CostMeter, FakeWalker, budgetedCall, costUsd } from "../src/models.mjs"
 import { CHECKLIST_TEXT, PERSONAS, canonHeuristic, dedupFindings, personasFor, similarity } from "../src/personas.mjs";
 import { systemPrompt, walkStepPrompt, walkSystem } from "../src/prompts.mjs";
 import { SCREENS } from "../src/screens.mjs";
-import { guardWalk, loadTasks, perform, pickTasks, screenFor, startTime, visibleControls, walkTask } from "../src/walk.mjs";
+import { guardWalk, loadTasks, perform, pickTasks, runWalkthroughs, screenFor, startTime, visibleControls, walkTask } from "../src/walk.mjs";
 
 const screen = (id) => SCREENS.find((s) => s.id === id);
 
@@ -140,23 +140,23 @@ test("safety block: every non-GET is blocked; only a step's own writes end a tas
   let handler;
   const page = { on() {}, route: async (_p, h) => (handler = h) };
   const writes = [];
-  let armed = false;
-  await guardWalk(page, { writes, errors: [], armed: () => armed, postReads: ["POST /copilot/"], routeFixture: { eta: "x" } });
+  let acting = false;
+  await guardWalk(page, { writes, errors: [], acting: () => acting, postReads: ["POST /copilot/"], routeFixture: { eta: "x" } });
   const req = (method, url) => {
     const r = { done: "" };
     handler({ request: () => ({ method: () => method, url: () => url }), abort: () => (r.done = "abort"), continue: () => (r.done = "continue"), fulfill: (x) => ((r.done = "fulfill"), (r.body = x.body)) });
     return r;
   };
   assert.equal(req("GET", "http://l/api/races").done, "continue");
-  assert.equal(req("POST", "http://l/api/feedback").done, "abort"); // before any step: background
-  armed = true;
-  assert.equal(req("POST", "http://l/api/feedback").done, "abort");
+  assert.equal(req("POST", "http://l/api/feedback").done, "abort"); // no step acting: background
+  acting = true;
+  assert.equal(req("POST", "http://l/api/feedback").done, "abort"); // same endpoint, during a step: counts
   assert.equal(req("POST", "http://l/copilot/detail").done, "abort");
   assert.equal(req("DELETE", "http://l/api/races/x").done, "abort");
   assert.equal(req("PUT", "http://l/api/boats").done, "abort");
   assert.equal(req("POST", "http://l/api/optimize").done, "fulfill"); // the canned route, in the browser
   assert.equal(JSON.parse(req("GET", "http://l/api/optimize/status?job_id=fixture").body).result.eta, "x");
-  assert.deepEqual(writes.filter((w) => w.after_action).map((w) => w.what), ["DELETE /api/races/x", "PUT /api/boats"]);
+  assert.deepEqual(writes.filter((w) => w.after_action).map((w) => w.what), ["POST /api/feedback", "DELETE /api/races/x", "PUT /api/boats"]);
 });
 
 // ---- the walker in a real browser, against a tiny page ----
@@ -171,13 +171,14 @@ const PAGE = `<!doctype html><meta name=viewport content="width=device-width">
 
 let server;
 let base;
+let pageHtml = PAGE;
 let browser;
 const posts = [];
 before(async () => {
   server = createServer((req, res) => {
     if (req.method !== "GET") posts.push(`${req.method} ${req.url}`);
     res.writeHead(200, { "Content-Type": "text/html" });
-    res.end(PAGE);
+    res.end(pageHtml);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -197,8 +198,10 @@ const scripted = (replies) => {
   let i = 0;
   return { model: "fake", countInput: async () => 1000, walk: async () => ({ text: JSON.stringify(replies[Math.min(i++, replies.length - 1)]), usage: { input: 1000, output: 50 } }) };
 };
-const run = (task, model, meter = new CostMeter("fake", 10), cap = 15) =>
-  walkTask({ browser, task: { app: "lab", persona: "navigator", start: { hash: "" }, ...task }, model, meter, ctx: {}, dir: mkdtempSync(join(tmpdir(), "walk-")), labUrl: base, token: "t", cap, size: "820x1180" });
+const run = async (task, model, meter = new CostMeter("fake", 10), cap = 15, html = PAGE) => {
+  pageHtml = html;
+  return walkTask({ browser, task: { app: "lab", persona: "navigator", start: { hash: "" }, ...task }, model, meter, ctx: {}, dir: mkdtempSync(join(tmpdir(), "walk-")), labUrl: base, token: "t", cap, size: "820x1180" });
+};
 
 test("walk: success, with the check passed, and the controls the walker saw", async (t) => {
   if (!browser) return t.skip("no Chromium");
@@ -306,4 +309,46 @@ test("walk: a control the page re-rendered is still tapped where it was", async 
   await perform(page, { action: "click", target: els[0].id }, els);
   assert.equal(await page.evaluate(() => window.taps), 1);
   await page.close();
+});
+
+test("report: a task's words are withheld when they tie to a security finding", () => {
+  const sum = { started_at: "t", dry_run: true, screens_grilled: 0, shots: 0, tasks_run: 2, cost: { model: "fake", usd: 0, cap_usd: 1 } };
+  const md = reportMd({
+    findings: [{ id: "G1", title: "SECRET-T", screen: "lab-home", size: "all", state: "s", severity: "major", evidence: "SECRET-E", security: true, task: "a", persona: "navigator", heuristic: "other" }],
+    summary: sum,
+    tasks: [
+      { id: "a", goal: "Do A", persona: "navigator", status: "gave-up", steps: 2, answer: "SECRET-ANSWER", hesitations: [{ n: 1, text: "SECRET-HES" }] },
+      { id: "b", goal: "Do B", persona: "navigator", status: "failed", steps: 1, answer: "I saw the team password in the URL", hesitations: [] },
+      { id: "c", goal: "Do C", persona: "navigator", status: "success", steps: 1, answer: "12h", hesitations: [] },
+    ],
+  });
+  assert.doesNotMatch(md, /SECRET|team password/);
+  assert.match(md, /withheld: security-related, see G1/);
+  assert.match(md, /\| 1 \| 12h \|/);
+});
+
+test("walk: a write a step causes ends the task even if the page sent it on its own before", async (t) => {
+  if (!browser) return t.skip("no Chromium");
+  posts.length = 0;
+  // the page POSTs /api/hello at load (background); the walker then taps a button posting the same endpoint
+  const r = await run({ id: "same", goal: "x", success: "y" }, scripted([{ thought: "tap", action: "click", target: "e1" }]), undefined, 15, `<!doctype html><button onclick="fetch('/api/hello',{method:'POST'})">Hello</button><script>fetch('/api/hello',{method:'POST'})</script>`);
+  assert.equal(r.status, "reached-write");
+  assert.equal(r.reached_write, "POST /api/hello");
+  assert.deepEqual(r.background_writes, ["POST /api/hello"]);
+  assert.deepEqual(posts, []);
+});
+
+test("walkthroughs: a setup failure after the review is recorded, not thrown", async () => {
+  let closed = false;
+  const res = await runWalkthroughs({
+    tasks: [{ id: "c", app: "console", persona: "helm" }],
+    replayUrl: "http://127.0.0.1:9",
+    launch: async () => ({ close: async () => (closed = true) }),
+  });
+  assert.deepEqual(res.walked, []);
+  assert.match(res.error, /walkthroughs stopped/);
+  const res2 = await runWalkthroughs({ tasks: [{ id: "c", app: "console" }], getTimes: async () => ["t"], launch: async () => { throw new Error("no chromium"); } });
+  assert.match(res2.error, /no chromium/);
+  assert.equal(closed, false); // never launched in the first case
+  assert.deepEqual(await runWalkthroughs({ tasks: [] }), { walked: [], error: null });
 });

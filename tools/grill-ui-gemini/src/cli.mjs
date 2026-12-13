@@ -13,7 +13,7 @@ import { CostMeter, DEFAULT_MODEL, FakeModel, FakeWalker, GeminiModel, IMAGE_TOK
 import { dedupFindings, personasFor } from "./personas.mjs";
 import { caption, screenPrompt, systemPrompt } from "./prompts.mjs";
 import { SCREENS, SIZES, pickScreens, sourceBlock } from "./screens.mjs";
-import { DEFAULT_STEP_CAP, TASKS_FILE, loadTasks, pickTasks, walkTask } from "./walk.mjs";
+import { DEFAULT_STEP_CAP, TASKS_FILE, loadTasks, pickTasks, runWalkthroughs } from "./walk.mjs";
 
 const DEFAULT_TIMELINE = "/home/constantineau/backups/replay-jul18/timeline-fullrace";
 const CAP_REVIEW = 1.0;
@@ -225,20 +225,18 @@ async function main() {
     }
 
     // 3. Walkthroughs, inside the same cap.
-    const walked = [];
-    if (tasks.length) {
-      const times = consoleTasks ? (await (await fetch(`${replayUrl}/replay/index`)).json()).t : [];
-      const browser = await launchBrowser();
-      try {
-        for (const task of tasks) {
-          const t = await walkTask({ browser, task, model: walker, meter, ctx, dir, labUrl, token, replayUrl, times, size: o["task-size"], cap: stepCap, resolution: o.resolution, routeFixture, say: console.log });
-          walked.push(t);
-          raw.push(...t.findings);
-          log({ task: t.id, status: t.status, steps: t.steps, usd: Number(meter.usd.toFixed(4)), path: t.path });
-        }
-      } finally {
-        await browser.close();
-      }
+    const { walked, error: walkError } = await runWalkthroughs({
+      tasks, replayUrl, launch: launchBrowser, model: walker, meter, ctx, dir, labUrl, token,
+      size: o["task-size"], cap: stepCap, resolution: o.resolution, routeFixture, say: console.log,
+      onTask: (t) => {
+        raw.push(...t.findings);
+        log({ task: t.id, status: t.status, steps: t.steps, usd: Number(meter.usd.toFixed(4)), path: t.path });
+      },
+    });
+    if (walkError) {
+      errors.push({ screen: "walkthroughs", error: walkError });
+      log({ task: "(setup)", error: walkError });
+      console.log(`  ${walkError}`);
     }
 
     // 4. Outputs: findings merged across personas, numbered by severity.
