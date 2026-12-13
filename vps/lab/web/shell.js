@@ -173,8 +173,20 @@ const Shell = (function () {
     rules: "rulesPickRace", monitor: "monPickRace", debrief: "debPickRace", learnings: "learnPickRace",
     sailchart: "scPickRace",
   };
+  // A race the top picker knows but a tab's cached list doesn't: give the tabs the fresh list, so
+  // the tab's picker takes the pick instead of snapping back to a race it knows.
+  function syncTabLists(id) {
+    const fresh = S.races && S.races.some((r) => r.race_id === id) ? S.races : null;
+    if (!fresh) return;
+    const lack = (l) => Array.isArray(l) && !l.some((r) => r.race_id === id);
+    if (typeof Lab !== "undefined" && (!Lab.races || lack(Lab.races))) Lab.races = fresh;
+    if (typeof Opt !== "undefined" && lack(Opt.races)) Opt.races = fresh;
+    if (typeof Dep !== "undefined" && lack(Dep.races)) Dep.races = fresh;
+    if (typeof SCs !== "undefined" && lack(SCs.races)) SCs.races = fresh;
+  }
   async function pickRace(id) {
     if (!id || id === Lab.sel) return;
+    syncTabLists(id);
     const fn = PICKERS[S.sec] && window[PICKERS[S.sec]];
     if (typeof fn === "function") { await fn(id); paintRaces(); return; }
     if (!(await confirmLeave())) { paintRaces(); return; }
@@ -184,7 +196,7 @@ const Shell = (function () {
 
   function start() { loadRaces(); }
 
-  return { MODES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList, onSection, syncChart, toggleWide,
+  return { syncTabLists, MODES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList, onSection, syncChart, toggleWide,
     pickRace, raceChanged, loadRaces, start };
 })();
 

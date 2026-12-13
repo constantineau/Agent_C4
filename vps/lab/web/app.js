@@ -1231,9 +1231,12 @@ async function renderCourse() {
   if (!Lab.sel) pickRace(Lab.races, null);
   if (!Lab.sel) { view.innerHTML = noRaceYet(); return; }
   view.innerHTML = '<div class="loading">Loading course…</div>';
-  try { Lab.editDef = await (await apiGet("/api/races/" + encodeURIComponent(Lab.sel))).json(); }
-  catch (e) { view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
-  if (stale("course")) return;
+  const rid = Lab.sel;            // picking A then B fast: only the race still picked may land
+  let d;
+  try { d = await (await apiGet("/api/races/" + encodeURIComponent(rid))).json(); }
+  catch (e) { if (!stale("course") && Lab.sel === rid) view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
+  if (stale("course") || Lab.sel !== rid) return;
+  Lab.editDef = d;
   paintCourse(); markClean();   // after the paint: courseEditCard fills in an empty start
 }
 /* Render the Course & Marks view from the in-memory Lab.editDef (no server refetch — so edits and
