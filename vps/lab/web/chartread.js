@@ -14,6 +14,9 @@ const ChartRead = (function () {
   const rad = (d) => (d * Math.PI) / 180;
   const deg = (r) => (r * 180) / Math.PI;
   const wrap360 = (d) => ((d % 360) + 360) % 360;
+  // Longitudes across the dateline (#438-#443): -180..180, and the short way from a to b.
+  const wrapLon = (lon) => { const w = ((lon + 180) % 360 + 360) % 360 - 180; return w === -180 && lon > 0 ? 180 : w; };
+  const dLon = (a, b) => wrapLon(b - a);
 
   function distNm(a, b) {
     const p1 = rad(a.lat), p2 = rad(b.lat), dp = p2 - p1, dl = rad(b.lon - a.lon);
@@ -54,7 +57,7 @@ const ChartRead = (function () {
     const s = segAt(path, t);
     if (!s) return null;
     const a = path[s.i], b = path[s.i + 1];
-    return { lat: a.lat + (b.lat - a.lat) * s.f, lon: a.lon + (b.lon - a.lon) * s.f };
+    return { lat: a.lat + (b.lat - a.lat) * s.f, lon: wrapLon(a.lon + dLon(a.lon, b.lon) * s.f) };
   }
 
   // Nearest forecast wind to (lat, lon) in the frame at time t (the frame at or before t).
@@ -74,7 +77,7 @@ const ChartRead = (function () {
     let best = null, bd = Infinity;
     for (const p of frame) {
       if (!p || p.tws == null) continue;
-      const d = (p.lat - lat) ** 2 + ((p.lon - lon) * Math.cos(rad(lat))) ** 2;
+      const d = (p.lat - lat) ** 2 + (dLon(lon, p.lon) * Math.cos(rad(lat))) ** 2;
       if (d < bd) { bd = d; best = p; }
     }
     if (!best || Math.sqrt(bd) > step * 1.5) return null;
@@ -161,7 +164,7 @@ const ChartRead = (function () {
     return Math.round(h / 24) + " days old";
   }
 
-  return { distNm, bearing, fmtLatLon, fmtDeg, segAt, posAt, windAt, frameAt, legAt, pathNm, stripAt,
+  return { wrapLon, dLon, distNm, bearing, fmtLatLon, fmtDeg, segAt, posAt, windAt, frameAt, legAt, pathNm, stripAt,
     scaleBar, cycleEpoch, modelAges, fmtAge };
 })();
 

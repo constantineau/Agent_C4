@@ -108,7 +108,10 @@ const Shell = (function () {
     if (show === "optMap" && !routeShown()) show = "baseMap";
     if (show === "monMap" && !monShown(typeof Mon !== "undefined" ? Mon : null, typeof Lab !== "undefined" ? Lab.sel : null)) show = null;
     S.show = show;
-    document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
+    // the course map shows only once it holds the picked race (not the last race's, while this one loads)
+    const baseReady = S.baseRace != null && typeof Lab !== "undefined" && S.baseRace === Lab.sel;
+    document.querySelectorAll("#chart .chart-map").forEach((el) =>
+      el.classList.toggle("on", el.id === show && (el.id !== "baseMap" || baseReady)));
     paintEmpty();
     if (show === "baseMap") drawBase(); else hideCardMap(-1);
     paintTop(); paintStrip(); paintScale(); pointer(null);
@@ -136,16 +139,18 @@ const Shell = (function () {
     return !!((c.start && c.start.lat != null) || (c.marks || []).some((m) => m.lat != null) || fin);
   }
   async function drawBase() {
+    const gen = S.baseGen = (S.baseGen || 0) + 1;            // only the newest request may draw
     const id = typeof Lab !== "undefined" ? Lab.sel : null;
     const empty = $("chartEmpty");
     const d = id ? await raceDef(id) : null;
-    if (S.show !== "baseMap" || (typeof Lab !== "undefined" && Lab.sel !== id)) return;   // moved on meanwhile
+    if (gen !== S.baseGen || S.show !== "baseMap" || (typeof Lab !== "undefined" && Lab.sel !== id)) return;   // moved on meanwhile
     const cs = (d && d.courses) || [];
     const want = typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.courseId : null;
     const c = cs.find((x) => x.id === want) || cs[0] || null;
     const ok = !!(c && hasPositions(c));
     const el = $("baseMap");
     if (el) el.classList.toggle("on", ok);
+    S.baseRace = ok ? id : null;
     // Course & Marks: the chart shows this course, so its own map in the card steps aside
     const onCourse = S.sec === "course";
     hideCardMap(ok && onCourse ? cs.indexOf(c) : -1);

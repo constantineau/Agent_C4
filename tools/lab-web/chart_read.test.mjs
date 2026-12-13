@@ -156,3 +156,66 @@ test("stale data: forgetting the cache while a fetch is pending neither throws n
   assert.equal((await S.raceDef("r1")).courses[0], "v2", "and the forgotten copy wasn't cached");
   assert.equal((await S.raceDef("r1")).courses[0], "v2", "the new one is");
 });
+
+test("dateline: a segment from 179°E to 179°W goes the short way, not through 0°", () => {
+  const C = cr();
+  const T = 1_800_000_000;
+  const path = [{ lat: 10, lon: 179, t: T }, { lat: 10, lon: -179, t: T + 3600 }];
+  near(C.posAt(path, T + 1800).lon, 180, 1e-9, "halfway is on the dateline");
+  near(C.posAt(path, T + 900).lon, 179.5, 1e-9, "a quarter of the way");
+  near(C.posAt(path, T + 2700).lon, -179.5, 1e-9, "three quarters, normalised to the west");
+  const s = C.stripAt({ path, legs: [{ to: "X", eta_epoch: T + 3600 }] }, T + 1800);
+  near(s.sog, C.distNm(path[0], path[1]), 0.01, "about 118 nm in an hour, not half the world");
+  near(s.hdg, 90, 0.5, "heading east");
+  near(s.toMarkNm, C.distNm(path[0], path[1]) / 2, 0.01, "half the short way to go");
+  const grid = { step_deg: 0.5, times: [T], frames: [[{ lat: 10, lon: -179.9, tws: 9, twd: 90 }]] };
+  assert.equal(C.windAt(grid, T, 10, 179.9).tws, 9, "the grid point across the dateline is the nearest");
+  assert.equal(C.wrapLon(190), -170); assert.equal(C.wrapLon(-190), 170); assert.equal(C.wrapLon(180), 180);
+});
+
+// A tiny page for shell.js: the chart's course map, race switches and slow race fetches.
+function shellPage() {
+  const els = {};
+  const el = (id) => els[id] || (els[id] = { id, hidden: false, textContent: "", innerHTML: "", style: {},
+    dataset: {}, cls: new Set(), classList: { toggle(c, on) { const s = els[id].cls; (on === undefined ? !s.has(c) : on) ? s.add(c) : s.delete(c); },
+      contains(c) { return els[id].cls.has(c); }, add(c) { els[id].cls.add(c); } }, querySelector: () => ({ style: {} }) });
+  const body = { dataset: { mode: "prep" }, classList: { toggle() {} } };
+  const pending = [];
+  const drawn = [];
+  const ctx = {
+    els, drawn, pending, setTimeout: () => 0, Event: function () {},
+    document: { body, head: { appendChild() {} }, getElementById: el, createElement: () => el("style" + Math.random()),
+      querySelectorAll: (q) => (q === "#chart .chart-map" ? ["baseMap", "optMap", "monMap"].map(el) : []), addEventListener() {} },
+    window: { dispatchEvent() {} }, requestAnimationFrame: () => 0,
+    Lab: { sel: "a", editDef: null, _courseMaps: {} }, Opt: { result: null, def: null }, Mon: null,
+    apiGet: (url) => new Promise((res) => pending.push({ url, res })),
+    drawCourseMap: (id, c) => { drawn.push(c.id); ctx.Lab._courseMaps[id] = { on() {}, getSize: () => null }; },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("chartread.js") + read("shell.js") + "\nthis.S = Shell;", ctx);
+  const def = (race, course) => ({ json: async () => ({ race_id: race, courses: [{ id: course, start: { lat: 45, lon: -83 } }] }) });
+  const tick = () => new Promise((r) => setImmediate(r));
+  return { ctx, S: ctx.S, def, tick, on: () => el("baseMap").cls.has("on") };
+}
+
+test("stale data: switching race hides the last race's course until the new one is drawn", async () => {
+  const P = shellPage();
+  P.S.syncChart();
+  P.ctx.pending.shift().res(P.def("a", "course-a")); await P.tick(); await P.tick();
+  assert.ok(P.on(), "race A drawn and shown");
+  P.ctx.Lab.sel = "b"; P.S.forgetDefs(); P.S.syncChart();
+  assert.equal(P.on(), false, "A's map is hidden while B loads");
+  P.ctx.pending.shift().res(P.def("b", "course-b")); await P.tick(); await P.tick();
+  assert.ok(P.on(), "B shown once drawn");
+  assert.deepEqual([...P.ctx.drawn], ["course-a", "course-b"]);
+});
+
+test("stale data: a slow race fetch can't overwrite a newer drawing", async () => {
+  const P = shellPage();
+  P.S.syncChart();                                          // request 1 (slow)
+  P.S.forgetDefs(); P.S.syncChart();                        // a save or tab change: request 2
+  P.ctx.pending[1].res(P.def("a", "new")); await P.tick(); await P.tick();
+  P.ctx.pending[0].res(P.def("a", "old")); await P.tick(); await P.tick();
+  assert.deepEqual([...P.ctx.drawn], ["new"], "the late, older answer is dropped");
+  assert.ok(P.on());
+});
