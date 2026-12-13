@@ -26,13 +26,31 @@ const ReverseLines = (function () {
     return r ? `${h}h${String(r).padStart(2, "0")}` : `${h}h`;
   }
 
+  // epoch seconds -> "12:30" in `tz` (the race's zone, like the rest of the Gameplan), else UTC
+  function clock(epoch, tz) {
+    const opts = { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz || "UTC" };
+    try { return new Intl.DateTimeFormat("en-GB", opts).format(new Date(epoch * 1000)); }
+    catch (e) { opts.timeZone = "UTC"; return new Intl.DateTimeFormat("en-GB", opts).format(new Date(epoch * 1000)); }
+  }
+
+  // a line's label: time left, and the time you'd be on it on the best route's clock
+  // ("1h30 · 12:30"): the line holds only at that time
+  function lineLabel(min, finishEpoch, tz) {
+    const t = label(min);
+    return finishEpoch ? `${t} · ${clock(finishEpoch - Number(min) * 60, tz)}` : t;
+  }
+
+  function raceTz() {
+    try { return typeof optTz === "function" ? optTz() : ""; } catch (e) { return ""; }
+  }
+
   // the Route sidebar's checkbox (next to "Time-loss band")
   function optionHtml() {
     return `<label class="optchk"><input type="checkbox" id="optRevLines"> Reverse lines <span class="muted">(slower)</span></label>`;
   }
 
   // the help text app.js shows next to the checkbox
-  const HELP = "Lines of equal time to finish. On a line, you finish that long after, sailing the best way from there.";
+  const HELP = "Time left to finish, if you're on this line at the time shown.";
 
   function addToBody(body, doc) {
     const d = doc || (typeof document !== "undefined" ? document : null);
@@ -70,11 +88,12 @@ const ReverseLines = (function () {
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#fff";
     ctx.fillStyle = COLOR;
+    const tz = raceTz();
     for (const leg of result.reverse_lines.legs) {
       for (const ln of leg.lines || []) {
         if (ln.path.length < 4) continue;          // tiny bits: no label
         const [la, lo] = mid(ln.path);
-        const p = project(la, lo), t = label(ln.min);
+        const p = project(la, lo), t = lineLabel(ln.min, result.reverse_lines.finish_epoch, tz);
         ctx.strokeText(t, p.x, p.y);
         ctx.fillText(t, p.x, p.y);
       }
@@ -93,7 +112,7 @@ const ReverseLines = (function () {
     if (n) return `<span class="cc-sep"></span><span class="mv-legnote">${n.replace(/[&<>"']/g, "")}</span>`;
     if (!has(result)) return "";
     const step = result.reverse_lines.step_min;
-    return `<span class="cc-sep"></span><span class="mv-legnote" style="color:${COLOR}">Lines: time to finish${step ? `, every ${label(step)}` : ""}</span>`;
+    return `<span class="cc-sep"></span><span class="mv-legnote" style="color:${COLOR}">${HELP}${step ? ` Every ${label(step)}.` : ""}</span>`;
   }
 
   // the map's layer hook (#513), when it's on the page; true if registered
@@ -106,7 +125,7 @@ const ReverseLines = (function () {
 
   register(typeof MapView !== "undefined" ? MapView : null);
 
-  return { has, label, optionHtml, HELP, addToBody, draw, legend, note, register };
+  return { has, label, clock, lineLabel, optionHtml, HELP, addToBody, draw, legend, note, register };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = ReverseLines;

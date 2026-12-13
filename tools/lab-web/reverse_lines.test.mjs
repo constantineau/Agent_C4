@@ -12,7 +12,8 @@ const web = path.join(here, "..", "..", "vps", "lab", "web");
 const require = createRequire(import.meta.url);
 const RL = require(path.join(web, "reverselines.js"));
 
-const R = { reverse_lines: { step_min: 30, legs: [{ leg: 0, to: "Top",
+const FIN = Date.UTC(2026, 6, 18, 14, 0) / 1000;        // 14:00 UTC
+const R = { reverse_lines: { step_min: 30, finish_epoch: FIN, legs: [{ leg: 0, to: "Top",
   lines: [{ min: 90, path: [[44, -82], [44.1, -82], [44.2, -82], [44.3, -82]] },
           { min: 60, path: [[44, -81], [44.1, -81]] }] }] } };
 
@@ -28,6 +29,14 @@ test("labels are short", () => {
   assert.equal(RL.label(60), "1h");
   assert.equal(RL.label(90), "1h30");
   assert.equal(RL.label(125), "2h05");
+});
+
+test("a line's label says when it holds, in the race's zone", () => {
+  assert.equal(RL.lineLabel(90, FIN, ""), "1h30 · 12:30");
+  assert.equal(RL.lineLabel(90, FIN, "America/Detroit"), "1h30 · 08:30", "EDT in July");
+  assert.equal(RL.lineLabel(45, FIN, "Not/AZone"), "45 min · 13:15", "a bad zone falls back to UTC");
+  assert.equal(RL.lineLabel(45, null, ""), "45 min", "no finish time: just the time left");
+  assert.equal(RL.HELP, "Time left to finish, if you're on this line at the time shown.");
 });
 
 test("the checkbox asks for lines only when ticked", () => {
@@ -46,7 +55,7 @@ test("draws every line, labels the long ones", () => {
   assert.equal(calls.filter((c) => c[0] === "moveTo").length, 2);
   assert.equal(calls.filter((c) => c[0] === "lineTo").length, 4);
   const texts = calls.filter((c) => c[0] === "fillText").map((c) => c[1]);
-  assert.deepEqual(texts, ["1h30"]);
+  assert.deepEqual(texts, ["1h30 · 12:30"], "time left, and when you'd be on the line (UTC: no race zone)");
   RL.draw(ctx, () => ({ x: 0, y: 0 }), {});        // nothing to draw: no throw
 });
 
@@ -59,7 +68,7 @@ test("registers on the map's layer hook when there is one", () => {
   assert.ok(h && h.label && h.pane === "under");
   assert.equal(h.when(R), true);
   assert.equal(h.when({}), false);
-  assert.match(h.legend(R), /time to finish, every 30 min/);
+  assert.match(h.legend(R), /Time left to finish, if you're on this line at the time shown\. Every 30 min\./);
   assert.equal(typeof h.draw, "function");
 });
 
