@@ -517,6 +517,8 @@ async def optimize(body: dict):
     from .wind import corrections as wind_corr
     corrections = wind_corr.normalize(body.get("corrections"))      # #384 manual per-model fix
     criticality = bool(body.get("criticality"))          # #379: time-loss band (opt-in, slower)
+    if body.get("reverse_lines"):                         # #479: reverse isochrone lines (opt-in)
+        criticality = "both" if criticality else "lines"
     settings = {"models": model_names, "ensemble_members": ens, "avoid_land": avoid,     # #478
                 "per_model": per_model, "resolution": resolution, "use_waves": use_waves,
                 "use_current": use_current, "corrections": corrections, "criticality": criticality,

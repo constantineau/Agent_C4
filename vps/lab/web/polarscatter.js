@@ -159,7 +159,7 @@ function polScSetMode(m) { PolSc.mode = m; if (typeof paintPolar === "function")
 
 function polScControls() {
   return `<span class="muted">log points:</span> ` + POL_SC_MODES.map(([k, lab]) =>
-    `<label style="cursor:pointer;margin-right:8px"><input type="radio" name="polsc" value="${k}" ${PolSc.mode === k ? "checked" : ""}
+    `<label class="pointer mr-8"><input type="radio" name="polsc" value="${k}" ${PolSc.mode === k ? "checked" : ""}
       onchange="polScSetMode('${k}')"> ${lab}</label>`).join("");
 }
 
@@ -174,14 +174,14 @@ function polScLegend(ctx, data) {
   const last = PolSc.last || { shown: 0, off: 0, extra: 0 };
   const dot = (c) => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${c};margin-right:3px;opacity:.7"></span>`;
   const keys = ctx.mode === "all"
-    ? bands.map((b) => `<span style="white-space:nowrap">${dot(polScColor(b, bands))}${b} kn</span>`).join(" ")
-    : `<span style="white-space:nowrap">${dot(polScColor(ctx.tws, bands))}${ctx.tws} kn</span>`;
+    ? bands.map((b) => `<span class="nowrap">${dot(polScColor(b, bands))}${b} kn</span>`).join(" ")
+    : `<span class="nowrap">${dot(polScColor(ctx.tws, bands))}${ctx.tws} kn</span>`;
   const [kept, total] = polScPooledView(ctx) && sc.kept_pooled != null
     ? [sc.kept_pooled, sc.total_pooled] : [sc.kept, sc.total];
   const thinned = total > kept ? ` A sample of ${kept} from ${total}.` : "";
   const off = last.off ? ` ${last.off} faster than the chart, not drawn.` : "";
   const extra = last.extra ? ` ◇ = saved test.` : "";
-  return `<div class="muted" style="font-size:11px;margin-top:4px">${keys} Dots are logged speeds (${last.shown} shown), same filters.${thinned}${off}${extra}</div>`;
+  return `<div class="t-sm mt-4 muted">${keys} Dots are logged speeds (${last.shown} shown), same filters.${thinned}${off}${extra}</div>`;
 }
 
 // The hook for other point sets (saved debrief tests, #374). Re-registering a name replaces it.

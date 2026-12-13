@@ -43,6 +43,16 @@ aims for, before the rounding. The rounding itself (and its required side) isn't
 straight grid step to the exit standoff could leave the mark on the wrong side.
 
 Opt-in (`optimize_course(..., criticality=True)`): it costs a few seconds per leg.
+
+Reverse isochrone lines (#479, also opt-in: `criticality="lines"`, or `"both"` with the band).
+The reverse run already knows, at each grid point, the latest the boat can leave and still make
+the mark at the route's ETA; from there the rest of the course takes the route's own time. So
+(route finish) - (latest departure) is the time to finish from that point, and lines of equal
+time to finish are Expedition's reverse isochrones. They are contoured on each leg's grid every
+15/30/60/120 min (picked from the route's length, `line_step_min`). Shore only: the Orin's
+re-route never asks for them. The reverse run searches further back for them (`LINES_SPAN_MIN`,
+or a quarter of the leg if longer), so lines reach points well off the best route; points it
+didn't reach get no line.
 """
 from __future__ import annotations
 
@@ -63,6 +73,11 @@ INLINE_PROBES = int(os.environ.get("ROUTE_CRIT_INLINE_PROBES", "30"))
 # a leg whose wind changes more than this over its window is flagged "rough" (see wind_change)
 ROUGH_DIR_DEG = float(os.environ.get("ROUTE_CRIT_ROUGH_DEG", "25"))
 ROUGH_KN = float(os.environ.get("ROUTE_CRIT_ROUGH_KN", "4"))
+# reverse lines (#479): how far behind the best route the reverse run looks (min, at least)
+LINES_SPAN_MIN = float(os.environ.get("ROUTE_REVLINES_SPAN_MIN", "60"))
+# the lines' spacing (min) by the route's length: (up to this many hours, every this many minutes)
+LINE_STEPS = ((4.0, 15), (12.0, 30), (36.0, 60), (math.inf, 120))
+MODES = ("band", "lines", "both")
 # 32 moves: every (a, b) step with |a|, |b| <= 3 and no common factor — headings every ~18 deg
 # at worst, so a reach isn't forced far off its course.
 MOVES = sorted({(a, b) for a in range(-3, 4) for b in range(-3, 4)
@@ -668,11 +683,13 @@ def wind_change(at, slat, slon, dlat, dlon, t0, eta):
 
 def leg_band(wf, P, slat, slon, t0, dlat, dlon, eta, obstacles=None, cur=None, waves=None,
              helm_factor=1.0, wave_coeffs=None, wave_uniform_hs=None, cells=CELLS,
-             cap_min=CAP_MIN, tack_s=None):
+             cap_min=CAP_MIN, tack_s=None, lines=False):
     """The time-loss grid for one leg. `eta` = the forward route's arrival at the mark (the
     reverse run's clock starts there). `tack_s` = seconds a tack/gybe costs (None = the router's,
     `optimizer.tack_cost_s()`: the boat's own on an optimize run). Returns a dict for the map, or
-    None when the grid finds no way from start to mark (blocked, or no wind)."""
+    None when the grid finds no way from start to mark (blocked, or no wind). `lines` (#479): the
+    reverse run looks further back, and the dict adds `to_mark_min`, minutes to the mark from
+    each node (null where the reverse run didn't reach)."""
     from . import optimizer as OPT
     tack_s = OPT.tack_cost_s() if tack_s is None else float(tack_s)
     g = _Grid(slat, slon, dlat, dlon, cells=cells)
@@ -699,7 +716,8 @@ def leg_band(wf, P, slat, slon, t0, dlat, dlon, eta, obstacles=None, cur=None, w
         if t < fmin.get(n, math.inf):
             fmin[n] = t
     fw_dst = fmin.get(dst)
-    margin = cap_min * 60.0 + max(0.0, (fw_dst or float(eta)) - float(eta)) + tack_s + BUCKET_S
+    span_min = max(cap_min, LINES_SPAN_MIN, 0.25 * leg_s / 60.0) if lines else cap_min
+    margin = span_min * 60.0 + max(0.0, (fw_dst or float(eta)) - float(eta)) + tack_s + BUCKET_S
     bw = _reverse(edges, env, speed, dst, float(eta), float(eta) - 3.0 * leg_s, tack_s,
                   vmax=vmax, drift=drift,
                   floor_at=lambda v: fmin[v] - margin if v in fmin else math.inf)
@@ -724,7 +742,9 @@ def leg_band(wf, P, slat, slon, t0, dlat, dlon, eta, obstacles=None, cur=None, w
         n = sum(1 for v in loss if v is not None and v <= b)
         direct = max(g.cell, math.hypot((dlat - slat) * 60.0, (dlon - slon) * g.kx))
         widths[str(b)] = round(n * g.cell * g.cell / direct, 2)
+    extra = {"to_mark_min": _to_mark(g, bw, edges, float(eta))} if lines else {}
     return {
+        **extra,
         "lat0": round(g.lat0, 6), "lon0": round(g.lon0, 6),
         "dlat": round(g.dlat_deg, 7), "dlon": round(g.dlon_deg, 7),
         "nx": g.nx, "ny": g.ny, "cell_nm": round(g.cell, 3),
@@ -739,8 +759,172 @@ def leg_band(wf, P, slat, slon, t0, dlat, dlon, eta, obstacles=None, cur=None, w
     }
 
 
+def _to_mark(g, bw, edges, eta):
+    """Minutes to the mark from each node (row-major from the south-west, None = not reached):
+    eta - the latest departure on either tack. "Here" is within one cell, as for the band: the
+    best of the node and the neighbours it sails straight to (else a beat's grid parity makes a
+    checkerboard and the lines zig-zag)."""
+    late = {}
+    for (n, _s), t in bw.items():
+        if t > late.get(n, -math.inf):
+            late[n] = t
+    out = [None] * (g.nx * g.ny)
+    for (i, j), t in late.items():
+        near = [late[v] for v, _nm, _b in edges.get((i, j), ())
+                if abs(v[0] - i) + abs(v[1] - j) == 1 and v in late]
+        out[j * g.nx + i] = round((eta - max([t] + near)) / 60.0, 1)
+    return out
+
+
+def line_step_min(route_min):
+    """The reverse lines' spacing (min) for a route this long: 15 min up to 4 h, 30 up to 12 h,
+    60 up to 36 h, else 120. Enough lines to read, not a smear."""
+    h = max(0.0, float(route_min or 0.0)) / 60.0
+    return next(step for top, step in LINE_STEPS if h <= top)
+
+
+def contours(vals, nx, ny, levels):
+    """Marching squares over a row-major grid (None = a hole: cells touching one are skipped).
+    Returns {level: [polyline, ...]}, each polyline [(x, y), ...] in grid units (x = column,
+    y = row), joined end to end across cells. A saddle cell is split by its centre value."""
+    out = {}
+    for lev in levels:
+        segs = []
+        for j in range(ny - 1):
+            for i in range(nx - 1):
+                a, b = vals[j * nx + i], vals[j * nx + i + 1]
+                d, c = vals[(j + 1) * nx + i], vals[(j + 1) * nx + i + 1]
+                if a is None or b is None or c is None or d is None:
+                    continue
+                # the cell's edges: key, its two corners (value, point)
+                sides = (("h", i, j, a, b, (i, j), (i + 1, j)),            # bottom
+                         ("v", i + 1, j, b, c, (i + 1, j), (i + 1, j + 1)),  # right
+                         ("h", i, j + 1, d, c, (i, j + 1), (i + 1, j + 1)),  # top
+                         ("v", i, j, a, d, (i, j), (i, j + 1)))            # left
+                cut = {}
+                for k, (kind, ei, ej, v0, v1, p0, p1) in enumerate(sides):
+                    if (v0 >= lev) != (v1 >= lev):
+                        f = (lev - v0) / (v1 - v0)
+                        cut[k] = ((kind, ei, ej),
+                                  (p0[0] + f * (p1[0] - p0[0]), p0[1] + f * (p1[1] - p0[1])))
+                if len(cut) == 2:
+                    segs.append(tuple(cut.values()))
+                elif len(cut) == 4:
+                    # a and c are on one side, b and d on the other: the centre decides which
+                    # pair is joined through the middle
+                    if ((a + b + c + d) / 4.0 >= lev) == (a >= lev):
+                        segs += [(cut[0], cut[1]), (cut[2], cut[3])]     # cut off b, cut off d
+                    else:
+                        segs += [(cut[0], cut[3]), (cut[1], cut[2])]     # cut off a, cut off c
+        out[lev] = _join(segs)
+    return out
+
+
+def _join(segs):
+    """Segments [((key, pt), (key, pt))] sharing edge keys -> polylines [[pt, ...]]."""
+    at = {}
+    for n, (p, q) in enumerate(segs):
+        at.setdefault(p[0], []).append(n)
+        at.setdefault(q[0], []).append(n)
+    used = [False] * len(segs)
+    lines = []
+
+    def walk(n, frm):
+        """Follow segment n leaving through endpoint `frm`: the points past it, in order."""
+        pts = []
+        while True:
+            used[n] = True
+            p, q = segs[n]
+            nxt = q if p[0] == frm else p
+            pts.append(nxt[1])
+            more = [m for m in at[nxt[0]] if not used[m]]
+            if not more:
+                return pts
+            n, frm = more[0], nxt[0]
+
+    for n in range(len(segs)):
+        if used[n]:
+            continue
+        p, q = segs[n]
+        fwd = walk(n, p[0])                    # from p through q onwards
+        back = []
+        more = [m for m in at[p[0]] if not used[m]]
+        if more:
+            back = walk(more[0], p[0])         # from p the other way
+        lines.append(list(reversed(back)) + [p[1]] + fwd)
+    return lines
+
+
+def leg_lines(leg, offset_min, step_min):
+    """One leg's reverse lines: [{min, path: [[lat, lon], ...]}] where the time to finish
+    (`to_mark_min` + `offset_min`, the rest of the course after this mark) is a whole number
+    of `step_min`. Lines of one point are dropped."""
+    vals = [None if v is None else v + offset_min for v in leg["to_mark_min"]]
+    have = [v for v in vals if v is not None]
+    if not have:
+        return []
+    lo = math.ceil(min(have) / step_min) * step_min
+    levels = []
+    lev = lo
+    while lev <= max(have):
+        levels.append(lev)
+        lev += step_min
+    out = []
+    for lev, polys in contours(vals, leg["nx"], leg["ny"], levels).items():
+        for pl in polys:
+            if len(pl) < 2:
+                continue
+            out.append({"min": round(lev), "path": [
+                [round(leg["lat0"] + y * leg["dlat"], 5), round(leg["lon0"] + x * leg["dlon"], 5)]
+                for x, y in pl]})
+    return out
+
+
+LINES_INCOMPLETE = "Reverse lines need a complete route."
+
+
+def course_result(mode, wf, P, legs, start_epoch, finish_epoch, complete=True, **kw):
+    """The route result's keys for an opt-in `mode` (#379, #479): True or "band" -> `criticality`
+    (the time-loss band); "lines" -> `reverse_lines`; "both" -> both. `legs` None (no land check)
+    -> the asked keys with None. Lines: per leg, the time to finish at each node and its contour
+    lines every `step_min`. Never on the boat: the Orin's re-route doesn't ask (RRS 41).
+    `complete` False (the route stopped short of a mark): no lines, just a note. `finish_epoch`
+    is then where the route stalled, and time to that is not time to finish."""
+    mode = "band" if mode is True else mode
+    if mode not in MODES:
+        return {}
+    band, lines = mode in ("band", "both"), mode in ("lines", "both")
+    out = {}
+    if lines and not complete:
+        out["reverse_lines"] = {"note": LINES_INCOMPLETE, "legs": []}
+        lines = False
+        if not band:
+            return out
+    res = course_bands(wf, P, legs, lines=lines, **kw) if legs is not None else None
+    if band:
+        out["criticality"] = None if res is None else dict(
+            res, legs=[{k: v for k, v in lg.items() if k != "to_mark_min"} for lg in res["legs"]])
+    if lines:
+        if res is None:
+            out["reverse_lines"] = None
+            return out
+        step = line_step_min((float(finish_epoch) - float(start_epoch)) / 60.0)
+        rl = []
+        for lg, src in zip(res["legs"], [legs[lg["leg"]] for lg in res["legs"]]):
+            off = (float(finish_epoch) - float(src["eta"])) / 60.0      # the rest of the course
+            ttf = [None if v is None else round(v + off, 1) for v in lg["to_mark_min"]]
+            rl.append({"leg": lg["leg"], "to": lg.get("to"),
+                       "lat0": lg["lat0"], "lon0": lg["lon0"], "dlat": lg["dlat"],
+                       "dlon": lg["dlon"], "nx": lg["nx"], "ny": lg["ny"],
+                       "to_finish_min": ttf,       # row-major from the south-west; null = not reached
+                       "lines": leg_lines(lg, off, step)})
+        out["reverse_lines"] = {"step_min": step, "finish_epoch": round(float(finish_epoch)),
+                                "legs": rl}
+    return out
+
+
 def course_bands(wf, P, legs, cur=None, waves=None, helm_factor=1.0, wave_coeffs=None,
-                 wave_uniform_hs=None, cells=CELLS):
+                 wave_uniform_hs=None, cells=CELLS, lines=False):
     """Bands for every routed leg. `legs` = [{to, slat, slon, t0, dlat, dlon, eta, obstacles}],
     as the optimizer routed them. A leg that fails is left out (logged), never the route."""
     out = []
@@ -749,7 +933,7 @@ def course_bands(wf, P, legs, cur=None, waves=None, helm_factor=1.0, wave_coeffs
             b = leg_band(wf, P, lg["slat"], lg["slon"], lg["t0"], lg["dlat"], lg["dlon"], lg["eta"],
                          obstacles=lg.get("obstacles"), cur=cur, waves=waves,
                          helm_factor=helm_factor, wave_coeffs=wave_coeffs,
-                         wave_uniform_hs=wave_uniform_hs, cells=cells)
+                         wave_uniform_hs=wave_uniform_hs, cells=cells, lines=lines)
         except Exception as exc:  # noqa: BLE001 — a band is a bonus; the route stands without it
             print(f"[criticality] leg {k}: {type(exc).__name__}: {exc}", flush=True)
             b = None

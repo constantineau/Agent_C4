@@ -547,10 +547,10 @@ function ingestCard() {
     <div class="ing-row"><input id="ingLink" placeholder="Or paste a PDF link">
       <button class="mini" onclick="addLink()">Add</button></div>
     <ul id="ingList" class="ing-list"></ul>
-    <div class="ing-row"><label class="muted" style="font-size:12px">Or upload PDFs:</label>
+    <div class="ing-row"><label class="t-sm muted">Or upload PDFs:</label>
       <input type="file" id="ingFiles" multiple accept="application/pdf"></div>
     <button onclick="extractDraft()" id="ingBtn">Read documents →</button>
-    <div id="ingMsg" class="muted" style="font-size:12px;margin-top:8px"></div></div>`;
+    <div id="ingMsg" class="t-sm mt-8 muted"></div></div>`;
 }
 function renderSources() {
   const el = document.getElementById("ingList"); if (!el) return;
@@ -566,7 +566,7 @@ async function discover() {
   const url = document.getElementById("ingUrl").value.trim();
   const cands = document.getElementById("ingCands");
   if (!url) return;
-  cands.innerHTML = '<div class="muted" style="font-size:12px">Searching…</div>';
+  cands.innerHTML = '<div class="t-sm muted">Searching…</div>';
   try {
     const r = await (await apiPost("/api/ingest/discover", { url })).json();
     const list = r.candidates || [];
@@ -574,8 +574,8 @@ async function discover() {
       ? list.slice(0, 12).map((c) =>
         `<div class="cand"><span>${esc(c.label)}</span>
          <button class="mini" onclick="addSource('${esc(c.url)}')">Add</button></div>`).join("")
-      : '<div class="muted" style="font-size:12px">No PDFs found. Paste a link or upload one.</div>';
-  } catch (e) { cands.innerHTML = '<div class="muted" style="font-size:12px">Search failed.</div>'; }
+      : '<div class="t-sm muted">No PDFs found. Paste a link or upload one.</div>';
+  } catch (e) { cands.innerHTML = '<div class="t-sm muted">Search failed.</div>'; }
 }
 async function extractDraft() {
   const msg = document.getElementById("ingMsg");
@@ -785,7 +785,7 @@ function detailActions(d, v) {
     : `<button class="mini" onclick="detailApprove(true)"${hasErrs ? " disabled title='fix the errors first'" : ""}>Approve</button>`;
   return `<div class="dactions">
     <button id="detailSaveBtn" onclick="detailSave()">Save edits</button>
-    ${sign}<span id="detailMsg" class="muted" style="font-size:12px"></span></div>`;
+    ${sign}<span id="detailMsg" class="t-sm muted"></span></div>`;
 }
 function detailHead(d) {
   return `<div class="dhead"><h2>${ein("name", d.name, "Race name")}</h2>
@@ -805,7 +805,7 @@ function detailCourseCard(c, ci) {
     ? `<span class="pill warn">${missing ? missing + " without a position" : ""}${missing && review ? " · " : ""}${review ? review + " to check" : ""}</span>`
     : `<span class="pill ok">all marks placed</span>`;
   return `<div class="card"><h3>Course — ${ein(`courses.${ci}.name`, c.name, "course name")}</h3>
-    <div class="muted" style="margin-bottom:8px">Divisions ${esc((c.applies_to_divisions || []).join(", "))}${
+    <div class="mb-8 muted">Divisions ${esc((c.applies_to_divisions || []).join(", "))}${
       c.distance_nm ? " · " + c.distance_nm + " nm" : ""}</div>
     <div class="dep-row"><a href="#course">Course &amp; Marks →</a>
       <span class="muted">${marks.length} mark${marks.length === 1 ? "" : "s"}${c.finish ? " + finish" : ""}</span> ${warn}</div></div>`;
@@ -818,7 +818,7 @@ function detailDelegated(d) {
   const mods = ((d.rules_profile || {}).modifications || []).length;
   const fleet = (d.fleet || []).length;
   return `<div class="card"><h3>Rules, scoring, checklist &amp; fleet</h3>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">Edit these in their own tabs:</div>
+    <div class="t-sm mb-8 muted">Edit these in their own tabs:</div>
     <div class="dep-grid">
       <div class="dep-row"><a href="#rules">Rules &amp; Checklist →</a> <span class="muted">${mods} rule change${mods === 1 ? "" : "s"}, scoring · ${reqs} checklist item${reqs === 1 ? "" : "s"} (${ipad} to iPad)</span></div>
       <div class="dep-row"><a href="#fleet">Fleet →</a> <span class="muted">${fleet} boat${fleet === 1 ? "" : "s"} and handicaps</span></div>
@@ -866,10 +866,10 @@ function stCardHtml(d) {
       <td>${esc(s.id)}${s.auto ? ' <span class="pill" title="Picked automatically">auto</span>' : ""}</td>
       <td>${esc(s.name || "")}</td><td>${esc(stKind(s.kind))}</td>
       <td>${s.dist_nm != null ? esc(s.dist_nm) + " nm" : ""}</td><td>${live(s)}</td></tr>`).join("");
-  const notes = (St.notes || []).map((n) => `<div class="muted" style="font-size:12px">${esc(n)}</div>`).join("");
+  const notes = (St.notes || []).map((n) => `<div class="t-sm muted">${esc(n)}</div>`).join("");
   const busy = !!St.busy;
   return `<h3>Weather stations</h3>
-    <div class="muted" style="margin-bottom:8px">Using: ${esc(using)}</div>
+    <div class="mb-8 muted">Using: ${esc(using)}</div>
     <div class="dep-row">
       <button class="mini" onclick="stFind()" ${busy ? "disabled" : ""}>${St.busy === "find" ? "Looking…" : "Find stations"}</button>
       <input id="stAddId" placeholder="Station id" style="width:110px" onkeydown="if(event.key==='Enter')stAdd()">
@@ -877,13 +877,13 @@ function stCardHtml(d) {
       ${rows.length ? `<button class="mini" onclick="stCheck()" ${busy ? "disabled" : ""}>${St.busy === "check" ? "Checking…" : "Check live"}</button>` : ""}
     </div>
     ${notes}
-    ${trs ? `<div class="vs-scroll"><table class="legs" style="margin-top:8px"><thead><tr><th></th><th>ID</th>
+    ${trs ? `<div class="vs-scroll"><table class="mt-8 legs"><thead><tr><th></th><th>ID</th>
       <th>Name</th><th>Type</th><th>Away</th><th>Live</th></tr></thead><tbody>${trs}</tbody></table></div>
       <div id="stMap" class="coursemap" style="height:280px;margin-top:10px"></div>` : ""}
-    <div class="dep-row" style="margin-top:8px">
+    <div class="mt-8 dep-row">
       ${rows.length ? `<button class="mini" onclick="stSave(false)" ${busy || !St.changed ? "disabled" : ""}>Save picks</button>` : ""}
       ${p ? `<button class="mini" onclick="stSave(true)" ${busy ? "disabled" : ""}>Use automatic</button>` : ""}
-      <span id="stMsg" class="muted" style="font-size:12px">${esc(St.msg || (St.changed ? "Not saved yet." : ""))}</span>
+      <span id="stMsg" class="t-sm muted">${esc(St.msg || (St.changed ? "Not saved yet." : ""))}</span>
     </div>`;
 }
 function stPaint() {
@@ -1123,11 +1123,11 @@ function detailWatchCard(d) {
       <td><input class="ein" value="${attr(b.note || "")}" placeholder="note" onchange="watchBlockSet(${i}, 'note', this.value)"></td>
       <td><button class="mini" onclick="watchBlockDel(${i})">✕</button></td></tr>`).join("");
   return `<div class="card">
-    <h3>Watch plan <span class="muted" style="font-weight:400">— ${w.blocks.length} watches${w.blocks.length ? "" : " (optional)"}</span></h3>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">Two teams take turns. <b>ALL</b> = all hands. Times are ${tz ? "race local (" + esc(tz) + ")" : "this browser's time"}.
+    <h3>Watch plan <span class="fw-400 muted">— ${w.blocks.length} watches${w.blocks.length ? "" : " (optional)"}</span></h3>
+    <div class="t-sm mb-8 muted">Two teams take turns. <b>ALL</b> = all hands. Times are ${tz ? "race local (" + esc(tz) + ")" : "this browser's time"}.
       ${qhelp("Goes to the boat with the rest of the race prep. The iPad crew screen shows who's on and can change it live.")}</div>
     ${teamRow("A")}${teamRow("B")}
-    <div class="opt-controls" style="margin-top:8px">
+    <div class="mt-8 opt-controls">
       <label>Start <input class="ein" type="datetime-local" id="wgAnchor"></label>
       <label>Total <input class="ein num" id="wgHours" value="48" style="width:52px"> h</label>
       <label>Pattern <select id="wgPattern" onchange="document.getElementById('wgCustom').style.display = this.value === 'custom' ? '' : 'none'">
@@ -1138,11 +1138,11 @@ function detailWatchCard(d) {
       <label>First on <select id="wgFirst"><option>A</option><option>B</option></select></label>
       <button class="mini" onclick="watchGen()">Make watches</button>
       ${w.blocks.length ? `<button class="mini" onclick="watchClearBlocks()">Clear</button>` : ""}
-      <span id="watchMsg" class="muted" style="font-size:12px"></span>
+      <span id="watchMsg" class="t-sm muted"></span>
     </div>
-    ${w.blocks.length ? `<div class="tbl-scroll" style="margin-top:8px"><table class="legs">
+    ${w.blocks.length ? `<div class="mt-8 tbl-scroll"><table class="legs">
       <thead><tr><th>from</th><th>until</th><th></th><th>team</th><th>note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-      <button class="mini" style="margin-top:6px" onclick="watchBlockAdd()">+ watch</button>` : ""}
+      <button class="mt-6 mini" onclick="watchBlockAdd()">+ watch</button>` : ""}
   </div>`;
 }
 
@@ -1156,10 +1156,10 @@ function detailProvenance(p) {
     : `<li>${esc(n.text)} <button class="mini" onclick="dismissIngestNote(${i})">Dismiss</button></li>`).join("");
   return `<div class="card"><h3>Sources &amp; notes</h3>
     <ul style="margin:0 0 10px;padding-left:18px">${srcs || '<li class="muted">No sources recorded.</li>'}</ul>
-    ${notes ? `<div class="muted" style="font-size:12px">Not fully read when ingested:</div>
+    ${notes ? `<div class="t-sm muted">Not fully read when ingested:</div>
     <ul style="margin:0 0 10px;padding-left:18px">${notes}</ul>` : ""}
-    <label class="muted" style="font-size:12px">SI status ${ein("provenance.si_status", p.si_status, "SI status")}</label>
-    <label class="muted" style="font-size:12px">Review notes ${etxt("provenance.review_status", p.review_status, "review notes")}</label></div>`;
+    <label class="t-sm muted">SI status ${ein("provenance.si_status", p.si_status, "SI status")}</label>
+    <label class="t-sm muted">Review notes ${etxt("provenance.review_status", p.review_status, "review notes")}</label></div>`;
 }
 
 function dismissIngestNote(i) {
@@ -1238,7 +1238,7 @@ function paintCourse() {
       <h2>Course &amp; Marks — ${esc(d.name)}</h2>
       <div class="dmeta">Check each mark. Fill in any marked <span class="need">needs review</span>
         (type lat/lon or tap Find), then Save.</div></div>
-    <div id="courseMsg" class="muted" style="font-size:12px;margin-bottom:10px"></div>
+    <div id="courseMsg" class="t-sm mb-10 muted"></div>
     ${(d.courses || []).map((c, i) => courseEditCard(c, i)).join("")}
     <button id="saveCourseBtn" onclick="saveCourse()">Save course</button>
     <button class="mini" onclick="saveAndGameplan()">Save and route →</button>`;
@@ -1275,7 +1275,7 @@ function courseEditCard(c, ci) {
   }).join("");
   return `<div class="card"><h3>${esc(c.name)}</h3>
     <div id="map${ci}" class="coursemap"></div>
-    <div style="font-size:13px;margin:8px 0">
+    <div style="font-size:var(--fs-sm);margin:8px 0">
       <b>Start</b>
       <input class="cin" value="${esc(c.start.lat)}" placeholder="start lat"
         onchange="editStart(${ci},'lat',this.value)">
@@ -1310,7 +1310,7 @@ function finishEditor(c, ci) {
   return `<div class="finedit${need ? " needrow" : ""}">
     <div><b>Finish</b> <span class="muted">${pts.length === 2 ? "line between two points"
       : pts.length === 1 ? "single finish mark" : "not set"}${f.crossing ? " · cross " + esc(f.crossing) : ""}</span>
-      ${pts.length ? `<label class="muted" style="margin-left:8px">source
+      ${pts.length ? `<label class="ml-8 muted">source
         <select onchange="editFinishSource(${ci},this.value)">${[...new Set(["si", "approx", "needs_review",
           f.coords_source || "needs_review"])].map((v) =>
           `<option ${(f.coords_source || "needs_review") === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>` : ""}</div>
@@ -1625,7 +1625,7 @@ async function renderGameplan() {
   if (stale("gameplan")) return;
   view.innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Gameplan <span class="muted" style="font-weight:400">— best route on the forecast</span></h3>
+      <h3>Gameplan <span class="fw-400 muted">— best route on the forecast</span></h3>
       <div class="opt-groups">
         <div class="opt-group">
           <div class="opt-group-h">Course</div>
@@ -1648,8 +1648,8 @@ async function renderGameplan() {
           <div class="opt-models">${optModelChecks()}</div>
           ${typeof mcControls === "function" ? mcControls() : ""}
           <label>Ensemble runs <input type="number" id="optEns" value="0" min="0" style="width:64px" oninput="updateEnsembleControl()"></label>
-          <span id="optEnsHint" class="muted" style="font-size:12px"></span>
-          <div id="optEnsCost" class="muted" style="font-size:12px;margin-top:2px"></div>
+          <span id="optEnsHint" class="t-sm muted"></span>
+          <div id="optEnsCost" class="t-sm mt-2 muted"></div>
         </div>
       </div>
       <div id="boatModelOut"></div>
@@ -1658,7 +1658,7 @@ async function renderGameplan() {
         <label class="optchk"><input type="checkbox" id="optWaves" checked> Waves</label>${qhelp("Slows the boat in waves. Uncheck for flat water.")}
         <label class="optchk"><input type="checkbox" id="optCurrent" checked> Current</label>${qhelp("Includes water current. Run once without it to see what it's worth.")}
         <label class="optchk"><input type="checkbox" id="optPerModel"> Route per model <span class="muted">(slower)</span></label>${qhelp("Also routes each weather model on its own and draws them all.")}
-        <label class="optchk"><input type="checkbox" id="optCrit"> Time-loss band <span class="muted">(slower)</span></label>${qhelp("Shades where you can sail and lose under 5, 10 or 20 min on the best route. Narrow band: the route matters. Wide: the side hardly matters. A rough guide when the wind changes fast.")}
+        <label class="optchk"><input type="checkbox" id="optCrit"> Time-loss band <span class="muted">(slower)</span></label>${qhelp("Shades where you can sail and lose under 5, 10 or 20 min on the best route. Narrow band: the route matters. Wide: the side hardly matters. A rough guide when the wind changes fast.")}${typeof ReverseLines !== "undefined" ? ReverseLines.optionHtml() + qhelp(ReverseLines.HELP) : ""}
         <label class="optchk">Detail
           <select id="optRes" oninput="updateResHint()">
             <option value="fast"${Opt.resolution === "fast" ? " selected" : ""}>Fast</option>
@@ -1666,18 +1666,18 @@ async function renderGameplan() {
             <option value="fine"${Opt.resolution === "fine" ? " selected" : ""}>Fine</option>
           </select></label>${qhelp("Fine is sharper near shore but slower. Fast is quicker.")}
         <button id="optRun" onclick="runOptimize()" ${Opt.running ? "disabled" : ""}>${Opt.running ? "Routing…" : "Find route →"}</button>
-        <span id="optResHint" class="muted" style="font-size:11px"></span>
+        <span id="optResHint" class="t-sm muted"></span>
       </div>
-      <div class="muted" style="font-size:12px;margin-top:6px">Routes the course on live weather. First run about 1 min.
+      <div class="t-sm mt-6 muted">Routes the course on live weather. First run about 1 min.
         ${qhelp("Downloads forecasts from NOAA and ECMWF and sails them on the boat's own polar. Later runs reuse the download. Prep only: nothing changes after the start (rule 41).")}</div>
     </div>
     <div id="optOut"></div>
     <div id="studyCard"></div>
     <div class="card">
-      <h3>Playbook <span class="muted" style="font-weight:400">— which side, and when to switch</span></h3>
-      <div class="muted" style="font-size:12px;margin-bottom:8px">Routes many forecasts. Says which side to start and what would change it.
+      <h3>Playbook <span class="fw-400 muted">— which side, and when to switch</span></h3>
+      <div class="t-sm mb-8 muted">Routes many forecasts. Says which side to start and what would change it.
         ${qhelp("Groups the routes by which side of the first beat they favour. Claude writes the reasons, the cost and what would change the call, plus a decision tree. Freeze it to take it on the boat.")}</div>
-      <label class="muted" style="font-size:12px">Depth
+      <label class="t-sm muted">Depth
         <select id="pbFan" style="margin:0 8px 0 4px">
           <option value="quick">Quick: 6 scenarios, ~5 min (race morning)</option>
           <option value="standard">Standard: 9 scenarios, ~7 min</option>
@@ -1930,7 +1930,7 @@ async function pickBoat(id) {
 // Fleet, "Our boat" is another boat than the Lab's active one → one line to fill it from there.
 function fleetBoatLine(own) {
   const ab = ownMismatch(own, Opt.boats, Opt.activeBoat);
-  return ab ? `<div class="muted" style="font-size:13px;margin-top:6px">Gameplan uses <b>${esc(ab.name)}</b>.
+  return ab ? `<div class="t-sm mt-6 muted">Gameplan uses <b>${esc(ab.name)}</b>.
     <button type="button" class="mini" onclick="pickBoat(Opt.activeBoat)">Use it here</button></div>` : "";
 }
 /* New boat from its ORC certificate: paste the cert link, its number or the sail number → Look up
@@ -2118,16 +2118,16 @@ function boatModelCard(m) {
   const inv = (m.inventory || []).map((s) => `<span class="sail sail-${esc(s)}">${esc(s)}</span>`).join(" ");
   return `<div class="card boatmodel">
     <h3>Boat model — speeds &amp; sail choice</h3>
-    <div class="muted" style="font-size:12px;margin-bottom:10px">The route and the boat's sail calls use these. Check before you lock in. Source: ${esc(m.source || "—")}.</div>
+    <div class="t-sm mb-10 muted">The route and the boat's sail calls use these. Check before you lock in. Source: ${esc(m.source || "—")}.</div>
     <div class="bm-inv">Sails: ${inv}</div>
     ${renderJibCrossovers(m)}
     ${renderSailConfig(m)}
     <div class="jib-edit bm-save">
       <button class="mini" onclick="bmSaveClick()">Save sail settings</button>
-      <span id="bmSaveMsg" class="muted" style="font-size:11px">Saves jibs, Code 0 and reefs together.</span>
+      <span id="bmSaveMsg" class="t-sm muted">Saves jibs, Code 0 and reefs together.</span>
     </div>
     <h4>Best sail by wind angle and speed</h4>
-    <div class="muted" style="font-size:11px;margin-bottom:4px">From the ORC certificate. <b>Striped strip</b> under a band = toss-up, either sail works.
+    <div class="t-sm mb-4 muted">From the ORC certificate. <b>Striped strip</b> under a band = toss-up, either sail works.
       ${qhelp("The certificate rates one jib. The jib split comes from your wind settings above. Striped means two sails are within 1.5% of each other.")}</div>
     <div class="xo-axis"><span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span></div>
     <div class="xo">${bands}</div>
@@ -2140,7 +2140,7 @@ function boatModelCard(m) {
    boundaries; another number of bands shows but is edited in the boat file. */
 function renderJibCrossovers(m) {
   const jc = m.jib_crossovers || [];
-  if (!jc.length) return `<div class="muted" style="font-size:12px">No jib changes set. The route uses the rated jib only.</div>`;
+  if (!jc.length) return `<div class="t-sm muted">No jib changes set. The route uses the rated jib only.</div>`;
   const max = 35;     // axis ceiling for the TWS bars (kn)
   const bars = jc.map((b) => {
     const lo = b.tws_min != null ? b.tws_min : 0;
@@ -2151,7 +2151,7 @@ function renderJibCrossovers(m) {
   }).join("");
   const f = Opt.bmEdit || bmFormFrom(m);   // the inputs show the form (edits survive a repaint)
   return `<h4>Upwind jib changes by wind speed</h4>
-    <div class="muted" style="font-size:11px;margin-bottom:6px">Your crew's change points. They set the jib on each upwind leg.</div>
+    <div class="t-sm mb-6 muted">Your crew's change points. They set the jib on each upwind leg.</div>
     <div class="xo-axis"><span>0</span><span>~9</span><span>~17</span><span>~26</span><span>35 kts</span></div>
     <div class="xo"><div class="xo-row"><span class="xo-tws">TWS</span><div class="xo-track">${bars}</div></div></div>
     ${jc.length === 3 ? `<div class="jib-edit">
@@ -2168,7 +2168,7 @@ function renderSailConfig(m) {
   const f = Opt.bmEdit || bmFormFrom(m);
   const kite = esc(sailOfFamily("asym", m) || "kite");    // the boat's own asym (#305)
   return `<h4>Code 0 — light-air reaching</h4>
-    <div class="muted" style="font-size:11px;margin-bottom:6px">When to fly the Code 0. Sets the sail call, not the boat speed.
+    <div class="t-sm mb-6 muted">When to fly the Code 0. Sets the sail call, not the boat speed.
       ${qhelp("The certificate doesn't rate the Code 0, so route speed stays the jib speed. The band shows as C0 in the chart below, in the leg sail calls and in the playbook.")}</div>
     <div class="jib-edit">
       <label><input type="checkbox" id="c0On" ${f.c0On ? "checked" : ""} onchange="bmSet('c0On',this.checked)"> fly the Code 0</label>
@@ -2176,7 +2176,7 @@ function renderSailConfig(m) {
       <label>TWA <input type="number" id="c0Alo" value="${attr(f.c0Alo)}" min="30" max="150" step="5" style="width:58px" oninput="bmSet('c0Alo',this.value)">–<input type="number" id="c0Ahi" value="${attr(f.c0Ahi)}" min="40" max="170" step="5" style="width:58px" oninput="bmSet('c0Ahi',this.value)">°</label>
     </div>
     <h4>Mainsail reef points</h4>
-    <div class="muted" style="font-size:11px;margin-bottom:6px">Reef 1 to depower. A lower setting opens the slot when flying the ${kite}.</div>
+    <div class="t-sm mb-6 muted">Reef 1 to depower. A lower setting opens the slot when flying the ${kite}.</div>
     <div class="jib-edit">
       <label>Reef 1 (depower) at <input type="number" id="r1Tws" value="${attr(f.r1)}" min="4" max="45" step="0.5" style="width:58px" oninput="bmSet('r1',this.value)"> kts</label>
       <label>Reef 1 with the ${kite} at <input type="number" id="r1Slot" value="${attr(f.slot)}" min="4" max="45" step="0.5" style="width:58px" oninput="bmSet('slot',this.value)"> kts</label>
@@ -2309,7 +2309,7 @@ function renderPolarGrid() {
   return `<details class="pg-fold" ${Opt.polarGridOpen ? "open" : ""} ontoggle="Opt.polarGridOpen=this.open">
     <summary><h4>Target boat speed (kn) by wind speed and angle</h4></summary>
     <div class="pg-wrap"><table class="pg">${head}${rows}</table></div>
-    <div class="muted" style="font-size:11px;margin-top:4px">${g.n_points} points. The ORC speeds the route uses.</div>
+    <div class="t-sm mt-4 muted">${g.n_points} points. The ORC speeds the route uses.</div>
   </details>`;
 }
 
@@ -2336,6 +2336,7 @@ async function runOptimize() {
     resolution: Opt.resolution, use_waves: Opt.useWaves, use_current: Opt.useCurrent };
   const critEl = document.getElementById("optCrit");
   if (critEl && critEl.checked) body.criticality = true;                 // #379, opt-in
+  if (typeof ReverseLines !== "undefined") ReverseLines.addToBody(body);   // #479, opt-in
   const startEpoch = optStartEpoch();
   if (startEpoch != null) body.start_epoch = startEpoch;
   const corr = typeof mcRequest === "function" ? mcRequest(Opt.raceId, Opt.chosen, optTz()) : null;
@@ -2344,7 +2345,7 @@ async function runOptimize() {
   document.getElementById("optRun").disabled = true;
   document.getElementById("optRun").textContent = "Routing… (getting weather)";
   out.innerHTML = '<div class="card"><div class="loading">Getting the weather and routing the course…</div>' +
-    '<div class="muted" id="optProg" style="font-size:12px;margin-top:6px"></div></div>';
+    '<div class="t-sm mt-6 muted" id="optProg"></div></div>';
   try {
     // background job — a slow/rate-limited weather source used to push the synchronous request
     // past the gateway's ~300 s cap (the old "timed out at the gateway" failure). Start + poll,
@@ -2380,7 +2381,7 @@ function renderOptResult(r) {
     out.innerHTML = `<div class="card"><div class="placeholder">No route: ${esc(r.note || "unavailable")}</div>
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
-      ${r.log ? `<div class="muted" style="font-size:12px">${r.log.map(esc).join("<br>")}</div>` : ""}</div>`;
+      ${r.log ? `<div class="t-sm muted">${r.log.map(esc).join("<br>")}</div>` : ""}</div>`;
     return;
   }
   const conf = r.route_confidence;
@@ -2416,7 +2417,7 @@ function renderOptResult(r) {
       ${typeof rhPanel === "function" ? rhPanel(r) : ""}
       ${r.timed_out ? '<div class="pill warn">Routing ran out of time. The route may be incomplete.</div>' : ""}
       <details class="rail-sec" open><summary>Legs</summary>
-        <div class="legs-head"><span class="muted" style="font-size:11px">Tap a leg to show it on the map.</span>
+        <div class="legs-head"><span class="t-sm muted">Tap a leg to show it on the map.</span>
           <button class="mini" onclick="exportLegsCsv()" title="Leg table as a spreadsheet file.">⬇ CSV</button></div>
         ${optSailPlan(r)}
         <table class="legs"><thead><tr><th>To</th><th>Min</th><th>Point of sail</th><th>Sail</th><th>Tacks</th><th>TWS</th><th>TWD</th><th>Conf</th></tr></thead>
@@ -2424,8 +2425,8 @@ function renderOptResult(r) {
       <details class="rail-sec" open><summary>Briefing</summary><pre class="briefing">${esc(r.briefing || "")}</pre></details>
       <details class="rail-sec"><summary>Weather data &amp; land</summary>
         ${optObstacleNote(r)}
-        ${(r.skipped_marks || []).length ? `<div class="muted" style="font-size:12px;margin-top:6px">Marks skipped (no position, fix in Course &amp; Marks): ${r.skipped_marks.map(esc).join(", ")}</div>` : ""}
-        <div class="muted" style="font-size:12px;margin-top:6px">${(r.windfield.models || []).map((m) => m.note ? esc(m.note) :
+        ${(r.skipped_marks || []).length ? `<div class="t-sm mt-6 muted">Marks skipped (no position, fix in Course &amp; Marks): ${r.skipped_marks.map(esc).join(", ")}</div>` : ""}
+        <div class="t-sm mt-6 muted">${(r.windfield.models || []).map((m) => m.note ? esc(m.note) :
           `${esc(m.model.toUpperCase())} ${esc(m.cycle)} — ${m.frames}${m.expected_frames ? "/" + m.expected_frames : ""} frames` +
           (m.cycle_fallbacks ? ` <span class="conf warn">(−${m.cycle_fallbacks} cycle)</span>` : "")).join(" · ")} · ${r.windfield.total_frames} frames total</div>
       </details>
@@ -2549,7 +2550,7 @@ function seaDataNote(d, loud) {
   const warn = loud && d.warning
     ? `<div class="pill bad" style="display:block;margin-top:8px;text-align:left"><b>⚠ ${esc(d.warning)}</b></div>` : "";
   const quiet = notes.length
-    ? `<div class="muted sea-data" style="font-size:12px;margin-top:6px">${notes.map(esc).join(" ")}</div>` : "";
+    ? `<div class="t-sm mt-6 muted sea-data">${notes.map(esc).join(" ")}</div>` : "";
   return warn + quiet;
 }
 
@@ -2574,16 +2575,16 @@ function optModelSkill(r) {
     title="Adds older forecasts (back to 2005) for this venue. Runs once.">⏳ Add older years (2005+)</button>`;
   if (!s.enabled) {
     return `<details class="rail-sec"><summary>Model skill</summary>
-      <div class="muted" style="font-size:12px">${esc(s.note || s.reason || "not weighting")}.
+      <div class="t-sm muted">${esc(s.note || s.reason || "not weighting")}.
       Using default model weights.</div>
-      ${s.venue_key ? `<div class="muted" style="font-size:11px;margin-top:4px">Venue ${esc(s.venue_key)}${s.station ? " · " + esc(s.station) : ""}</div>${btn}` : ""}
+      ${s.venue_key ? `<div class="t-sm mt-4 muted">Venue ${esc(s.venue_key)}${s.station ? " · " + esc(s.station) : ""}</div>${btn}` : ""}
       ${typeof ownSkillRail === "function" ? ownSkillRail(s) : ""}
     </details>`;
   }
   const rows = (s.table || []).map((t) => {
     const db = (t.bias_speed_kn || t.bias_dir_deg)
       ? `<span class="muted" title="usual direction error, corrected">${t.bias_dir_deg > 0 ? "+" : ""}${t.bias_dir_deg || 0}°</span>` : "—";
-    const yrs = t.n_years ? ` <span class="muted" style="font-size:10px">${t.n_years}y</span>` : "";
+    const yrs = t.n_years ? ` <span class="t-sm muted">${t.n_years}y</span>` : "";
     const wcell = t.reference
       ? `<span class="muted" title="Shown for reference. Not used in the route.">ref</span>`
       : `<b class="conf ${(t.weight >= 1.15) ? "ok" : (t.weight <= 0.85) ? "bad" : ""}">×${t.weight == null ? 1 : t.weight}</b>`;
@@ -2594,17 +2595,17 @@ function optModelSkill(r) {
   const total = (s.table || []).reduce((a, t) => a + (t.n || 0), 0);
   const nSt = (s.station || "").split("+").filter(Boolean).length;
   return `<details class="rail-sec" open><summary>Model skill — past accuracy here ${deep}</summary>
-    <div class="muted" style="font-size:11px;margin-bottom:8px">
+    <div class="t-sm mb-8 muted">
       How close each model's past forecasts were to the measured wind here. Better models count more in the route.
       ${qhelp("Lower error = more trusted. Each model's usual direction and speed error is corrected before mixing. The weights apply to the route above automatically.")}</div>
-    <div class="rail-stats opt-stats" style="margin-bottom:8px">
+    <div class="mb-8 rail-stats opt-stats">
       <div title="${esc(s.station_name || s.station || "")}"><b>${nSt || "—"}</b><span>obs station${nSt === 1 ? "" : "s"}</span></div>
       <div><b>${s.n_years || 1}</b><span>seasons</span></div>
       <div title="Race dates ±21 days, each year"><b>${s.window ? esc(s.window[0]) + "–" + esc(s.window[1]) : "—"}</b><span>years</span></div>
       <div title="Forecast vs measured pairs, all models"><b>${total.toLocaleString()}</b><span>comparisons</span></div>
       <div title="Older years count less. This is when a year counts half."><b>${s.recency_halflife_y}y</b><span>half weight after</span></div>
     </div>
-    <div class="muted" style="font-size:10px;margin-bottom:3px">measured: ${esc(s.station || "—")} (${esc(s.obs_source || "")}) · forecasts: 2021+ ${s.deep ? "+ older years" : ""}</div>
+    <div class="muted" style="font-size:var(--fs-sm);margin-bottom:3px">measured: ${esc(s.station || "—")} (${esc(s.obs_source || "")}) · forecasts: 2021+ ${s.deep ? "+ older years" : ""}</div>
     <table class="legs"><thead><tr>
       <th title="Model (years of data)">Model</th><th title="Typical wind error, kn. Lower is better.">Error kn</th>
       <th title="How much this model counts. 'ref' = not used.">Weight</th>
@@ -2612,8 +2613,8 @@ function optModelSkill(r) {
       <th title="Number of comparisons">n</th></tr></thead>
       <tbody>${rows}</tbody></table>
     ${typeof ownSkillRail === "function" ? ownSkillRail(s) : ""}
-    <div style="margin-top:6px">${btn}</div>
-    <div id="mskMsg" class="muted" style="font-size:11px;margin-top:4px"></div>
+    <div class="mt-6">${btn}</div>
+    <div id="mskMsg" class="t-sm mt-4 muted"></div>
   </details>`;
 }
 
@@ -2677,7 +2678,7 @@ async function synthPlaybook() {
   Pb.running = true; Pb.result = null; Pb.jobId = null; jobWebVersion(true);
   Pb.ctx = { race: body.race_id, course: body.course_id };   // what this playbook is built on
   const b = document.getElementById("pbRun"); if (b) { b.disabled = true; b.textContent = "Building… (about 10 min)"; }
-  out.innerHTML = '<div class="loading" style="margin-top:10px">Routing each forecast scenario and writing the playbook. About 10 min. You can keep working.</div>';
+  out.innerHTML = '<div class="mt-10 loading">Routing each forecast scenario and writing the playbook. About 10 min. You can keep working.</div>';
   try {
     const start = await (await apiPost("/api/playbook/synthesize", body)).json();
     if (start.ok === false) throw new Error(start.note || "a playbook is already building");
@@ -2698,7 +2699,7 @@ async function synthPlaybook() {
 function renderPbResult(b) {
   const out = document.getElementById("pbOut"); if (!out) return;
   if (b.available === false || !b.variants) {
-    out.innerHTML = `<div class="placeholder" style="margin-top:10px">No playbook: ${esc(b.note || b.detail || "unavailable")}</div>
+    out.innerHTML = `<div class="mt-10 placeholder">No playbook: ${esc(b.note || b.detail || "unavailable")}</div>
       ${safetyPanel(b.safety, "playbook", pbCtx(b))}`;
     return;
   }
@@ -2727,7 +2728,7 @@ function renderPbResult(b) {
     <div class="pb-freeze">
       ${sig ? pbSigBox(b) :
         `<button id="pbFreeze" onclick="freezePlaybook()" ${Pb.freezing || !safe ? "disabled" : ""}>${Pb.freezing ? "Freezing…" : "🔒 Freeze for the boat"}</button>
-         <span class="muted" style="font-size:12px">${safe ? "Saves a locked copy to send to the boat. No changes after the start." : "Can't freeze until the route checks pass. Fix them above, then build again."}</span>`}
+         <span class="t-sm muted">${safe ? "Saves a locked copy to send to the boat. No changes after the start." : "Can't freeze until the route checks pass. Fix them above, then build again."}</span>`}
     </div></div>`;
 }
 
@@ -2737,14 +2738,14 @@ function pbPlaysSection(b) {
   const robust = ((b.nominal || {}).robustness) || [];
   const cor = b.corridor;
   if (!plays.length && !robust.length) return "";
-  const corLine = cor ? `<div class="muted" style="font-size:12px;margin:4px 0">
+  const corLine = cor ? `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">
       <b>${cor.verdict === "geometry" ? "⚖ The side matters" : "🎯 Boat speed matters most"}:</b>
       ${esc(cor.note || "")} (most routes within ${cor.corridor_p90_nm ?? "—"} nm · worth up to ${cor.stakes_min ?? 0} min)</div>` : "";
-  const robustLine = robust.length ? `<div class="muted" style="font-size:12px;margin:4px 0">
+  const robustLine = robust.length ? `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">
       ✅ Main plan still works if: ${robust.map((r) => esc(r.name || r.scenario)).join(" · ")}</div>` : "";
   const vs = b.venue_stats;
-  const vsLine = vs ? `<div class="muted" style="font-size:11px;margin:4px 0">Typical here (${(vs.races || []).length} past race(s), ${vs.n_boats} boats): ${vs.xte_median_nm} nm off the plan (most within ${vs.xte_p90_nm}), ${vs.behind_median_min} min behind it (most within ${vs.behind_p90_min}).</div>` : "";
-  return `<div style="margin-top:12px">
+  const vsLine = vs ? `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">Typical here (${(vs.races || []).length} past race(s), ${vs.n_boats} boats): ${vs.xte_median_nm} nm off the plan (most within ${vs.xte_p90_nm}), ${vs.behind_median_min} min behind it (most within ${vs.behind_p90_min}).</div>` : "";
+  return `<div class="mt-12">
     <h4 style="margin:4px 0">Plays — ready answers if the weather changes (${plays.length})</h4>
     ${corLine}${robustLine}${vsLine}
     ${plays.map(pbPlayCard).join("")}
@@ -2755,21 +2756,21 @@ function pbPlayCard(p) {
   const d = p.scenario || {};
   const preds = ((p.conditions || {}).predicates || [])
     .map((x) => `${esc(x.signal)} ${esc(x.op)} ${esc(String(x.value))}${x.sustain_min ? ` (≥${x.sustain_min} min)` : ""}`).join(" AND ");
-  return `<details class="pb-var" style="margin-top:6px">
+  return `<details class="mt-6 pb-var">
     <summary><b>${esc(p.name)}</b>
       <span class="pill">${esc(p.category)}</span>
       <span class="pill ${p.stakes_min >= 60 ? "warn" : ""}">worth ~${p.stakes_min ?? 0} min</span>
       ${p.favored_side ? `<span class="pill">${esc(p.favored_side)}</span>` : ""}
-      <span class="muted" style="font-size:12px">${esc(p.summary || "")}</span></summary>
+      <span class="t-sm muted">${esc(p.summary || "")}</span></summary>
     <div class="pb-row"><span class="pb-lbl">You'll see</span><span>${esc((p.conditions || {}).narrative || "")}</span></div>
-    ${preds ? `<div class="pb-row"><span class="pb-lbl">Triggers when</span><span class="mono" style="font-size:11px">${preds}</span></div>` : ""}
+    ${preds ? `<div class="pb-row"><span class="pb-lbl">Triggers when</span><span class="t-sm mono">${preds}</span></div>` : ""}
     ${p.rationale ? `<div class="pb-row"><span class="pb-lbl">Why</span><span>${esc(p.rationale)}</span></div>` : ""}
     ${p.tradeoffs ? `<div class="pb-row"><span class="pb-lbl">Cost</span><span>${esc(p.tradeoffs)}</span></div>` : ""}
     ${p.what_flips_it ? `<div class="pb-row flips"><span class="pb-lbl">Ends when</span><span>${esc(p.what_flips_it)}</span></div>` : ""}
     ${(p.response || {}).route ? `<div class="pb-row"><span class="pb-lbl">Route</span><span>${(p.response.route.legs || []).length} legs · ${p.response.route.total_sailed_nm ?? "—"} nm · ${p.response.route.total_tacks ?? "—"} tacks · sails ${esc(((p.response.route.sail_plan || []).map((s) => s.sail || s)).join("→") || "—")}</span></div>` : ""}
     ${(p.response || {}).guidance ? `<div class="pb-row"><span class="pb-lbl">The call</span><span><b>${esc(p.response.guidance)}</b></span></div>` : ""}
     ${p.boundary ? `<div class="pb-row"><span class="pb-lbl">Switch point</span><span>plan holds at ${p.boundary.holds}, changes by ${p.boundary.diverges}. Switch at <b>${p.boundary.threshold}</b>.</span></div>` : ""}
-    ${(p.table || []).length ? `<div class="pb-row"><span class="pb-lbl">Per leg</span><span class="mono" style="font-size:11px">${p.table.map((r) => `${esc(r.to || `leg ${r.leg + 1}`)} · ${esc(r.side)} ${r.off_nm}nm: <b>${esc(r.verdict)}</b> (continue ${r.continue_min}m / rejoin ${r.rejoin_min}m)`).join("<br>")}</span></div>` : ""}
+    ${(p.table || []).length ? `<div class="pb-row"><span class="pb-lbl">Per leg</span><span class="t-sm mono">${p.table.map((r) => `${esc(r.to || `leg ${r.leg + 1}`)} · ${esc(r.side)} ${r.off_nm}nm: <b>${esc(r.verdict)}</b> (continue ${r.continue_min}m / rejoin ${r.rejoin_min}m)`).join("<br>")}</span></div>` : ""}
   </details>`;
 }
 
@@ -2796,15 +2797,15 @@ function safetyPanel(s, what, ctx) {
       <button class="mini" data-mark="${esc(o.mark)}" ${at} ${click(true)}>Remove</button></li>`).join("");
   // Cole on #242: no ENC depths (Canada) never fails a route; those legs are named here
   const notes = (s.notes || []).map((n) => `<div class="pill warn" style="display:block;margin-top:6px;text-align:left">
-    ${esc(n.text || "No depth data: check the paper chart.")}${(n.legs || []).length ? `<br><span style="font-weight:400">${(n.legs || []).map(esc).join(", ")}</span>` : ""}</div>`).join("");
-  if (s.ok) return checks + (ov ? `<div class="muted" style="font-size:12px;margin-top:6px">Route checks passed.<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : "") + notes;
+    ${esc(n.text || "No depth data: check the paper chart.")}${(n.legs || []).length ? `<br><span class="fw-400">${(n.legs || []).map(esc).join(", ")}</span>` : ""}</div>`).join("");
+  if (s.ok) return checks + (ov ? `<div class="t-sm mt-6 muted">Route checks passed.<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : "") + notes;
   const canOverride = (p) => p.mark && p.code === "blocked" && p.override !== false && !done.has(p.mark);
   const items = (s.problems || []).map((p) => `<li>${p.route ? esc(p.route) + ": " : ""}${esc(p.text || p.code)}${p.fix ? " " + esc(p.fix) : ""}
       ${canOverride(p) ? `<button class="mini" data-mark="${esc(p.mark)}" ${at} ${click(false)}>Override</button>` : ""}</li>`).join("");
   return `<div class="pill bad" style="display:block;margin-top:8px;text-align:left">
     <b>⛔ Route checks failed. No freeze, Deploy or GPX${what === "route" ? " from this route" : ""}.</b>
     <ul style="margin:4px 0 0 16px;padding:0">${items}</ul>
-    ${ov ? `<div style="font-weight:400;margin-top:4px">Chart overrides:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
+    ${ov ? `<div class="fw-400 mt-4">Chart overrides:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
 }
 
 // One click (#325): save (or remove) the override, then route again. `what` = which result the button
@@ -2882,7 +2883,7 @@ function pbVariantCard(v, recommended) {
     <div class="pb-var-top">
       <b>${esc(v.name)}</b>${recommended ? '<span class="pill ok">recommended</span>' : ""}
       <span class="pill">${share}</span>
-      <span class="muted" style="font-size:12px">${v.total_hours ?? "—"} h${rng} · <span class="conf ${cc}">confidence ${conf ?? "—"}</span> · ${esc((v.supported_by || []).map((m) => m.toUpperCase()).join(", "))}</span>
+      <span class="t-sm muted">${v.total_hours ?? "—"} h${rng} · <span class="conf ${cc}">confidence ${conf ?? "—"}</span> · ${esc((v.supported_by || []).map((m) => m.toUpperCase()).join(", "))}</span>
     </div>
     <div class="pb-var-sum">${esc(v.summary || "")}</div>
     ${(v.warnings || []).length ? `<div class="pb-row"><span class="pb-lbl">⚠</span><span>${(v.warnings || []).map(esc).join(" ")}</span></div>` : ""}
@@ -2896,7 +2897,7 @@ function pbVariantCard(v, recommended) {
 function pbBoatModelNote(b) {
   const m = b.boat_model; if (!m || !m.sail_inventory) return "";
   const inv = (m.sail_inventory || []).map((s) => `<span class="sail sail-${esc(s)}">${esc(s)}</span>`).join(" ");
-  return `<div class="pb-boatmodel muted" style="font-size:12px;margin-top:6px">⛵ Sails in this plan: ${inv} · draft ${depthTxt(m.draft_m)}.</div>`;
+  return `<div class="t-sm mt-6 pb-boatmodel muted">⛵ Sails in this plan: ${inv} · draft ${depthTxt(m.draft_m)}.</div>`;
 }
 
 function pbSailPlanRow(v) {
@@ -2921,7 +2922,7 @@ function pbSigBox(b) {
   return `<div class="pb-sig">
     <span class="pill ok">🔒 Frozen</span>
     <code title="sha256">${esc((sig.value || "").slice(0, 16))}…</code>
-    <span class="muted" style="font-size:12px">New revision. Activate it in <a href="#deploy">Deploy</a> to send it.</span>
+    <span class="t-sm muted">New revision. Activate it in <a href="#deploy">Deploy</a> to send it.</span>
     <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">Download playbook</button>
     <button class="mini" onclick="downloadPlaybookGpx('${esc(pid)}')" title="Marks, route and options for the chartplotter. Load it with ActiveCaptain or a memory card.">⤓ GPX for chartplotter</button>
   </div>`;
@@ -3030,7 +3031,7 @@ async function plumeFollow(on) {
 }
 function plumePanelInner() {
   const P = window.C4Plume, d = Plume.data;
-  const head = `<h3>Forecast plume <span class="muted" style="font-weight:400">— every router model along the planned route, run by run (what the boat's Forecast tile shows)</span></h3>`;
+  const head = `<h3>Forecast plume <span class="fw-400 muted">— every router model along the planned route, run by run (what the boat's Forecast tile shows)</span></h3>`;
   if (!d) return head + `<div class="muted">Loading…</div>`;
   if (d.error) return head + `<div class="banner warn">${esc(d.error)}</div>`;
   const tgt = d.target, lp = d.last_push, pl = d.plume;
@@ -3041,15 +3042,15 @@ function plumePanelInner() {
       ${tgt && tgt.race_id === Dep.raceId ? `<button class="ghost" onclick="plumeFollow(false)">Follow the boat's race</button>`
         : `<button class="ghost" onclick="plumeFollow(true)">Pin to this race${(Dep.ready.lock_in || {}).playbook_id ? " + active playbook" : ""}</button>`}
       <span class="muted">${follows}${d.recorder ? " · recorder on (hourly)" : " · recorder off (PLUME_RECORDER)"}</span>
-    </div>${Plume.note ? `<div class="muted" style="font-size:12px">${esc(Plume.note)}</div>` : ""}`;
-  const push = lp ? `<div class="muted" style="font-size:12px;margin-top:6px">Last push to the boat: ${esc(depStamp(lp.at))} (${esc(depAgo(lp.at))}) · ${lp.ok ? "✓ loaded" : "✗ " + esc(lp.error || "failed")}</div>` : `<div class="muted" style="font-size:12px;margin-top:6px">Not pushed to the boat yet.</div>`;
+    </div>${Plume.note ? `<div class="t-sm muted">${esc(Plume.note)}</div>` : ""}`;
+  const push = lp ? `<div class="t-sm mt-6 muted">Last push to the boat: ${esc(depStamp(lp.at))} (${esc(depAgo(lp.at))}) · ${lp.ok ? "✓ loaded" : "✗ " + esc(lp.error || "failed")}</div>` : `<div class="t-sm mt-6 muted">Not pushed to the boat yet.</div>`;
   if (!pl || !P || !P.available(pl)) return head + frozenBar + ctl + `<div class="muted">No runs recorded yet for this target.</div>` + push;
   const now = Date.now() / 1000;
   const b = (k, v, lab, on) => `<button class="${on ? "" : "ghost"}" data-pl-k="${esc(k)}" data-pl-v="${esc(v)}">${lab}</button>`;
   const picks = b("only", "", "All models", !Plume.only) + P.models(pl).map((m) => b("only", m.model, P.label(m.model), Plume.only === m.model)).join("");
   return head + frozenBar + ctl +
     `<div class="opt-controls">${b("field", "tws", "Speed", Plume.field === "tws")}${b("field", "twd", "Direction", Plume.field === "twd")} ${picks}</div>
-     <div class="muted" style="font-size:12px">${esc(pl.label || "")} · newest run recorded ${esc(depAgo(pl.built_at))}</div>
+     <div class="t-sm muted">${esc(pl.label || "")} · newest run recorded ${esc(depAgo(pl.built_at))}</div>
      <div class="lab-plume" style="max-width:900px">${P.chartSvg(pl, { w: 860, h: 300, now: now, field: Plume.field, only: Plume.only, allRuns: true, back_h: 6, ahead_h: 24 })}
      ${P.legendHtml(pl, { only: Plume.only, cycles: true, now: now })}${P.runTimesHtml(pl, now)}</div>` +
     (typeof mcPlumeNote === "function" ? mcPlumeNote((tgt && tgt.race_id) || Dep.raceId) : "") + push;
@@ -3098,7 +3099,7 @@ function paintDeploy() {
 
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Lock-in &amp; Deploy <span class="muted" style="font-weight:400">— send the race prep to the boat</span></h3>
+      <h3>Lock-in &amp; Deploy <span class="fw-400 muted">— send the race prep to the boat</span></h3>
       <div class="opt-controls">
         <label>Race <select id="depRace" onchange="depPickRace(this.value)">
           ${Dep.races.map((x) => `<option value="${esc(x.race_id)}" ${x.race_id === Dep.raceId ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
@@ -3118,12 +3119,12 @@ function paintDeploy() {
     <div class="card">
       <h3>Playbook revisions</h3>
       ${pbReady ? `
-        <div class="muted" style="font-size:12px;margin-bottom:6px">Each freeze is a new revision. Only the active one is sent.</div>
+        <div class="t-sm mb-6 muted">Each freeze is a new revision. Only the active one is sent.</div>
         <div class="dep-grid" id="depPbs">${pbs.map(pbRow).join("")}</div>
         ${pbWarnings(selPb)}` : `<div class="muted">No frozen playbook yet. Build one in <a href="#gameplan">Gameplan</a> and freeze it. Then activate it here.</div>`}
-      ${lock ? `<div class="banner ok" style="margin-top:10px">● Active: <code>${esc(lock.playbook_id)}</code>${lock.signed ? ` · signature <code>${esc(lock.signature)}…</code>` : " · <b>unsigned</b>"} · ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="banner warn" style="margin-top:10px">No active revision. Activate one to send it.</div>` : ""}`}
-      ${r.lock_problem ? `<div class="banner warn" style="margin-top:10px">⚠ ${esc(r.lock_problem)}</div>` : ""}
-      ${r.lock_note && !r.lock_problem ? `<div class="banner warn" style="margin-top:10px">⚠ ${esc(r.lock_note)}</div>` : ""}
+      ${lock ? `<div class="mt-10 banner ok">● Active: <code>${esc(lock.playbook_id)}</code>${lock.signed ? ` · signature <code>${esc(lock.signature)}…</code>` : " · <b>unsigned</b>"} · ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="mt-10 banner warn">No active revision. Activate one to send it.</div>` : ""}`}
+      ${r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_problem)}</div>` : ""}
+      ${r.lock_note && !r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_note)}</div>` : ""}
     </div>
 
     <div class="card" id="depBoat">${boatPanelInner()}</div>
@@ -3161,7 +3162,7 @@ function boatPanelInner() {
   let live;
   if (Dep.boatBusy && !b) live = `<div class="banner">Checking the boat…</div>`;
   else if (Dep.boat && Dep.boat.error) live = `<div class="banner warn">Couldn't check the boat (${esc(Dep.boat.error)}). Showing the last push only.</div>`;
-  else if (b && !b.reachable) live = `<div class="banner warn"><b>Can't reach the boat.</b> Nothing below is live. ${last ? `This is the last push (${esc(depAgo(last.at))}). The boat may have changed since.` : "No push on record either."}<div class="muted" style="font-size:12px;margin-top:4px">${esc(eng.error || cop.error || "")}</div></div>`;
+  else if (b && !b.reachable) live = `<div class="banner warn"><b>Can't reach the boat.</b> Nothing below is live. ${last ? `This is the last push (${esc(depAgo(last.at))}). The boat may have changed since.` : "No push on record either."}<div class="t-sm mt-4 muted">${esc(eng.error || cop.error || "")}</div></div>`;
   else if (b) {
     const rows = [];
     const pbText = (p) => !p ? "no answer" : p.loaded === false ? "no playbook loaded" : p.loaded == null ? (p.note || "unknown") :
@@ -3174,7 +3175,7 @@ function boatPanelInner() {
     // a boat with no Orin (#313): said, not shown as a failure
     if (cop.absent) rows.push(`<div class="dep-row"><span class="pill">– Orin copilot</span><span class="muted">${esc(cop.note || "No Orin on this boat.")}</span></div>`);
     else rows.push(`<div class="dep-row">${okPill(cop.reachable, "Orin copilot")}<span>${cop.reachable ? "playbook: " + pbText(cpb) : "unreachable" + (cop.error ? " — " + esc(cop.error) : "")}</span></div>`);
-    live = `<div class="muted" style="font-size:12px">Checked · ${esc(depStamp(b.checked_at))}</div><div class="dep-grid">${rows.join("")}</div>`;
+    live = `<div class="t-sm muted">Checked · ${esc(depStamp(b.checked_at))}</div><div class="dep-grid">${rows.join("")}</div>`;
 
     // live mismatches
     liveRace = (epb && epb.race_id) || (cpb && cpb.loaded && cpb.race_id) || null;
@@ -3192,9 +3193,9 @@ function boatPanelInner() {
 
   // last push
   const stepPills = (r) => (r.steps || []).map((x) => `<span class="pill ${x.ok ? "ok" : "warn"}" title="${esc(x.ok ? "" : ((x.detail || {}).error || (x.detail || {}).detail || ""))}">${x.ok ? "✓" : "✗"} ${esc(x.target)} · ${esc(x.step)}</span>`).join(" ");
-  const pushLine = (r, label) => `<div style="margin-top:6px"><b>${label}</b> ${esc(depStamp(r.at))} <span class="muted">(${esc(depAgo(r.at))})</span> · ${esc(r.race_name || r.race_id || "?")}${r.playbook_id ? ` · playbook <code>${esc(r.playbook_id)}</code>` : " · <b>no playbook in this push</b>"} · ${r.ok ? `<span style="color:var(--accent2)">✓ all ${(r.steps || []).length} steps loaded</span>` : `<span style="color:var(--warn)">⚠ ${(r.steps || []).filter((x) => x.ok).length} of ${(r.steps || []).length} steps loaded</span>`}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${stepPills(r)}</div></div>`;
+  const pushLine = (r, label) => `<div class="mt-6"><b>${label}</b> ${esc(depStamp(r.at))} <span class="muted">(${esc(depAgo(r.at))})</span> · ${esc(r.race_name || r.race_id || "?")}${r.playbook_id ? ` · playbook <code>${esc(r.playbook_id)}</code>` : " · <b>no playbook in this push</b>"} · ${r.ok ? `<span style="color:var(--accent2)">✓ all ${(r.steps || []).length} steps loaded</span>` : `<span style="color:var(--warn)">⚠ ${(r.steps || []).filter((x) => x.ok).length} of ${(r.steps || []).length} steps loaded</span>`}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${stepPills(r)}</div></div>`;
   let pushes;
-  if (!last) pushes = `<div class="muted" style="margin-top:6px">No push on record. Anything on the boat was loaded by hand or long ago.</div>`;
+  if (!last) pushes = `<div class="mt-6 muted">No push on record. Anything on the boat was loaded by hand or long ago.</div>`;
   else {
     pushes = pushLine(last, "Last push:");
     if (!last.ok && lastOk) pushes += pushLine(lastOk, "Last complete push:");
@@ -3219,8 +3220,8 @@ function boatPanelInner() {
     else if (lock && ref && ref.at < lock.locked_at) warns.push("You activated a revision after the last push. Push again to be sure the boat matches.");
   }
 
-  return `<h3>On the boat <span class="muted" style="font-weight:400">— what's loaded now</span>
-      <button style="float:right;font-size:12px" onclick="depCheckBoat()" ${Dep.boatBusy ? "disabled" : ""}>${Dep.boatBusy ? "Checking…" : "↻ Check boat"}</button></h3>
+  return `<h3>On the boat <span class="fw-400 muted">— what's loaded now</span>
+      <button style="float:right;font-size:var(--fs-sm)" onclick="depCheckBoat()" ${Dep.boatBusy ? "disabled" : ""}>${Dep.boatBusy ? "Checking…" : "↻ Check boat"}</button></h3>
     ${live || ""}
     ${warns.map((w) => `<div class="banner warn" style="margin:8px 0 0">⚠ ${w}</div>`).join("")}
     ${pushes}`;
@@ -3247,13 +3248,13 @@ function deployPanel(lock, t) {
   ].join("\n");
   const res = Dep.pushRes;
   const stepRow = (s) => `<div class="dep-row"><span class="pill ${s.ok ? "ok" : "warn"}">${s.ok ? "✓" : "✗"} ${esc(s.target)} · ${esc(s.step)}</span><span class="muted">${esc(s.ok ? pushDetail(s) : (s.detail && (s.detail.error || s.detail.detail)) || JSON.stringify(s.detail).slice(0, 120))}</span></div>`;
-  const resHtml = !res ? "" : res.pushing ? `<div class="banner" style="margin-top:10px">Pushing to the boat…</div>`
-    : res.refused ? `<div class="banner warn" style="margin-top:10px">⚠ ${esc(res.detail || "Race started. Not sent.")}</div>`
-    : `<div class="banner ${res.ok ? "ok" : "warn"}" style="margin-top:10px">${res.ok ? "✓ Boat loaded. The iPad updates by itself." : "⚠ Push didn't finish. Fix it and push again."}</div>
-       <div class="dep-grid" style="margin-top:8px">${(res.steps || []).map(stepRow).join("")}</div>${(res.notes || []).map((n) => `<div class="muted" style="margin-top:6px">${esc(n)}</div>`).join("")}`;
+  const resHtml = !res ? "" : res.pushing ? `<div class="mt-10 banner">Pushing to the boat…</div>`
+    : res.refused ? `<div class="mt-10 banner warn">⚠ ${esc(res.detail || "Race started. Not sent.")}</div>`
+    : `<div class="mt-10 banner ${res.ok ? "ok" : "warn"}">${res.ok ? "✓ Boat loaded. The iPad updates by itself." : "⚠ Push didn't finish. Fix it and push again."}</div>
+       <div class="mt-8 dep-grid">${(res.steps || []).map(stepRow).join("")}</div>${(res.notes || []).map((n) => `<div class="mt-6 muted">${esc(n)}</div>`).join("")}`;
   return `<div class="card">
     <h3>Send to the boat</h3>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">Sends course, fleet, checklist, watch plan and playbook to the boat. Replaces what's there. If the boat is offline, use the downloads below.</div>
+    <div class="t-sm mb-8 muted">Sends course, fleet, checklist, watch plan and playbook to the boat. Replaces what's there. If the boat is offline, use the downloads below.</div>
     <div class="dep-actions">
       <button id="depPush" onclick="depPush()" ${Dep.busy || (Dep.ready || {}).lock_problem ? "disabled" : ""}>🚀 Push to boat</button>
       <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">⬇ Playbook file</button>
@@ -3534,18 +3535,18 @@ function fleetGunsCard(roster, own) {
   const ds = Lab.editDef.division_starts || {};
   const tz = Lab.editDef.timezone || "";
   const set = divs.filter((d) => ds[d] != null).length;
-  const rows = divs.map((d) => `<label style="margin-right:14px">${esc(d)}${(own.division || "").trim() === d ? " (us)" : ""}
+  const rows = divs.map((d) => `<label class="mr-14">${esc(d)}${(own.division || "").trim() === d ? " (us)" : ""}
     <input type="datetime-local" value="${epochToWall(ds[d], tz)}" onchange="fleetGunSet('${esc(d)}', this.value)"></label>`).join("");
-  const body = `<div class="muted" style="font-size:12px;margin-bottom:8px">Needed for full-race corrected standings on the boat. Times are ${tz ? "race local (" + esc(tz) + ")" : "this browser's time"}. Save in the bar below.
+  const body = `<div class="t-sm mb-8 muted">Needed for full-race corrected standings on the boat. Times are ${tz ? "race local (" + esc(tz) + ")" : "this browser's time"}. Save in the bar below.
       ${qhelp("From the sailing instructions, on race morning. Without these the boat uses the ⏺ LOG start, which is rough when divisions start at different times.")}</div>
     <div class="opt-controls">${rows}</div>`;
   // all set: fold the inputs away so the roster isn't pushed below the fold (#99 G25)
   if (set === divs.length) return `<details class="card" ${Lab.fleetGunsOpen ? "open" : ""} ontoggle="Lab.fleetGunsOpen=this.open">
-    <summary><b>Start times by division</b> <span class="muted" style="font-weight:400">— all ${set} set</span></summary>
-    <div style="margin-top:8px">${body}</div>
+    <summary><b>Start times by division</b> <span class="fw-400 muted">— all ${set} set</span></summary>
+    <div class="mt-8">${body}</div>
   </details>`;
   return `<div class="card">
-    <h3>Start times by division <span class="muted" style="font-weight:400">— ${set}/${divs.length} set</span></h3>
+    <h3>Start times by division <span class="fw-400 muted">— ${set}/${divs.length} set</span></h3>
     ${body}
   </div>`;
 }
@@ -3665,7 +3666,7 @@ function orcColSelect(tot, tod, call, blank) {
     (!known && (tot || tod) ? opt({ label: "Saved", tot, tod }) : "") +
     ORC_COLS.map(opt).join("") +
     `<optgroup label="Other${(Lab.fleetCols || []).length ? "" : " (common US, load ratings for more)"}">${other.map(opt).join("")}</optgroup>` +
-    `</select>${tot || tod ? ` <span class="muted" style="font-size:11px">${esc(orcColRaw(tot, tod))}</span>` : ""}`;
+    `</select>${tot || tod ? ` <span class="t-sm muted">${esc(orcColRaw(tot, tod))}</span>` : ""}`;
 }
 
 // Which certificate number the race scores on (#311). Comes from the NOR/SI via Rules; set here when
@@ -3674,14 +3675,14 @@ function fleetRatingCard(sc) {
   const sys = sc.rating_system || "";
   const perCourse = (sc.course_columns || []).filter((r) => r && (r.column || r.column_tod));
   if (sys && sys !== "ORC") {
-    return `<div class="card"><h3>Ratings</h3><div class="muted" style="font-size:12px">${esc(sys)} race. ${sys === "ONE_DESIGN" ? "No ratings needed." : "No feed yet. Enter ratings by hand."}</div></div>`;
+    return `<div class="card"><h3>Ratings</h3><div class="t-sm muted">${esc(sys)} race. ${sys === "ONE_DESIGN" ? "No ratings needed." : "No feed yet. Enter ratings by hand."}</div></div>`;
   }
   const known = sc.rating_column || perCourse.length;
   const per = perCourse.length
-    ? `<div class="muted" style="font-size:12px;margin-top:6px">By course: ${perCourse.map((r) => `${esc(r.course)} ${esc(r.column)}`).join(" · ")}. Edit in <a href="#rules">Rules</a>.</div>` : "";
+    ? `<div class="t-sm mt-6 muted">By course: ${perCourse.map((r) => `${esc(r.course)} ${esc(r.column)}`).join(" · ")}. Edit in <a href="#rules">Rules</a>.</div>` : "";
   return `<div class="card">
-    <h3>Rating column ${known ? "" : '<span class="pill warn" style="margin-left:6px">unknown</span>'}</h3>
-    ${known ? "" : '<div class="banner warn" style="margin-bottom:6px">Rating column unknown: pick one.</div>'}
+    <h3>Rating column ${known ? "" : '<span class="ml-6 pill warn">unknown</span>'}</h3>
+    ${known ? "" : '<div class="mb-6 banner warn">Rating column unknown: pick one.</div>'}
     <div class="opt-controls">
       <label>ORC column ${orcColSelect(sc.rating_column, sc.rating_column_tod, "fleetColSet(")}</label>
       <button class="mini" onclick="fleetAutoImport('orc')" ${Lab.fleetBusy ? "disabled" : ""}>Re-read ratings</button>
@@ -3694,7 +3695,7 @@ function fleetSrcBadge(e) {
   const s = e.source || "";
   if (!s || s === "manual") return "";
   const orc = s.includes("orc");
-  return ` <span class="pill ${orc ? "ok" : "warn"}" title="${esc(orc ? "Handicap from ORC" : "No ORC handicap. Enter it by hand.")}" style="font-size:9px;padding:1px 5px">${orc ? "ORC" : "entry"}</span>`;
+  return ` <span class="pill ${orc ? "ok" : "warn"}" title="${esc(orc ? "Handicap from ORC" : "No ORC handicap. Enter it by hand.")}" style="font-size:var(--fs-sm);padding:1px 5px">${orc ? "ORC" : "entry"}</span>`;
 }
 
 // Read-only "fleet at a glance" — the obvious list of the ingested roster (sorted by division, boat),
@@ -3727,7 +3728,7 @@ function fleetGlance(roster) {
     <td>${e.rating != null ? esc(e.rating) : '<span class="conf bad" title="No ORC handicap. Enter it.">—</span>' + findBtn}</td>
     <td class="muted">${e.orc_gph != null ? esc(e.orc_gph) : ""}</td></tr>` + cand;
   };
-  return `<div class="muted" style="font-size:12px;margin-bottom:6px"><b>${roster.length}</b> boat${roster.length === 1 ? "" : "s"} · <b>${rated}</b> with an ORC handicap${rated < roster.length ? ` · <b class="conf bad">${roster.length - rated} missing a handicap</b>` : ""} · by division: ${divSummary}</div>
+  return `<div class="t-sm mb-6 muted"><b>${roster.length}</b> boat${roster.length === 1 ? "" : "s"} · <b>${rated}</b> with an ORC handicap${rated < roster.length ? ` · <b class="conf bad">${roster.length - rated} missing a handicap</b>` : ""} · by division: ${divSummary}</div>
     <table class="fleet-tbl"><thead><tr><th>Boat</th><th>Sail #</th><th>Class</th><th>Div</th><th>ToT</th><th>GPH (s/nm)</th></tr></thead>
     <tbody>${sorted.map(li).join("")}</tbody></table>`;
 }
@@ -3755,12 +3756,12 @@ function paintFleet() {
 
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Fleet <span class="muted" style="font-weight:400">— boats and handicaps</span></h3>
+      <h3>Fleet <span class="fw-400 muted">— boats and handicaps</span></h3>
       <div class="opt-controls">
         <label>Race <select id="fleetRace" onchange="fleetPickRace(this.value)">
           ${Lab.races.map((x) => `<option value="${esc(x.race_id)}" ${x.race_id === Lab.sel ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
         </select></label>
-        <span class="muted" style="font-size:12px">The boat uses this to show who's ahead on corrected time.</span>
+        <span class="t-sm muted">The boat uses this to show who's ahead on corrected time.</span>
       </div>
     </div>
 
@@ -3768,7 +3769,7 @@ function paintFleet() {
       <h3>Our boat</h3>
       <div class="opt-controls">${boatPickerHtml("fleetBoat")}</div>
       ${fleetBoatLine(own)}
-      <div class="opt-controls" style="margin-top:6px">
+      <div class="mt-6 opt-controls">
         <label>Name ${inp(own.boat, "Boat name", "fleetOwnSet('boat',this.value)", 150)}</label>
         <label>Division ${inp(own.division, "div", "fleetOwnSet('division',this.value)", 70)}</label>
         <label>ORC GPH (s/nm) ${inp(own.orc_gph, "GPH", "fleetOwnSet('orc_gph',this.value)", 70)}</label>
@@ -3777,32 +3778,32 @@ function paintFleet() {
         ${_fleetOwnCols().tod ? `<label>ToD allowance (s/nm) ${inp(own.tod_allowance, "s/nm", "fleetOwnSet('tod_allowance',this.value)", 70)}</label>` : ""}
         <label>MMSI ${inp(own.mmsi, "MMSI", "fleetOwnSet('mmsi',this.value)", 100)}</label>
       </div>
-      <div class="muted" style="font-size:12px;margin-top:6px">Race scoring: <b>${esc(sc.method || "not set")}</b>. Set it in <a href="#rules">Rules</a>.</div>
+      <div class="t-sm mt-6 muted">Race scoring: <b>${esc(sc.method || "not set")}</b>. Set it in <a href="#rules">Rules</a>.</div>
     </div>
 
     ${fleetGunsCard(roster, own)}
 
     ${fleetRatingCard(sc)}
 
-    ${Lab.fleetMsg ? `<div class="banner ${Lab.fleetMsgErr ? "warn" : "ok"}" style="margin-bottom:8px">${esc(Lab.fleetMsg)}</div>` : ""}
+    ${Lab.fleetMsg ? `<div class="mb-8 banner ${Lab.fleetMsgErr ? "warn" : "ok"}">${esc(Lab.fleetMsg)}</div>` : ""}
     ${roster.length
       ? `<details class="card" ${Lab.fleetImportOpen ? "open" : ""} ontoggle="Lab.fleetImportOpen=this.open">
-      <summary><b>Import the fleet</b> <span class="muted" style="font-weight:400">— replaces the list</span></summary>
-      <div style="margin-top:8px">`
+      <summary><b>Import the fleet</b> <span class="fw-400 muted">— replaces the list</span></summary>
+      <div class="mt-8">`
       : `<div class="card">
       <h3>Import the fleet</h3>
       <div>`}
-      <div class="muted" style="font-size:12px;margin-bottom:8px">Gets boats from the race tracker and handicaps from ORC. Check the list, then Save. ${trKind ? (trKind === "file" ? "Boats come from the fleet file uploaded in Debrief." : "") : '<b>No tracker for this race.</b> Use the website import below, or add ORC handicaps to the current list.'}
+      <div class="t-sm mb-8 muted">Gets boats from the race tracker and handicaps from ORC. Check the list, then Save. ${trKind ? (trKind === "file" ? "Boats come from the fleet file uploaded in Debrief." : "") : '<b>No tracker for this race.</b> Use the website import below, or add ORC handicaps to the current list.'}
         ${qhelp("The tracker gives boat, sail number, owner and class. ORC matches each boat by sail number or name and adds GPH and rating. Both are public.")}</div>
       <div class="opt-controls">
-        <span class="muted" style="font-size:12px">From the <b>${trName}</b>:</span>
+        <span class="t-sm muted">From the <b>${trName}</b>:</span>
         <button class="${roster.length ? "mini" : ""}" onclick="fleetAutoImport('both')" ${Lab.fleetBusy || !trKind ? "disabled" : ""} title="${trKind ? "" : "No tracker for this race"}">${Lab.fleetBusy ? "Importing…" : "Boats + handicaps"}</button>
         <button class="mini" onclick="fleetAutoImport('tracker')" ${Lab.fleetBusy || !trKind ? "disabled" : ""}>Boats only</button>
         <label>ORC countries <input id="fleetOrcCC" class="ein" style="width:84px" value="${esc((sc.rating_countries || []).join(","))}" placeholder="from race" oninput="fleetCCSet(this.value)" title="Comma separated. Blank: the venue's country and the sail numbers."></label>
         <button class="mini" onclick="fleetAutoImport('orc')" ${Lab.fleetBusy ? "disabled" : ""}>Add ORC handicaps to list</button>
       </div>
       <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
-        <div class="muted" style="font-size:12px;margin-bottom:6px">Or from the <b>regatta website</b>. YachtScoring and Regatta Network links work directly. For other sites, copy the entry list and paste it below, or upload the PDF.
+        <div class="t-sm mb-6 muted">Or from the <b>regatta website</b>. YachtScoring and Regatta Network links work directly. For other sites, copy the entry list and paste it below, or upload the PDF.
           ${qhelp("Paste a <code>yachtscoring.com/emenu/…</code> or <code>regattanetwork.com/…?regatta_id=…</code> link. Most other sites build the list in the browser, so the Lab can't read the link. ORC then fills the handicaps.")}</div>
         <div class="opt-controls">
           <input id="fleetWebUrl" class="ein" style="width:340px" placeholder="YachtScoring or Regatta Network link">
@@ -3812,25 +3813,25 @@ function paintFleet() {
         </div>
         <textarea id="fleetWebText" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px" placeholder="…or paste the entry list here, then tap Import from website"></textarea>
       </div>
-      <div class="muted" style="font-size:11px;margin-top:6px">Import replaces the list (it asks first). Boats with no ORC match keep their name. Enter their handicap by hand.
+      <div class="t-sm mt-6 muted">Import replaces the list (it asks first). Boats with no ORC match keep their name. Enter their handicap by hand.
         ${qhelp("ORC matches by sail number, so check it on unmatched boats. MMSIs you typed in are kept on a re-import. The MMSI is how a boat on AIS is matched to this list.")}</div>
       </div>
     ${roster.length ? "</details>" : "</div>"}
 
     <div class="card">
       <h3>Roster
-        ${roster.length ? '<span class="pill warn if-dirty" style="margin-left:8px">not saved</span><span class="pill ok if-clean" style="margin-left:8px">saved</span>' : ""}</h3>
+        ${roster.length ? '<span class="ml-8 pill warn if-dirty">not saved</span><span class="ml-8 pill ok if-clean">saved</span>' : ""}</h3>
       ${roster.length ? fleetGlance(roster) : `<div class="banner warn">No boats yet. Import above or add boats by hand. Then <b>Save</b>.</div>`}
-      <details ${Lab.fleetEdit ? "open" : ""} style="margin-top:10px" ontoggle="Lab.fleetEdit=this.open">
-        <summary style="cursor:pointer;font-size:13px">Edit roster ${roster.length ? `(${roster.length})` : "(add boats)"}</summary>
-        ${roster.length ? `<table class="fleet-tbl" style="margin-top:8px"><thead><tr>
+      <details ${Lab.fleetEdit ? "open" : ""} class="mt-10" ontoggle="Lab.fleetEdit=this.open">
+        <summary class="pointer t-sm">Edit roster ${roster.length ? `(${roster.length})` : "(add boats)"}</summary>
+        ${roster.length ? `<table class="mt-8 fleet-tbl"><thead><tr>
           <th>Boat</th><th>Sail #</th><th>Div</th><th>Class</th><th>Owner</th><th>GPH (s/nm)</th><th>ToT</th>${anyTod ? "<th>ToD (s/nm)</th>" : ""}<th>MMSI</th><th></th>
           </tr></thead><tbody>${roster.map(row).join("")}</tbody></table>` : ""}
-        <div style="margin-top:8px"><button class="mini" onclick="fleetAddRow()">+ Add boat</button></div>
+        <div class="mt-8"><button class="mini" onclick="fleetAddRow()">+ Add boat</button></div>
       </details>
     </div>
 
-    <div class="dep-row" style="margin-top:4px"><a href="#rules">Rules →</a>
+    <div class="mt-4 dep-row"><a href="#rules">Rules →</a>
       <span class="muted">scoring ${esc(sc.method || "not set")} · tracker ${tr.provider ? esc(tr.provider) + (permitted ? " (allowed on board)" : " (not allowed on board)") : "not set"}</span></div>
   </div>`;
   syncDirty();
@@ -3892,7 +3893,7 @@ function rulesCourseCols(d, sc) {
   const courses = d.courses || [];
   if (courses.length < 2) return "";
   const rowOf = (cid) => (sc.course_columns || []).find((r) => r && r.course === cid) || {};
-  return `<div class="opt-controls" style="margin-top:6px"><span class="muted" style="font-size:12px">Column by course:</span>
+  return `<div class="mt-6 opt-controls"><span class="t-sm muted">Column by course:</span>
     ${courses.map((c) => `<label>${esc(c.name || c.id)} ${orcColSelect(rowOf(c.id).column, rowOf(c.id).column_tod, `rulesCourseCol('${attr(c.id)}', `, "Same as race")}</label>`).join("")}</div>`;
 }
 function modAdd() { Lab.editDef.rules_profile.modifications.push({ ref: "", rule: "", summary: "" }); paintRules(); }
@@ -3997,50 +3998,50 @@ function paintRules() {
     </div>
 
     <div class="card">
-      <h3>Checklist <span class="muted" style="font-weight:400">— ${reqs.length} items · ${ipadN} to iPad · ${critN} critical · ${doneN}/${reqs.length} checked</span></h3>
-      <div class="muted" style="font-size:12px;margin-bottom:8px">The team's prep list. <b>To iPad</b> items pop up on the boat at the right time.</div>
+      <h3>Checklist <span class="fw-400 muted">— ${reqs.length} items · ${ipadN} to iPad · ${critN} critical · ${doneN}/${reqs.length} checked</span></h3>
+      <div class="t-sm mb-8 muted">The team's prep list. <b>To iPad</b> items pop up on the boat at the right time.</div>
       ${checklistHtml || '<div class="muted">No items yet.</div>'}
-      <div style="margin-top:10px"><button class="mini" onclick="reqAdd()">+ Add item</button></div>
+      <div class="mt-10"><button class="mini" onclick="reqAdd()">+ Add item</button></div>
     </div>
 
     <div class="card">
-      <h3>Race rules <span class="muted" style="font-weight:400">— outside help, scoring, rule changes</span></h3>
+      <h3>Race rules <span class="fw-400 muted">— outside help, scoring, rule changes</span></h3>
       <div class="opt-controls">
         <label>Rules edition ${ein("rules_profile.rrs_edition", rp.rrs_edition, "2025-2028")}</label>
         <label>Tracker allowed on board? ${etri("rules_profile.tracker_permitted", rp.tracker_permitted)}</label>
       </div>
-      <div class="dep-grid" style="margin-top:8px">
+      <div class="mt-8 dep-grid">
         ${echk("rules_profile.info_available_to_all_permitted", rp.info_available_to_all_permitted, "Public info allowed on board (rule 41)")}
         ${echk("rules_profile.customized_advice_while_underway_prohibited", rp.customized_advice_while_underway_prohibited, "No outside advice while racing")}
         ${echk("rules_profile.appendix_wp", rp.appendix_wp, "Waypoint racing rules apply (Appendix WP)")}
       </div>
-      <div class="opt-controls" style="margin-top:8px">
+      <div class="mt-8 opt-controls">
         <label>Scoring system ${ein("rules_profile.scoring.system", sc.system, "ORC")}</label>
         <label>Method ${ein("rules_profile.scoring.method", sc.method, "Single-Number ToT", "wide")}</label>
         <label>Ref ${ein("rules_profile.scoring.ref", sc.ref, "NOR §13")}</label>
       </div>
-      <div class="opt-controls" style="margin-top:8px">
+      <div class="mt-8 opt-controls">
         <label>Rating ${esel("rules_profile.scoring.rating_system", sc.rating_system || "", ["", "ORC", "PHRF", "IRC", "ONE_DESIGN"])}</label>
         <label>ORC column ${orcColSelect(sc.rating_column, sc.rating_column_tod, "rulesColPick(")}</label>
         <label>ORC countries <input class="ein" value="${attr((sc.rating_countries || []).join(","))}" placeholder="from venue + sail numbers" oninput="rulesCCSet(this.value)"></label>
       </div>
       ${rulesCourseCols(d, sc)}
-      <div style="margin-top:10px"><b style="font-size:12px">Rule changes</b>
-        <div class="muted" style="font-size:11px;margin:2px 0 6px">Reference and rule on top, full text below.</div>
+      <div class="mt-10"><b class="t-sm">Rule changes</b>
+        <div class="muted" style="font-size:var(--fs-sm);margin:2px 0 6px">Reference and rule on top, full text below.</div>
         ${mods.length ? mods.map((m, i) => `<div class="req-block">
             <div class="req-l1">${ein(`rules_profile.modifications.${i}.ref`, m.ref, "ref (e.g. NOR §2.1)")}
               ${ein(`rules_profile.modifications.${i}.rule`, m.rule, "rule (e.g. RRS 41)")}
               <button class="mini" onclick="modRemove(${i})" title="remove">✕</button></div>
             <div style="margin-top:5px">${etxt(`rules_profile.modifications.${i}.summary`, m.summary, "what the change says")}</div>
           </div>`).join("")
-          : `<div class="muted" style="font-size:12px">No rule changes.</div>`}
-        <div style="margin-top:6px"><button class="mini" onclick="modAdd()">+ Add rule change</button></div>
+          : `<div class="t-sm muted">No rule changes.</div>`}
+        <div class="mt-6"><button class="mini" onclick="modAdd()">+ Add rule change</button></div>
       </div>
     </div>
 
     <div class="dactions"><button onclick="rulesSave()">Save rules &amp; checklist</button>
-      <span id="rulesMsg" class="muted" style="font-size:12px"></span>
-      <span class="muted" style="font-size:11px">(ticks save by themselves)</span></div>
+      <span id="rulesMsg" class="t-sm muted"></span>
+      <span class="t-sm muted">(ticks save by themselves)</span></div>
   </div>`;
   growAllTa();
   syncDirty();
@@ -4130,7 +4131,7 @@ function paintMonitor() {
 
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Monitor <span class="muted" style="font-weight:400">— live view from shore</span></h3>
+      <h3>Monitor <span class="fw-400 muted">— live view from shore</span></h3>
       <div class="opt-controls">
         <label>Race <select onchange="monPickRace(this.value)">
           ${Lab.races.map((x) => `<option value="${attr(x.race_id)}" ${x.race_id === Mon.raceId ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
@@ -4138,16 +4139,16 @@ function paintMonitor() {
         <button class="mini" onclick="monRefresh()">↻ Refresh</button>
         <label class="req-flag"><input type="checkbox" ${Mon.auto ? "checked" : ""} onchange="monToggleAuto(this.checked)"> auto refresh (30 s)</label>
         <label class="req-flag"><input type="checkbox" ${Mon.demo ? "checked" : ""} onchange="monToggleDemo(this.checked)"> demo fleet</label>
-        <span class="muted" style="font-size:11px">${Mon.lastAt ? "updated " + new Date(Mon.lastAt).toLocaleTimeString() : ""}</span>
+        <span class="t-sm muted">${Mon.lastAt ? "updated " + new Date(Mon.lastAt).toLocaleTimeString() : ""}</span>
       </div>
-      <div class="dep-grid" style="margin-top:8px">
+      <div class="mt-8 dep-grid">
         <div class="dep-row"><b style="min-width:78px;display:inline-block">Our boat</b> ${ownLine}</div>
         <div class="dep-row"><b style="min-width:78px;display:inline-block">Fleet</b> ${flLine} <span class="muted">· ${esc(permNote)}</span></div>
       </div>
     </div>
     <section class="cockpit-map"><div id="monMap" class="routemap routemap-hero"></div></section>
-    ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="muted" style="font-weight:400">— from the ${esc(monSourceLabel(fl))}</span></h3>
-      <div class="muted" style="font-size:12px;margin-bottom:4px">Tap a row to find that boat on the map. ★ us · ● nearest rivals · grey = position over ${fmtAge(staleAfter)} old.</div>
+    ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="fw-400 muted">— from the ${esc(monSourceLabel(fl))}</span></h3>
+      <div class="t-sm mb-4 muted">Tap a row to find that boat on the map. ★ us · ● nearest rivals · grey = position over ${fmtAge(staleAfter)} old.</div>
       <table class="fleet-tbl mon-tbl"><thead><tr><th>Boat</th><th>SOG</th><th>COG °T</th><th>DTF</th><th>Age</th></tr></thead><tbody>
       ${fixes.map((f, i) => ({ f, i })).sort((a, b) => (b.f.own ? 1 : 0) - (a.f.own ? 1 : 0) || (a.f.dtf_nm ?? 1e9) - (b.f.dtf_nm ?? 1e9)).map(({ f, i }) => `<tr class="mon-row${f.own ? " own" : rivals.idx.has(i) ? " rival" : ""}${fixAge(f.time) != null && fixAge(f.time) > staleAfter ? " old" : ""}" onclick="monFocus(${i})" title="Show on the map">
         <td>${f.own ? "★ " : rivals.idx.has(i) ? "● " : ""}${esc(f.name || "?")}${f.own ? ' <span class="pill warn">us</span>' : ""}</td><td>${f.sog != null ? f.sog.toFixed(1) + " kts" : ""}</td>
@@ -4411,7 +4412,7 @@ function debTrackCard() {
   const status = t.available
     ? `<span class="pill ok">track loaded</span> <span class="muted">${esc(trackSourceLabel(t.source))}${t.boat ? " · " + esc(t.boat) : ""} · ${t.n} fixes${t.matched_by ? " · " + esc(t.matched_by) : ""}</span>`
     : `<span class="muted">No track yet. Upload a GPX or get it from the tracker.</span>`;
-  return `<details class="card"><summary><b>Other track sources</b> <span class="muted" style="font-weight:400">— GPX file or race tracker</span></summary>
+  return `<details class="card"><summary><b>Other track sources</b> <span class="fw-400 muted">— GPX file or race tracker</span></summary>
     <div style="margin:4px 0 8px">${status} ${t.available ? '<button class="mini" onclick="debClearTrack()">Remove</button>' : ""}</div>
     <div class="opt-controls">
       <label>GPX <input type="file" id="debGpx" accept=".gpx,application/gpx+xml,text/xml"></label>
@@ -4420,11 +4421,11 @@ function debTrackCard() {
       <label>Our boat <input id="debBoat" placeholder="boat name on the tracker" style="width:200px"></label>
       <button onclick="debFetchYb()" ${Deb.trackBusy ? "disabled" : ""}>${Deb.trackBusy ? "Fetching…" : "Get from tracker"}</button>
     </div>
-    ${t.available && t.window ? `<div class="muted" style="font-size:12px;margin-top:4px">Window: <b>${esc(debWinRange(t.window))}</b> · ${t.window.kind === "derived" ? "from the recording" : "from the ⏺ LOG button"}${t.window.motion_device ? " · from the " + esc(t.window.motion_device) : ""}${(t.window.provenance || []).map((p) => "<br>· " + esc(p)).join("")}</div>` : ""}
+    ${t.available && t.window ? `<div class="t-sm mt-4 muted">Window: <b>${esc(debWinRange(t.window))}</b> · ${t.window.kind === "derived" ? "from the recording" : "from the ⏺ LOG button"}${t.window.motion_device ? " · from the " + esc(t.window.motion_device) : ""}${(t.window.provenance || []).map((p) => "<br>· " + esc(p)).join("")}</div>` : ""}
     ${t.available && t.trust && t.trust.available && trustDanger((t.trust.summary || {}).danger_s, (t.trust.summary || {}).line)
-      ? `<div style="margin-top:6px">${trustBanner("Instrument fault in this track", (t.trust.summary || {}).line, "Bad stretches are left out of the polar. Fix the calibration before the next race.")}</div>`
-      : t.available && t.trust ? `<div class="muted" style="font-size:12px;margin-top:2px">Instrument check: ${t.trust.available ? `<b>${esc(((t.trust.summary || {}).line) || "done")}</b>. Bad stretches are left out.` : `<b>not run</b>. ${esc(t.trust.note || "")}`}</div>` : ""}
-    <div class="muted" style="font-size:12px;margin-top:4px">GPX: export from Expedition, Vakaros, the instruments or a phone. Tracker: our track from YB, or from the fleet file in Fleet retro. ${Deb.trackMsg ? '<b>' + esc(Deb.trackMsg) + '</b>' : ""}</div>
+      ? `<div class="mt-6">${trustBanner("Instrument fault in this track", (t.trust.summary || {}).line, "Bad stretches are left out of the polar. Fix the calibration before the next race.")}</div>`
+      : t.available && t.trust ? `<div class="t-sm mt-2 muted">Instrument check: ${t.trust.available ? `<b>${esc(((t.trust.summary || {}).line) || "done")}</b>. Bad stretches are left out.` : `<b>not run</b>. ${esc(t.trust.note || "")}`}</div>` : ""}
+    <div class="t-sm mt-4 muted">GPX: export from Expedition, Vakaros, the instruments or a phone. Tracker: our track from YB, or from the fleet file in Fleet retro. ${Deb.trackMsg ? '<b>' + esc(Deb.trackMsg) + '</b>' : ""}</div>
   </div>`;
 }
 
@@ -4570,7 +4571,7 @@ function debRecRows(rs, src) {
     const d = x.debrief;
     const when = x.start_ts ? new Date(x.start_ts * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "—";
     const grew = x.marker_hours != null && x.hours != null && x.hours - x.marker_hours > 0.05
-      ? `<div class="muted" style="font-size:11px">LOG button stopped at ${x.marker_hours} h</div>` : "";
+      ? `<div class="t-sm muted">LOG button stopped at ${x.marker_hours} h</div>` : "";
     const state = d
       ? `<span class="pill ok">debriefed</span> <span class="muted">${isoDate(d.created_at)}${d.polar_pct != null ? " · " + d.polar_pct + "% of polar" : ""}${d.n_bins ? " · " + d.n_bins + " measured cells" : ""}${x.n_debriefs > 1 ? " · " + x.n_debriefs + " runs" : ""}</span>`
       : (x.track ? `<span class="pill">track loaded</span> <span class="muted">${x.track.n} fixes</span>`
@@ -4585,15 +4586,15 @@ function debRecRows(rs, src) {
       ? (isThis ? '<span class="muted">running…</span>' : "")
       : (canRun ? `<button class="mini" onclick="debRunRecording(${arg(i)})">${d ? "Re-run" : "Debrief"}</button>`
                 : '<span class="muted">not on the boat log</span>')
-        + (d ? (onScreen ? ' <span class="pill ok" style="margin-left:8px">showing</span>'
-                         : ` <button class="mini" style="margin-left:8px" onclick="debOpenDebrief(${d.id})">Open</button>`) : "")
-        + (x.track && typeof Replay !== "undefined" ? ` <button class="mini" style="margin-left:8px" onclick="Replay.openRow(${arg(i)})">Replay</button>` : "");
+        + (d ? (onScreen ? ' <span class="ml-8 pill ok">showing</span>'
+                         : ` <button class="ml-8 mini" onclick="debOpenDebrief(${d.id})">Open</button>`) : "")
+        + (x.track && typeof Replay !== "undefined" ? ` <button class="ml-8 mini" onclick="Replay.openRow(${arg(i)})">Replay</button>` : "");
     return `<tr${isThis || onScreen ? ' class="winrow"' : ""}>
-      <td><b>${esc(x.name || "recording")}</b><div class="muted" style="font-size:11px">${when}${x.kind ? " · " + esc(x.kind) : ""}</div>${x.kit !== undefined && x.start_ts != null
-        ? `<div style="font-size:11px">Boat: <b>${esc(x.boat_name || "?")}</b>${x.boat_has_profile ? "" : ' <span class="pill warn">no profile</span>'} <a href="javascript:void 0" onclick="debEditBoat(${arg(i)})">Change</a></div>` : ""}</td>
+      <td><b>${esc(x.name || "recording")}</b><div class="t-sm muted">${when}${x.kind ? " · " + esc(x.kind) : ""}</div>${x.kit !== undefined && x.start_ts != null
+        ? `<div class="t-sm">Boat: <b>${esc(x.boat_name || "?")}</b>${x.boat_has_profile ? "" : ' <span class="pill warn">no profile</span>'} <a href="javascript:void 0" onclick="debEditBoat(${arg(i)})">Change</a></div>` : ""}</td>
       <td>${x.hours != null ? x.hours + " h" : "—"}${grew}</td>
       <td>${state}</td>
-      <td style="white-space:nowrap">${btns}</td></tr>`;
+      <td class="nowrap">${btns}</td></tr>`;
   }).join("");
 }
 
@@ -4602,8 +4603,8 @@ function debProgress(mine) {
   const j = Deb.job || {};
   if (!mine) return "";
   return j.state === "running"
-    ? `<div class="muted" style="font-size:12px;margin-top:6px">Debrief running… <span class="loading-dot"></span><br>${esc((j.progress || []).slice(-3).join(" · "))}</div>`
-    : (j.state === "error" ? `<div class="banner warn" style="font-size:12px;margin-top:6px">Debrief failed: ${esc(j.error || "")}</div>` : "");
+    ? `<div class="t-sm mt-6 muted">Debrief running… <span class="loading-dot"></span><br>${esc((j.progress || []).slice(-3).join(" · "))}</div>`
+    : (j.state === "error" ? `<div class="t-sm mt-6 banner warn">Debrief failed: ${esc(j.error || "")}</div>` : "");
 }
 
 // Practice sails (#322): sessions with no race. Debrief checks speed only.
@@ -4612,15 +4613,15 @@ function debPracticeCard() {
   if (!p) return `<div class="card"><h3>Practice sails</h3><div class="loading">Loading…</div></div>`;
   const rows = debRecRows(p.recordings || [], "p");
   const agentNote = p.agent && p.agent.available === false
-    ? `<div class="banner warn" style="font-size:12px;margin-bottom:8px">${esc(p.agent.note || "the boat agent is unreachable")}</div>` : "";
+    ? `<div class="t-sm mb-8 banner warn">${esc(p.agent.note || "the boat agent is unreachable")}</div>` : "";
   return `<div class="card">
-    <h3>Practice sails <span class="muted" style="font-weight:400">— no race</span></h3>
+    <h3>Practice sails <span class="fw-400 muted">— no race</span></h3>
     ${agentNote}
     ${rows ? `<table class="fleet-tbl"><thead><tr><th>Sail</th><th>Length</th><th>State</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
            : '<div class="placeholder">No practice sails yet.</div>'}
     ${debProgress(debJobIsPractice())}
-    ${Deb.practiceMsg ? `<div class="muted" style="font-size:12px;margin-top:6px"><b>${esc(Deb.practiceMsg)}</b></div>` : ""}
-    <div class="muted" style="font-size:11px;margin-top:6px">Debrief checks speed only. No race, so no tactics.</div>
+    ${Deb.practiceMsg ? `<div class="t-sm mt-6 muted"><b>${esc(Deb.practiceMsg)}</b></div>` : ""}
+    <div class="t-sm mt-6 muted">Debrief checks speed only. No race, so no tactics.</div>
   </div>`;
 }
 
@@ -4630,18 +4631,18 @@ function debJobIsPractice() { return (Deb.job || {}).race_id === null; }
 function debRecordingsCard() {
   const rs = Deb.recordings;
   const agentNote = Deb.agent && Deb.agent.available === false
-    ? `<div class="banner warn" style="font-size:12px;margin-bottom:8px">${esc(Deb.agent.note || "the boat agent is unreachable")}</div>` : "";
+    ? `<div class="t-sm mb-8 banner warn">${esc(Deb.agent.note || "the boat agent is unreachable")}</div>` : "";
   if (!rs) return `<div class="card"><h3>Recordings</h3><div class="loading">Loading…</div></div>`;
   const rows = debRecRows(rs, "");
   const prog = debProgress(!debJobIsPractice());
   return `<div class="card">
-    <h3>Recordings <span class="muted" style="font-weight:400">— races the boat logged</span></h3>
+    <h3>Recordings <span class="fw-400 muted">— races the boat logged</span></h3>
     ${agentNote}
     ${rows ? `<table class="fleet-tbl"><thead><tr><th>Recording</th><th>Length</th><th>State</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
            : '<div class="placeholder">No recordings for this race yet.</div>'}
     ${prog}
-    ${Deb.msg ? `<div class="muted" style="font-size:12px;margin-top:6px"><b>${esc(Deb.msg)}</b></div>` : ""}
-    <div class="muted" style="font-size:11px;margin-top:6px">A debrief scores boat speed against the polar. With a frozen playbook it also checks the tactics.
+    ${Deb.msg ? `<div class="t-sm mt-6 muted"><b>${esc(Deb.msg)}</b></div>` : ""}
+    <div class="t-sm mt-6 muted">A debrief scores boat speed against the polar. With a frozen playbook it also checks the tactics.
       ${qhelp("Speed needs only the recording, and it teaches the boat model. Tactics says which side paid and how much time the plan lost.")}</div>
   </div>`;
 }
@@ -4728,7 +4729,7 @@ function paintDebrief() {
 
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Debrief <span class="muted" style="font-weight:400">— how the race went</span></h3>
+      <h3>Debrief <span class="fw-400 muted">— how the race went</span></h3>
       <div class="opt-controls">
         <label>Race <select onchange="debPickRace(this.value)">
           ${Lab.races.map((x) => `<option value="${attr(x.race_id)}" ${x.race_id === Deb.raceId ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
@@ -4762,13 +4763,13 @@ function retroCard() {
        onclick="retroPick('${attr(x.race_id)}')">${esc(x.race_id)} · ${x.entries} boats · ${x.tracks} tracks · ${x.polars} polars · ${x.runs} runs</button>`).join(" ")
     || '<span class="muted">nothing archived yet</span>';
   const jobLine = running
-    ? `<div class="muted" style="font-size:12px;margin-top:6px">Scoring the fleet… <span class="loading-dot"></span><br>${esc((j.progress || []).slice(-3).join(" · "))}</div>`
-    : (j.state === "done" && j.result && j.result.ok === false ? `<div class="muted" style="font-size:12px;margin-top:6px"><b>Stopped:</b> ${esc(j.result.note || "")}</div>`
-       : j.state === "done" && j.result ? `<div class="muted" style="font-size:12px;margin-top:6px"><b>Done:</b> ${j.result.ran} boats scored${(j.result.failed || []).length ? ", " + j.result.failed.length + " failed" : ""}.</div>`
-       : (j.state === "error" ? `<div class="muted" style="font-size:12px;margin-top:6px"><b>Error:</b> ${esc(j.error || "")}</div>` : ""));
+    ? `<div class="t-sm mt-6 muted">Scoring the fleet… <span class="loading-dot"></span><br>${esc((j.progress || []).slice(-3).join(" · "))}</div>`
+    : (j.state === "done" && j.result && j.result.ok === false ? `<div class="t-sm mt-6 muted"><b>Stopped:</b> ${esc(j.result.note || "")}</div>`
+       : j.state === "done" && j.result ? `<div class="t-sm mt-6 muted"><b>Done:</b> ${j.result.ran} boats scored${(j.result.failed || []).length ? ", " + j.result.failed.length + " failed" : ""}.</div>`
+       : (j.state === "error" ? `<div class="t-sm mt-6 muted"><b>Error:</b> ${esc(j.error || "")}</div>` : ""));
   const su = Retro.setup || {};
   return `<div class="card">
-    <h3>Fleet retro <span class="muted" style="font-weight:400">— how every boat sailed a past race</span></h3>
+    <h3>Fleet retro <span class="fw-400 muted">— how every boat sailed a past race</span></h3>
     <div style="margin:4px 0 8px">${archived}</div>
     <div class="opt-controls">
       <label title="The fleet is routed on this race's course">Route on <select id="retroDef" onchange="retroSetup(this.value)">
@@ -4784,12 +4785,12 @@ function retroCard() {
       <button class="mini" onclick="retroPolars()" ${Retro.busy ? "disabled" : ""}>2 · Find ORC polars</button>
       <button class="mini" onclick="retroRun()" ${Retro.busy || running ? "disabled" : ""}>${running ? "Scoring…" : "3 · Score the fleet"}</button>
       <button class="mini" onclick="retroReport()" ${Retro.busy ? "disabled" : ""}>4 · Report</button>
-      ${Retro.msg ? `<span class="muted" style="font-size:12px">${esc(Retro.msg)}</span>` : ""}
+      ${Retro.msg ? `<span class="t-sm muted">${esc(Retro.msg)}</span>` : ""}
     </div>
-    ${Retro.setup && Retro.setup.note && !Retro.ybId ? `<div class="muted" style="font-size:12px;margin-top:6px">${esc(Retro.setup.note)}</div>` : ""}
+    ${Retro.setup && Retro.setup.note && !Retro.ybId ? `<div class="t-sm mt-6 muted">${esc(Retro.setup.note)}</div>` : ""}
     ${jobLine}
     ${retroReportHtml()}
-    <div class="muted" style="font-size:12px;margin-top:6px">Compares each boat's line and speed with its best route. Shows patterns, not proof.
+    <div class="t-sm mt-6 muted">Compares each boat's line and speed with its best route. Shows patterns, not proof.
       ${qhelp("Each boat gets its own ORC polar and the forecast at its own start. A good crew both routes well and sails fast. Comparisons run within each division to reduce rating luck. Everything is kept in the retro archive.")}</div>
   </div>`;
 }
@@ -4797,21 +4798,21 @@ function retroCard() {
 function retroReportHtml() {
   const r = Retro.report;
   if (!r) return "";
-  if (!r.ok) return `<div class="placeholder" style="margin-top:8px">${esc(r.note || "no report")}</div>`;
+  if (!r.ok) return `<div class="mt-8 placeholder">${esc(r.note || "no report")}</div>`;
   const rho = (v) => v === null || v === undefined ? "—" : `<b style="color:${v > 0.25 ? "var(--ok, #2e7d32)" : (v < -0.25 ? "var(--warn, #b26a00)" : "inherit")}">${v}</b>`;
   const pooled = r.pooled ? `<div style="margin:6px 0"><b>All boats (${r.pooled.n}):</b>
       time behind best route ρ=${rho(r.pooled.rho_behind_min)} ·
       distance off best route ρ=${rho(r.pooled.rho_xte)} ·
       % of polar ρ=${rho(r.pooled.rho_polar_pct)}
-      <span class="muted" style="font-size:12px">(ρ above 0 for the first two: boats closer to the best route finished higher. ρ below 0 for polar: faster boats finished higher.)</span></div>` : "";
+      <span class="t-sm muted">(ρ above 0 for the first two: boats closer to the best route finished higher. ρ below 0 for polar: faster boats finished higher.)</span></div>` : "";
   const divs = (r.divisions || []).map((d) => `
-    <details style="margin-top:6px"><summary><b>${esc(d.division)}</b> — n=${d.n} ·
+    <details class="mt-6"><summary><b>${esc(d.division)}</b> — n=${d.n} ·
       behind ρ=${rho(d.rho_behind_min)} · off route ρ=${rho(d.rho_xte)} · extra distance ρ=${rho(d.rho_extra_distance)} · polar ρ=${rho(d.rho_polar_pct)}
       · top third went: ${esc(Object.entries(d.top_third_sides || {}).map(([s, n]) => s + "×" + n).join(", ") || "—")}</summary>
-      <table class="tbl" style="margin-top:4px"><tr><th>#</th><th>boat</th><th>behind best route</th><th>off route (avg)</th><th>extra distance</th><th>polar %</th><th>side</th></tr>
+      <table class="mt-4 tbl"><tr><th>#</th><th>boat</th><th>behind best route</th><th>off route (avg)</th><th>extra distance</th><th>polar %</th><th>side</th></tr>
       ${d.boats.map((b) => `<tr><td>${b.rank}</td><td>${esc(b.boat || "?")}</td><td>${b.behind_min == null ? "—" : Math.round(b.behind_min) + " min"}</td><td>${b.xte_nm == null ? "—" : b.xte_nm + " nm"}</td><td>${b.extra_pct == null ? "—" : b.extra_pct + "%"}</td><td>${b.polar_pct == null ? "—" : b.polar_pct}</td><td>${esc(b.side || "—")}</td></tr>`).join("")}
       </table></details>`).join("");
-  return `<div style="margin-top:8px">${pooled}${divs}</div>`;
+  return `<div class="mt-8">${pooled}${divs}</div>`;
 }
 
 async function retroRefresh() {
@@ -4939,9 +4940,9 @@ function debTrackScore(at) {
     ? row("Helm (waves removed)", `<span class="pill ok">${at.helm_pct}%</span> <span class="muted">waves ~${at.sea_state_hs_mean ?? "?"} m cost ~${helmGap} pts. This is the crew's number.</span>`)
     : "";
   const cav = (at.caveats || []).length
-    ? `<div class="banner warn" style="margin-top:8px;font-size:12px">${at.caveats.map(esc).join("<br>")}</div>` : "";
+    ? `<div class="mt-8 t-sm banner warn">${at.caveats.map(esc).join("<br>")}</div>` : "";
   return `<div class="card">
-    <h3>Speed vs polar <span class="muted" style="font-weight:400">— ${esc(at.source === "boatlog" ? "the boat's own log" : trackSourceLabel(at.source) + " track")}${at.boat ? " · " + esc(at.boat) : ""} · ${at.fixes_scored}/${at.fixes_total} fixes used${(at.perf_bins || at.n_bins) ? " · " + ((at.perf_bins || []).length || at.n_bins) + " measured cells saved" : ""}${(at.trust || {}).refused_samples ? " · " + at.trust.refused_samples + " left out (" + esc((at.trust.refused_channels || []).join(", ")) + ")" : ""}</span></h3>
+    <h3>Speed vs polar <span class="fw-400 muted">— ${esc(at.source === "boatlog" ? "the boat's own log" : trackSourceLabel(at.source) + " track")}${at.boat ? " · " + esc(at.boat) : ""} · ${at.fixes_scored}/${at.fixes_total} fixes used${(at.perf_bins || at.n_bins) ? " · " + ((at.perf_bins || []).length || at.n_bins) + " measured cells saved" : ""}${(at.trust || {}).refused_samples ? " · " + at.trust.refused_samples + " left out (" + esc((at.trust.refused_channels || []).join(", ")) + ")" : ""}</span></h3>
     <div class="dep-grid">
       ${at.oracle_hours != null ? row("Vs best route", `${tbTxt} <span class="muted">(sailed ${at.elapsed_hours != null ? at.elapsed_hours.toFixed(1) + " h" : "—"}, best route ${at.oracle_hours.toFixed(1)} h)</span>`)
         : row("Sailed", `${at.elapsed_hours != null ? at.elapsed_hours.toFixed(1) + " h" : "—"} <span class="muted">(no playbook, so no best route to compare)</span>`)}
@@ -4952,7 +4953,7 @@ function debTrackScore(at) {
       ${helmRow}
     </div>
     ${cav}
-    <div class="muted" style="font-size:11px;margin-top:6px">Nobody sails the best route exactly. Use these for coaching.
+    <div class="t-sm mt-6 muted">Nobody sails the best route exactly. Use these for coaching.
       ${qhelp('Extra distance and distance off route = steering and tactics. % of polar = helm and trim. The measured cells feed <a href="#learnings">Learnings → Refine the boat model</a>.')}</div>
   </div>`;
 }
@@ -4961,14 +4962,14 @@ function debReport(r) {
   const c = r.critique || {};
   const w = r.recording || (r.actual_track || {}).window || null;
   const head = `<div class="card">
-    <h3>${esc(r.race_name || "Debrief")} <span class="muted" style="font-weight:400">— ${w && w.start_ts ? esc(new Date(w.start_ts * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") + (w.hours != null ? " · " + w.hours + " h" : "") : "loaded track"}</span></h3>
-    ${r.archived_id ? `<div class="muted" style="font-size:12px">Saved debrief #${r.archived_id}${r.archived_at ? " · " + new Date(r.archived_at * 1000).toLocaleString() : ""}.</div>` : ""}
-    ${r.tactics_available ? "" : `<div class="banner" style="font-size:12px;margin-top:6px"><b>Speed only.</b> ${esc(r.tactics_note || "No frozen playbook, so tactics aren't checked.")}</div>`}
+    <h3>${esc(r.race_name || "Debrief")} <span class="fw-400 muted">— ${w && w.start_ts ? esc(new Date(w.start_ts * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") + (w.hours != null ? " · " + w.hours + " h" : "") : "loaded track"}</span></h3>
+    ${r.archived_id ? `<div class="t-sm muted">Saved debrief #${r.archived_id}${r.archived_at ? " · " + new Date(r.archived_at * 1000).toLocaleString() : ""}.</div>` : ""}
+    ${r.tactics_available ? "" : `<div class="t-sm mt-6 banner"><b>Speed only.</b> ${esc(r.tactics_note || "No frozen playbook, so tactics aren't checked.")}</div>`}
     ${seaDataNote(r.data, true)}
   </div>`;
   return head + (r.tactics_available ? debTacticsCard(r) : "") + `
     <div class="card">
-      <h3>Coach's critique <span class="muted" style="font-weight:400">— ${esc(c.model || "built-in")}</span></h3>
+      <h3>Coach's critique <span class="fw-400 muted">— ${esc(c.model || "built-in")}</span></h3>
       <p style="margin:4px 0">${esc(c.assessment || "")}</p>
       ${c.key_lesson ? `<p style="margin:4px 0"><b>Lesson:</b> ${esc(c.key_lesson)}</p>` : ""}
       ${c.brain_edit ? `<p style="margin:4px 0"><b>Change for the boat's advisor:</b> ${esc(c.brain_edit)}</p>` : ""}
@@ -4976,9 +4977,9 @@ function debReport(r) {
     </div>
     ${debTrackScore(r.actual_track || {})}
     ${r.no_race ? "" : `<div class="card">
-      <h3>Save to Learnings <span class="muted" style="font-weight:400">— check it, then add it</span></h3>
+      <h3>Save to Learnings <span class="fw-400 muted">— check it, then add it</span></h3>
       <textarea id="debLearn" rows="3" style="width:100%;box-sizing:border-box">${esc(c.proposed_learnings || "")}</textarea>
-      <div style="margin-top:8px"><button onclick="debApply()">Add to Learnings</button> <span id="debApplyMsg" class="muted" style="font-size:12px"></span></div>
+      <div class="mt-8"><button onclick="debApply()">Add to Learnings</button> <span id="debApplyMsg" class="t-sm muted"></span></div>
     </div>`}`;
 }
 
@@ -5000,8 +5001,8 @@ function debTacticsCard(r) {
         <div class="dep-row"><b style="min-width:130px;display:inline-block">Best route</b> ${o.total_hours != null ? o.total_hours.toFixed(1) + " h" : "—"} · plan predicted ${pb.predicted_hours != null ? pb.predicted_hours.toFixed(1) + " h" : "—"}</div>
         ${typeof debBasisRows === "function" ? debBasisRows(r, lostRow) : lostRow}
       </div>
-      <table class="fleet-tbl" style="margin-top:8px"><thead><tr><th>Option</th><th>Predicted</th><th>Forecasts</th><th>Outcome</th></tr></thead><tbody>${vrows}</tbody></table>
-      <div class="muted" style="font-size:11px;margin-top:6px">★ = recommended · highlighted = the side that paid. ${esc(r.caveat || "")}</div>
+      <table class="mt-8 fleet-tbl"><thead><tr><th>Option</th><th>Predicted</th><th>Forecasts</th><th>Outcome</th></tr></thead><tbody>${vrows}</tbody></table>
+      <div class="t-sm mt-6 muted">★ = recommended · highlighted = the side that paid. ${esc(r.caveat || "")}</div>
     </div>`;
 }
 
@@ -5052,8 +5053,8 @@ function paintLearnings() {
   const d = Lab.editDef || {};
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Learnings <span class="muted" style="font-weight:400">— what we know about the boat and venue</span></h3>
-      <div class="muted" style="font-size:12px">Boat: <b>${esc(ab.name || Opt.activeBoat || "—")}</b>${ab.draft_m != null ? " · draft " + depthTxt(ab.draft_m) : ""} · change it in <a href="#gameplan">Gameplan</a>. The route uses the speeds and sails below.</div>
+      <h3>Learnings <span class="fw-400 muted">— what we know about the boat and venue</span></h3>
+      <div class="t-sm muted">Boat: <b>${esc(ab.name || Opt.activeBoat || "—")}</b>${ab.draft_m != null ? " · draft " + depthTxt(ab.draft_m) : ""} · change it in <a href="#gameplan">Gameplan</a>. The route uses the speeds and sails below.</div>
     </div>
     ${card}
     <div class="card">
@@ -5063,9 +5064,9 @@ function paintLearnings() {
           ${(Lab.races || []).map((x) => `<option value="${attr(x.race_id)}" ${x.race_id === Lab.sel ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
         </select></label>
       </div>
-      <div class="muted" style="font-size:12px;margin:8px 0 4px">Venue tips, calibration reminders, anything for this race.</div>
+      <div class="muted" style="font-size:var(--fs-sm);margin:8px 0 4px">Venue tips, calibration reminders, anything for this race.</div>
       <textarea id="learnNotes" rows="6" oninput="if (Lab.editDef) Lab.editDef.learnings_notes = this.value" style="width:100%;box-sizing:border-box" placeholder="e.g. Cove Island current sets NE on the ebb; J2 crossover felt early last year — try 15 kts; main calibration +2° at the masthead…">${esc(d.learnings_notes || "")}</textarea>
-      <div style="margin-top:8px"><button onclick="learnSaveNotes()">Save notes</button> <span id="learnMsg" class="muted" style="font-size:12px"></span></div>
+      <div class="mt-8"><button onclick="learnSaveNotes()">Save notes</button> <span id="learnMsg" class="t-sm muted"></span></div>
     </div>
     ${learnRefineCard(ab)}
     ${learnWaveCard(ab)}
@@ -5081,17 +5082,17 @@ function learnRefineCard(ab) {
   const pending = (L.proposals || []).find((p) => p.status === "proposed" && (p.kind || "boat_model") === "boat_model");
   const adjN = (ab.polar_adjustments || []).length;
   const applied = (ab.helm_factor != null && Math.abs(ab.helm_factor - 1) > 1e-6) || adjN
-    ? `<div class="muted" style="font-size:12px">In use: helm <b>${ab.helm_factor != null ? ab.helm_factor : 1}</b>${ab.helm_factor > 1 ? " (faster than the rating)" : ""}${adjN ? ` · <b>${adjN}</b> polar tweaks` : " · no polar tweaks"}.</div>` : "";
+    ? `<div class="t-sm muted">In use: helm <b>${ab.helm_factor != null ? ab.helm_factor : 1}</b>${ab.helm_factor > 1 ? " (faster than the rating)" : ""}${adjN ? ` · <b>${adjN}</b> polar tweaks` : " · no polar tweaks"}.</div>` : "";
   let body;
   if (L.busy) body = '<div class="loading">Working…</div>';
   else if (pending) body = learnProposalReview(pending);
-  else body = `<div class="muted" style="font-size:12px">Suggest changes to <b>${esc(ab.name || "this boat")}</b>'s boat model from past debriefs. <b>Nothing changes until you approve.</b></div>
-    <div style="margin-top:8px"><button onclick="learnPropose()">Suggest changes</button> ${L.msg ? `<span class="muted" style="font-size:12px">${esc(L.msg)}</span>` : ""}</div>`;
+  else body = `<div class="t-sm muted">Suggest changes to <b>${esc(ab.name || "this boat")}</b>'s boat model from past debriefs. <b>Nothing changes until you approve.</b></div>
+    <div class="mt-8"><button onclick="learnPropose()">Suggest changes</button> ${L.msg ? `<span class="t-sm muted">${esc(L.msg)}</span>` : ""}</div>`;
   return `<div class="card">
-    <h3>Refine the boat model <span class="muted" style="font-weight:400">— you approve every change</span></h3>
+    <h3>Refine the boat model <span class="fw-400 muted">— you approve every change</span></h3>
     ${applied}
     ${body}
-    <div class="muted" style="font-size:11px;margin-top:8px">The ORC polar stays the base. Approved changes sit on top.
+    <div class="t-sm mt-8 muted">The ORC polar stays the base. Approved changes sit on top.
       ${qhelp("Helm sets the overall speed level. Polar tweaks show where the boat is fast or slow at a given wind speed and angle.")}</div>
   </div>`;
 }
@@ -5104,18 +5105,18 @@ function learnProposalReview(p) {
     <td>${a.tws} kts</td><td>${a.twa}°</td><td>${esc(a.point_of_sail)}</td>
     <td><b class="conf ${a.mult < 1 ? "bad" : "ok"}">×${a.mult}</b></td>
     <td class="muted">${esc(a.basis || "")}</td></tr>`).join("");
-  return `<div class="dep-grid" style="margin-bottom:8px">
+  return `<div class="mb-8 dep-grid">
       <div class="dep-row"><b style="min-width:150px;display:inline-block">Overall</b> ${s.overall_pct}% of polar over ${s.n_samples} samples · ${s.recordings ? s.recordings.length + " recording(s) of " : ""}${(s.races || []).length} race(s)${s.excluded_forecast_bins ? ` · <span class="muted">${s.excluded_forecast_bins} from forecasts left out</span>` : ""}${s.excluded_inferred_bins ? ` · <span class="muted">${s.excluded_inferred_bins} from GPS speed left out</span>` : ""}${s.excluded_mixed_bins ? ` · <span class="muted">${s.excluded_mixed_bins} partly measured left out</span>` : ""}${s.thin_cells_skipped ? ` · <span class="muted">${s.thin_cells_skipped} cell(s) under ${s.min_cell_samples} samples skipped</span>` : ""}</div>
       <div class="dep-row"><b style="min-width:150px;display:inline-block">Helm</b> ${p.helm_current} → <b>${p.helm_proposed}</b>${p.helm_proposed > 1 ? ' <span class="muted">(faster than the rating)</span>' : ""} <input id="learnHelmEdit" type="number" step="0.01" min="0.5" max="1.2" value="${p.helm_proposed}" style="width:70px;margin-left:8px"> <span class="muted">(you can edit)</span></div>
       ${Object.keys(pos).length ? `<div class="dep-row"><b style="min-width:150px;display:inline-block">By point of sail</b> ${Object.entries(pos).map(([k, v]) => `${k} ${v}%`).join(" · ")}</div>` : ""}
     </div>
-    ${rows ? `<div class="muted" style="font-size:12px;margin-bottom:4px">Suggested polar tweaks. Untick any you don't want:</div>
+    ${rows ? `<div class="t-sm mb-4 muted">Suggested polar tweaks. Untick any you don't want:</div>
     <table class="fleet-tbl" id="learnAdjTbl"><thead><tr><th></th><th>TWS</th><th>TWA</th><th>Point of sail</th><th>Change</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table>`
-      : '<div class="muted" style="font-size:12px">No polar tweaks. The boat matches the polar shape. Helm only.</div>'}
-    <div style="margin-top:10px">
+      : '<div class="t-sm muted">No polar tweaks. The boat matches the polar shape. Helm only.</div>'}
+    <div class="mt-10">
       <button onclick="learnApply(${p.id})">✓ Approve &amp; apply</button>
       <button class="mini" onclick="learnReject(${p.id})">Reject</button>
-      <span id="learnApplyMsg" class="muted" style="font-size:12px"></span>
+      <span id="learnApplyMsg" class="t-sm muted"></span>
     </div>`;
 }
 
@@ -5126,18 +5127,18 @@ function learnWaveCard(ab) {
   const pending = (L.proposals || []).find((p) => p.status === "proposed" && p.kind === "wave_coeffs");
   const wc = ab.wave_coeffs || {};
   const appliedTxt = Object.keys(wc).length
-    ? `<div class="muted" style="font-size:12px">In use, speed loss per metre of wave: upwind <b>${wc.k_up}</b> · reach <b>${wc.k_reach}</b> · run <b>${wc.k_down}</b> (counts above ${wc.hs_deadband} m, floor ${wc.floor}).</div>`
-    : `<div class="muted" style="font-size:12px">Using default wave settings. Fit them to this boat below.</div>`;
+    ? `<div class="t-sm muted">In use, speed loss per metre of wave: upwind <b>${wc.k_up}</b> · reach <b>${wc.k_reach}</b> · run <b>${wc.k_down}</b> (counts above ${wc.hs_deadband} m, floor ${wc.floor}).</div>`
+    : `<div class="t-sm muted">Using default wave settings. Fit them to this boat below.</div>`;
   let body;
   if (L.waveBusy) body = '<div class="loading">Fitting…</div>';
   else if (pending) body = learnWaveReview(pending);
-  else body = `<div class="muted" style="font-size:12px">Works out how much waves slow the boat, from past debriefs. Needs races in different wave heights. <b>Nothing changes until you approve.</b></div>
-    <div style="margin-top:8px"><button onclick="learnCalibrateWaves()">Fit from past races</button> ${L.waveMsg ? `<span class="muted" style="font-size:12px">${esc(L.waveMsg)}</span>` : ""}</div>`;
+  else body = `<div class="t-sm muted">Works out how much waves slow the boat, from past debriefs. Needs races in different wave heights. <b>Nothing changes until you approve.</b></div>
+    <div class="mt-8"><button onclick="learnCalibrateWaves()">Fit from past races</button> ${L.waveMsg ? `<span class="t-sm muted">${esc(L.waveMsg)}</span>` : ""}</div>`;
   return `<div class="card">
-    <h3>Wave model <span class="muted" style="font-weight:400">— you approve every change</span></h3>
+    <h3>Wave model <span class="fw-400 muted">— you approve every change</span></h3>
     ${appliedTxt}
     ${body}
-    <div class="muted" style="font-size:11px;margin-top:8px">Keeps wave losses out of the helm number.
+    <div class="t-sm mt-8 muted">Keeps wave losses out of the helm number.
       ${qhelp("Waves are counted here, so helm stays a flat-water number. Each point of sail is fit on its own and kept within safe limits. One with no range of wave heights keeps its default.")}</div>
   </div>`;
 }
@@ -5153,18 +5154,18 @@ function learnWaveReview(p) {
     <td><b class="conf ${d.confidence > 0 ? "ok" : ""}">${d.k_proposed}</b>${d.confidence > 0 ? "" : ' <span class="muted">(kept)</span>'}</td>
     <td>${d.n_cells} / ${d.hs_spread} m</td>
     <td>${d.confidence != null ? Math.round(d.confidence * 100) + "%" : "—"}${d.r2 != null ? ` · r²${d.r2}` : ""}</td>
-    <td class="muted" style="font-size:11px">${esc(d.note || (d.helm_level != null ? "helm level " + d.helm_level : ""))}</td></tr>`).join("");
+    <td class="t-sm muted">${esc(d.note || (d.helm_level != null ? "helm level " + d.helm_level : ""))}</td></tr>`).join("");
   const db = s.deadband || {};
   const dbRow = db.proposed != null
     ? `<div class="dep-row" style="margin:2px 0"><b style="min-width:150px;display:inline-block">Waves count above</b> ${db.current} → <b>${db.proposed}</b> m <span class="muted">(${esc(db.source === "fit" ? "from the data" : "default")}${db.floor != null ? ` · floor ${db.floor}` : ""})</span></div>`
     : "";
-  return `<div class="muted" style="font-size:12px;margin:4px 0">From ${p.n_bins} cells in ${(s.races || []).length} race(s). Suggested speed loss per metre of wave:</div>
+  return `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">From ${p.n_bins} cells in ${(s.races || []).length} race(s). Suggested speed loss per metre of wave:</div>
     ${dbRow}
     <table class="fleet-tbl"><thead><tr><th>Point of sail</th><th>Now</th><th>Proposed</th><th>Cells / wave range</th><th>Confidence</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div style="margin-top:10px">
+    <div class="mt-10">
       <button onclick="learnApplyWave(${p.id})">✓ Approve &amp; apply</button>
       <button class="mini" onclick="learnReject(${p.id})">Reject</button>
-      <span id="learnWaveMsg" class="muted" style="font-size:12px"></span>
+      <span id="learnWaveMsg" class="t-sm muted"></span>
     </div>`;
 }
 
@@ -5176,16 +5177,16 @@ function learnConfigCard() {
   const cp = (Lab.learning || {}).configPolars;
   const inner = !cp ? '<div class="muted">Loading…</div>'
     : !(cp.configs || []).length
-      ? '<div class="muted" style="font-size:12px">Log sail changes, then run a boat-log debrief.</div>'
-      : cp.configs.map((g) => `<details style="margin-bottom:6px"><summary style="cursor:pointer">
+      ? '<div class="t-sm muted">Log sail changes, then run a boat-log debrief.</div>'
+      : cp.configs.map((g) => `<details class="mb-6"><summary class="pointer">
           <b>${esc(g.config)}</b> <span class="muted">· ${g.n_cells} cell${g.n_cells === 1 ? "" : "s"} · ${g.samples} samples · ${g.races} race${g.races === 1 ? "" : "s"}</span></summary>
-          <table style="margin-top:6px"><thead><tr><th>TWS</th><th>TWA</th><th>best speed</th><th>vs rating</th><th>n</th></tr></thead>
+          <table class="mt-6"><thead><tr><th>TWS</th><th>TWA</th><th>best speed</th><th>vs rating</th><th>n</th></tr></thead>
           <tbody>${g.cells.map((c) => `<tr><td>${c.tws}</td><td>${c.twa}°</td><td><b>${c.best_stw}</b> kts</td><td class="muted">${c.target_stw} (${c.pct}%)</td><td class="muted">${c.samples}</td></tr>`).join("")}</tbody></table>
         </details>`).join("");
   return `<div class="card">
-    <h3>Speed by sail combination <span class="muted" style="font-weight:400">— from the CURRENT SAILS log</span></h3>
+    <h3>Speed by sail combination <span class="fw-400 muted">— from the CURRENT SAILS log</span></h3>
     ${inner}
-    ${cp && (cp.configs || []).length ? `<div class="muted" style="font-size:11px;margin-top:6px">${esc(cp.note || "")}</div>` : ""}
+    ${cp && (cp.configs || []).length ? `<div class="t-sm mt-6 muted">${esc(cp.note || "")}</div>` : ""}
   </div>`;
 }
 
@@ -5213,20 +5214,20 @@ function learnTrendCard() {
     return `<li>${when} — approved <b>${esc(what)}</b></li>`;
   }).join("");
   return `<div class="card">
-    <h3>Performance trend <span class="muted" style="font-weight:400">— ${s.length} race(s), oldest → newest</span></h3>
+    <h3>Performance trend <span class="fw-400 muted">— ${s.length} race(s), oldest → newest</span></h3>
     <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Helm (no waves)</th><th>% of polar</th><th>Behind best route</th><th>Time lost</th><th>Waves</th></tr></thead><tbody>${rows}</tbody></table>
-    ${ms ? `<div class="muted" style="font-size:12px;margin-top:8px">Applied refinements:</div><ul class="muted" style="font-size:12px;margin:4px 0">${ms}</ul>` : ""}
-    <div class="muted" style="font-size:11px;margin-top:6px">Helm should go up and time lost should go down as changes land.
+    ${ms ? `<div class="t-sm mt-8 muted">Applied refinements:</div><ul class="muted" style="font-size:var(--fs-sm);margin:4px 0">${ms}</ul>` : ""}
+    <div class="t-sm mt-6 muted">Helm should go up and time lost should go down as changes land.
       ${qhelp("Helm has the wave loss removed. % of polar still includes waves. The gap between them is the conditions.")}</div>
   </div>`;
 }
 
 function learnArchiveCard() {
   const dbs = (Lab.learning || {}).debriefs || [];
-  if (!dbs.length) return `<div class="card"><h3>Performance archive</h3><div class="muted" style="font-size:12px">No debriefs yet. Run one in the <a href="#debrief">Debrief</a> tab.</div></div>`;
+  if (!dbs.length) return `<div class="card"><h3>Performance archive</h3><div class="t-sm muted">No debriefs yet. Run one in the <a href="#debrief">Debrief</a> tab.</div></div>`;
   const rows = dbs.map((d) => `<tr>
     <td>${d.created_at ? isoDate(d.created_at) : ""}</td>
-    <td>${esc(d.race_name || d.race_id || "")}${d.window_start ? `<div class="muted" style="font-size:11px">recording ${new Date(d.window_start * 1000).toISOString().slice(0, 16).replace("T", " ")}Z${d.elapsed_hours != null ? " · " + d.elapsed_hours + " h" : ""}</div>` : ""}</td>
+    <td>${esc(d.race_name || d.race_id || "")}${d.window_start ? `<div class="t-sm muted">recording ${new Date(d.window_start * 1000).toISOString().slice(0, 16).replace("T", " ")}Z${d.elapsed_hours != null ? " · " + d.elapsed_hours + " h" : ""}</div>` : ""}</td>
     <td>${d.regret_min != null ? d.regret_min + " min" : "—"}</td>
     <td>${d.time_behind_min != null ? d.time_behind_min + " min" : "—"}</td>
     <td>${d.oversail_pct != null ? d.oversail_pct + "%" : "—"}</td>
@@ -5235,9 +5236,9 @@ function learnArchiveCard() {
     <td>${esc(d.side_worked || "—")}${d.side_matched != null ? (d.side_matched ? " ✓" : " ✗") : ""}</td>
     <td>${esc(d.track_source || "—")}</td></tr>`).join("");
   return `<div class="card">
-    <h3>Performance archive <span class="muted" style="font-weight:400">— ${dbs.length} debrief(s)</span></h3>
+    <h3>Performance archive <span class="fw-400 muted">— ${dbs.length} debrief(s)</span></h3>
     <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Time lost</th><th>Behind best route</th><th>Extra distance</th><th>% of polar</th><th>Helm %</th><th>Side</th><th>Track</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted" style="font-size:11px;margin-top:6px">Every debrief is kept here for the season.</div>
+    <div class="t-sm mt-6 muted">Every debrief is kept here for the season.</div>
   </div>`;
 }
 
@@ -5320,7 +5321,7 @@ function optDegradedBanner(r) {
   const head = landFailed ? "⚠ Land not checked. Don't use this route."
     : r.degraded ? "⚠ Weak forecast. Read this before using the route." : "⚠ Notes";
   // when degraded, surface the common-error checklist inline so the cause is actionable (2.5)
-  const checklist = r.degraded ? `<div style="margin-top:6px;font-size:12px;font-weight:400">
+  const checklist = r.degraded ? `<div class="mt-6 t-sm fw-400">
     <b>What usually fixes it:</b>
     <ul style="margin:3px 0 0 16px;padding:0">
       <li>The newest forecast may not be out yet. Try again in 30 min, or add GFS.</li>
@@ -5334,17 +5335,17 @@ function optDegradedBanner(r) {
 
 function optObstacleNote(r) {
   const ob = r.obstacles || {};
-  if (ob.land === "failed") return '<div class="pill bad" style="display:block;font-size:12px;margin-top:6px;text-align:left">Shoreline didn\'t load. The route may cross land.</div>';
-  if (!ob.active) return '<div class="muted" style="font-size:12px;margin-top:6px">Land avoidance is off. The route may cross land.</div>';
+  if (ob.land === "failed") return '<div class="pill bad" style="display:block;font-size:var(--fs-sm);margin-top:6px;text-align:left">Shoreline didn\'t load. The route may cross land.</div>';
+  if (!ob.active) return '<div class="t-sm mt-6 muted">Land avoidance is off. The route may cross land.</div>';
   const L = ob.layers || {};
   const steps = r.obstacle_steps_avoided || 0;
   const boat = r.boat ? esc(r.boat.name) : "boat";
   if (ob.source === "enc") {
-    return `<div class="muted" style="font-size:12px;margin-top:6px">⚓ <b>NOAA charts</b>: the route avoids land, shoals and obstructions.
+    return `<div class="t-sm mt-6 muted">⚓ <b>NOAA charts</b>: the route avoids land, shoals and obstructions.
       It keeps out of water under <b>${ob.safety_depth_m ?? "?"} m</b> (${boat} draft plus a margin). Not for navigation. Check the official chart.
       ${qhelp(`${steps} route steps avoided. Chart cells: land ${L.coastline || 0}, shoal ${L.shoal || 0}, rocks ${L.obstruction || 0}, zones ${L.zones || 0}.`)}</div>`;
   }
-  return `<div class="muted" style="font-size:12px;margin-top:6px">⛰ Basic coastline: the route avoids land, islands and race zones.
+  return `<div class="t-sm mt-6 muted">⛰ Basic coastline: the route avoids land, islands and race zones.
     No depths. Pick <b>NOAA charts</b> above to avoid shoals.
     ${qhelp(`${steps} route steps avoided. Map cells: coastline ${L.coastline || 0}, islands ${L.islands || 0}, zones ${L.zones || 0}. Data: Natural Earth ${esc(ob.data_version || "")}.`)}</div>`;
 }
@@ -5651,26 +5652,26 @@ function polDecisionsCard() {
     const dot = x.recording != null
       ? `<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${polRaceColor(x.recording)};margin-right:5px"></span>` : "";
     return `<tr>
-      <td><label style="cursor:pointer"><input type="checkbox" ${on ? "checked" : ""}
+      <td><label class="pointer"><input type="checkbox" ${on ? "checked" : ""}
         onchange="polToggleUse('${k}', this.checked)"> ${dot}<b>${esc(x.race_name || x.race_id || "recording")}</b></label>
-        <div class="muted" style="font-size:11px">${x.recording ? esc(new Date(x.recording * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : "uploaded track (no recording)"}${x.hours != null ? " · " + x.hours + " h" : ""}${x.track_source ? " · " + esc(x.track_source) : ""}</div></td>
-      <td>${x.measured_bins} measured cell(s)<div class="muted" style="font-size:11px">${x.samples} samples${x.n_bins > x.measured_bins ? ` · ${x.n_bins - x.measured_bins} from forecasts, not used` : ""}</div></td>
-      <td>${x.polar_pct != null ? x.polar_pct + "% of polar" : "—"}<div class="muted" style="font-size:11px">${x.debrief_id ? "debrief #" + x.debrief_id : ""}</div></td></tr>`;
+        <div class="t-sm muted">${x.recording ? esc(new Date(x.recording * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : "uploaded track (no recording)"}${x.hours != null ? " · " + x.hours + " h" : ""}${x.track_source ? " · " + esc(x.track_source) : ""}</div></td>
+      <td>${x.measured_bins} measured cell(s)<div class="t-sm muted">${x.samples} samples${x.n_bins > x.measured_bins ? ` · ${x.n_bins - x.measured_bins} from forecasts, not used` : ""}</div></td>
+      <td>${x.polar_pct != null ? x.polar_pct + "% of polar" : "—"}<div class="t-sm muted">${x.debrief_id ? "debrief #" + x.debrief_id : ""}</div></td></tr>`;
   }).join("");
   const undebriefed = polRaces().filter((r) => !src.some((x) => polSameRec(x.recording, r.recording)));
   return `<div class="card">
-    <h3>Teach the boat model <span class="muted" style="font-weight:400">— pick which races count</span></h3>
-    <div class="muted" style="font-size:12px;margin-bottom:6px">Only measured wind counts. Nothing changes until you approve it.
+    <h3>Teach the boat model <span class="fw-400 muted">— pick which races count</span></h3>
+    <div class="t-sm mb-6 muted">Only measured wind counts. Nothing changes until you approve it.
       ${qhelp("The route uses the ORC polar plus the changes you approved. Suggestions use measured wind only. Data from forecasts is left out and counted.")}</div>
     ${pending ? `<div class="dep-row"><span class="pill warn">suggestion #${pending.id} waiting</span> helm ${pending.helm_current} → <b>${pending.helm_proposed}</b> · ${(pending.adjustments || []).length} polar tweak(s) · from ${((pending.summary || {}).recordings || []).length || "?"} recording(s)${(pending.summary || {}).excluded_by_choice ? `, ${(pending.summary || {}).excluded_by_choice} left out by you` : ""} · <a href="#learnings">review it</a></div>` : ""}
-    ${src.length ? `<div class="muted" style="font-size:12px;margin:8px 0 4px">Which races teach the boat model:</div>
+    ${src.length ? `<div class="muted" style="font-size:var(--fs-sm);margin:8px 0 4px">Which races teach the boat model:</div>
       <table class="fleet-tbl"><thead><tr><th>Race</th><th>Gives</th><th>Debrief</th></tr></thead><tbody>${rows}</tbody></table>
-      <div style="margin-top:4px"><button class="mini" onclick="polSetAllUse(true)">All</button> <button class="mini" onclick="polSetAllUse(false)">None</button></div>`
+      <div class="mt-4"><button class="mini" onclick="polSetAllUse(true)">All</button> <button class="mini" onclick="polSetAllUse(false)">None</button></div>`
       : '<div class="placeholder">Nothing yet. Debrief a recording in the <a href="#debrief">Debrief</a> tab first.</div>'}
-    ${undebriefed.length ? `<div class="muted" style="font-size:12px;margin-top:6px">Not debriefed yet: ${undebriefed.map((r) => esc(r.name)).join(", ")}. <a href="#debrief">Debrief them</a> to use them.</div>` : ""}
-    <div style="margin-top:8px">
+    ${undebriefed.length ? `<div class="t-sm mt-6 muted">Not debriefed yet: ${undebriefed.map((r) => esc(r.name)).join(", ")}. <a href="#debrief">Debrief them</a> to use them.</div>` : ""}
+    <div class="mt-8">
       <button class="mini" onclick="polPropose()" ${src.length && chosen.length ? "" : "disabled"}>Suggest changes from ${chosen.length} of ${src.length} race(s)</button>
-      <span class="muted" id="polMsg" style="font-size:12px">${esc(Pol.msg || "")}</span>
+      <span class="t-sm muted" id="polMsg">${esc(Pol.msg || "")}</span>
     </div>
   </div>`;
 }
@@ -5716,11 +5717,11 @@ function paintPolar() {
     ${races.slice().reverse().map((r) => `<option value="${r.recording}" ${polSameRec(Pol.race, r.recording) ? "selected" : ""}>${esc(r.name)}${r.hours != null ? " · " + r.hours + " h" : ""}</option>`).join("")}
   </select>`;
   const splitRadio = ["config", "race"].map((k) =>
-    `<label style="cursor:pointer;margin-right:10px"><input type="radio" name="polsplit" value="${k}" ${Pol.split === k ? "checked" : ""}
+    `<label class="pointer mr-10"><input type="radio" name="polsplit" value="${k}" ${Pol.split === k ? "checked" : ""}
       onchange="Pol.split='${k}';paintPolar()"> ${k === "config" ? "sails" : "race"}</label>`).join("");
   const legend = byRace
-    ? races.map((r) => `<span style="white-space:nowrap"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${polRaceColor(r.recording)};margin-right:4px"></span>${esc(r.name)}</span>`).join(" &nbsp; ")
-    : polConfigNames().map((c) => `<span style="white-space:nowrap">${polSwatch(c)}${esc(c)}</span>`).join(" &nbsp; ") + ` &nbsp; <span style="white-space:nowrap"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#9a9aa6;margin-right:4px"></span>unknown sails</span>`;
+    ? races.map((r) => `<span class="nowrap"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${polRaceColor(r.recording)};margin-right:4px"></span>${esc(r.name)}</span>`).join(" &nbsp; ")
+    : polConfigNames().map((c) => `<span class="nowrap">${polSwatch(c)}${esc(c)}</span>`).join(" &nbsp; ") + ` &nbsp; <span class="nowrap"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#9a9aa6;margin-right:4px"></span>unknown sails</span>`;
   const legendTail = ` &nbsp; <span style="white-space:nowrap;color:var(--muted)"><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke="#9a9aa6" stroke-width="2" stroke-dasharray="5 4"/></svg> ORC rating (for reference)</span>`;
   const tbl = cells.length ? `<div class="pg-wrap"><table class="pg">
     <tr><th>TWA</th><th>sails</th><th>best held (kn)</th><th>typical (kn)</th><th>data (s)</th><th>${Pol.race === "all" ? "races" : "race"}</th></tr>
@@ -5731,27 +5732,27 @@ function paintPolar() {
   document.getElementById("view").innerHTML = `<div class="opt">
     ${polDangerBanner(d.races || [])}
     <div class="card">
-      <h3>Observed polar <span class="muted" style="font-weight:400">— what the boat really sailed, from the instruments</span>
+      <h3>Observed polar <span class="fw-400 muted">— what the boat really sailed, from the instruments</span>
         ${qhelp("Measured wind and boat speed only. The dashed line is the ORC rating, shown for reference.")}</h3>
       ${(d.races || []).map((r) => r.skipped
-        ? `<div class="muted" style="font-size:12px">⊘ ${esc(r.name)} — ${esc(r.skipped)}</div>`
-        : `<div class="muted" style="font-size:12px"><b style="color:var(--ink)">${esc(r.name)}</b> · ${r.hours} h · ${r.fixes} fixes (${r.refused_by_trust} failed the instrument check) · ${r.measured_samples} measured${r.refused_below_min_twa ? ", " + r.refused_below_min_twa + " below " + ((d.grid || {}).min_twa_deg || 30) + "° TWA (not sailing)" : ""}${r.cells != null ? " → " + r.cells + " cells" : ""}${r.thin_cells ? " (+" + r.thin_cells + " under " + minS + " s, left out)" : ""} · instruments: ${trustDanger(r.trust_danger_s, r.trust_line) ? '<span class="pill bad">⚠ fault, see above</span>' : esc(r.trust_line || "—")}</div>`).join("")}
-      <div style="margin-top:6px"><button class="mini" onclick="polRefresh()" ${Pol.busy ? "disabled" : ""}>${Pol.busy ? "Rebuilding…" : "Rebuild"}</button>
-      <span class="muted" style="font-size:11px"> built ${d.generated_at ? new Date(d.generated_at * 1000).toISOString().slice(0, 16) + "Z" : "—"}${d.refresh_error ? " · last refresh failed: " + esc(d.refresh_error) : ""}</span></div>
+        ? `<div class="t-sm muted">⊘ ${esc(r.name)} — ${esc(r.skipped)}</div>`
+        : `<div class="t-sm muted"><b style="color:var(--ink)">${esc(r.name)}</b> · ${r.hours} h · ${r.fixes} fixes (${r.refused_by_trust} failed the instrument check) · ${r.measured_samples} measured${r.refused_below_min_twa ? ", " + r.refused_below_min_twa + " below " + ((d.grid || {}).min_twa_deg || 30) + "° TWA (not sailing)" : ""}${r.cells != null ? " → " + r.cells + " cells" : ""}${r.thin_cells ? " (+" + r.thin_cells + " under " + minS + " s, left out)" : ""} · instruments: ${trustDanger(r.trust_danger_s, r.trust_line) ? '<span class="pill bad">⚠ fault, see above</span>' : esc(r.trust_line || "—")}</div>`).join("")}
+      <div class="mt-6"><button class="mini" onclick="polRefresh()" ${Pol.busy ? "disabled" : ""}>${Pol.busy ? "Rebuilding…" : "Rebuild"}</button>
+      <span class="t-sm muted"> built ${d.generated_at ? new Date(d.generated_at * 1000).toISOString().slice(0, 16) + "Z" : "—"}${d.refresh_error ? " · last refresh failed: " + esc(d.refresh_error) : ""}</span></div>
     </div>
     <div class="card">
-      <div class="opt-controls" style="margin-bottom:6px">TWS: ${chips}</div>
-      <div class="opt-controls" style="margin-bottom:6px">race: ${raceSel} &nbsp; sails: ${cfgSel} &nbsp;
+      <div class="mb-6 opt-controls">TWS: ${chips}</div>
+      <div class="mb-6 opt-controls">race: ${raceSel} &nbsp; sails: ${cfgSel} &nbsp;
         <span class="muted">lines by:</span> ${splitRadio}</div>
-      ${typeof polScControls === "function" ? `<div class="opt-controls" style="margin-bottom:6px">${polScControls()}</div>` : ""}
-      ${byRace ? `<div class="muted" style="font-size:12px;margin-bottom:4px">One line per race, all sails together. The sail filter is off.</div>` : ""}
+      ${typeof polScControls === "function" ? `<div class="mb-6 opt-controls">${polScControls()}</div>` : ""}
+      ${byRace ? `<div class="t-sm mb-4 muted">One line per race, all sails together. The sail filter is off.</div>` : ""}
       ${polSvg()}
-      <div class="muted" style="font-size:12px;margin-top:4px">${legend}${legendTail}</div>
+      <div class="t-sm mt-4 muted">${legend}${legendTail}</div>
       ${typeof polScLegend === "function" ? polScLegend() : ""}
-      <div class="muted" style="font-size:11px;margin-top:4px">Rings every 2 kn, up to ${polMaxV()} kn. The scale never changes, so a longer line is a faster boat.</div>
+      <div class="t-sm mt-4 muted">Rings every 2 kn, up to ${polMaxV()} kn. The scale never changes, so a longer line is a faster boat.</div>
     </div>
-    <div class="card"><h3>Cells at ${Pol.tws} kn${Pol.race === "all" ? "" : " · " + esc(polRaceName(Pol.race))} <span class="muted" style="font-weight:400">— best speed held, at least ${minS} s of data each</span></h3>${tbl}
-      ${thin.length ? `<div class="muted" style="font-size:11px;margin-top:6px">Not shown: <b>${thin.length}</b> cell(s) with under ${minS} s of data (${thin.slice().sort((x, y) => y.seconds - x.seconds).slice(0, 6).map((c) => `${c.twa}°${c.config ? " " + esc(c.config) : ""} ${c.seconds}s`).join(", ")}${thin.length > 6 ? `, +${thin.length - 6} more` : ""}). Too short to trust.</div>` : ""}</div>
+    <div class="card"><h3>Cells at ${Pol.tws} kn${Pol.race === "all" ? "" : " · " + esc(polRaceName(Pol.race))} <span class="fw-400 muted">— best speed held, at least ${minS} s of data each</span></h3>${tbl}
+      ${thin.length ? `<div class="t-sm mt-6 muted">Not shown: <b>${thin.length}</b> cell(s) with under ${minS} s of data (${thin.slice().sort((x, y) => y.seconds - x.seconds).slice(0, 6).map((c) => `${c.twa}°${c.config ? " " + esc(c.config) : ""} ${c.seconds}s`).join(", ")}${thin.length > 6 ? `, +${thin.length - 6} more` : ""}). Too short to trust.</div>` : ""}</div>
     ${polDecisionsCard()}
     ${polRescoreCard()}
   </div>`;
@@ -5770,17 +5771,17 @@ function rsData(pct, n) { return n == null ? "—" : `${pct != null ? pct + "% �
 function polRescoreCard() {
   const run = Pol.rescore, job = Pol.rsJob;
   const running = job && job.state === "running";
-  const head = `<h3>Re-score <span class="muted" style="font-weight:400">— saved races, today's scoring</span>
+  const head = `<h3>Re-score <span class="fw-400 muted">— saved races, today's scoring</span>
     ${qhelp("Scores the saved races again with the fixed scoring and compares with what the boat uses now. Nothing changes until you approve it in Learnings.")}</h3>`;
   const btn = `<button class="mini" onclick="polRescoreStart()" ${running ? "disabled" : ""}>${running ? "Scoring…" : run ? "Score again" : "Re-score"}</button>
-    <span class="muted" style="font-size:12px">${esc(running ? ((job.progress || []).slice(-1)[0] || "") : (Pol.rsMsg || ""))}</span>`;
-  if (!run) return `<div class="card">${head}<div class="muted" style="font-size:12px;margin-bottom:6px">Nothing changes on the boat.</div>${btn}</div>`;
+    <span class="t-sm muted">${esc(running ? ((job.progress || []).slice(-1)[0] || "") : (Pol.rsMsg || ""))}</span>`;
+  if (!run) return `<div class="card">${head}<div class="t-sm mb-6 muted">Nothing changes on the boat.</div>${btn}</div>`;
   const cmp = run.comparison || {};
   const recs = (run.recordings || []).map((r) => {
     const when = r.window_start ? new Date(r.window_start * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "uploaded track";
     return r.status === "scored"
-      ? `<div class="muted" style="font-size:12px">${esc(when)} · ${r.hours != null ? r.hours + " h · " : ""}${r.measured_bins} measured cell(s) · ${r.samples} samples · ${r.polar_pct != null ? r.polar_pct + "% of polar" : "—"}${r.old_polar_pct != null ? " (was " + r.old_polar_pct + "%)" : ""} · ${r.track === "stored" ? "saved track" : "from the boat log"}${r.current_corrected ? "" : " · no current"}${r.wave_corrected ? "" : " · no waves"}${r.trust_checked === false ? ' · <span class="pill bad">instrument check didn\'t run</span>' : ""}</div>`
-      : `<div class="muted" style="font-size:12px">⊘ ${esc(when)} · left out: ${esc(r.note || "")}</div>`;
+      ? `<div class="t-sm muted">${esc(when)} · ${r.hours != null ? r.hours + " h · " : ""}${r.measured_bins} measured cell(s) · ${r.samples} samples · ${r.polar_pct != null ? r.polar_pct + "% of polar" : "—"}${r.old_polar_pct != null ? " (was " + r.old_polar_pct + "%)" : ""} · ${r.track === "stored" ? "saved track" : "from the boat log"}${r.current_corrected ? "" : " · no current"}${r.wave_corrected ? "" : " · no waves"}${r.trust_checked === false ? ' · <span class="pill bad">instrument check didn\'t run</span>' : ""}</div>`
+      : `<div class="t-sm muted">⊘ ${esc(when)} · left out: ${esc(r.note || "")}</div>`;
   }).join("");
   let body;
   if (!cmp.available) {
@@ -5797,12 +5798,12 @@ function polRescoreCard() {
     }).join("");
     const w = cmp.wave || {};
     const wave = w.available
-      ? `<div class="muted" style="font-size:12px;margin-top:6px">Waves: ${Object.entries(w.keys || {}).filter(([, v]) => v.now !== v.new).map(([k, v]) => `${esc(k)} ${v.now} → <b>${v.new}</b>`).join(" · ") || "no change"}. Not part of this suggestion. Fit waves in Learnings.</div>`
-      : `<div class="muted" style="font-size:12px;margin-top:6px">Waves: no change. ${esc(w.note || "")}</div>`;
+      ? `<div class="t-sm mt-6 muted">Waves: ${Object.entries(w.keys || {}).filter(([, v]) => v.now !== v.new).map(([k, v]) => `${esc(k)} ${v.now} → <b>${v.new}</b>`).join(" · ") || "no change"}. Not part of this suggestion. Fit waves in Learnings.</div>`
+      : `<div class="t-sm mt-6 muted">Waves: no change. ${esc(w.note || "")}</div>`;
     body = `<div class="dep-row">Helm <b>${h.now}</b> → <b>${h.new}</b>${h.change ? " (" + (h.change > 0 ? "+" : "") + h.change + ")" : ""}
         · ${c.changes || 0} of ${cmp.applied_cells || 0} cells change · ${c.dropped || 0} back to polar · ${c.new || 0} new · ${c.same || 0} same</div>
-      <div class="muted" style="font-size:12px">Overall ${cmp.overall_pct.now != null ? cmp.overall_pct.now + "%" : "—"} → ${cmp.overall_pct.new}% of polar · samples ${cmp.samples.now != null ? cmp.samples.now : "—"} → ${cmp.samples.new}</div>
-      <div class="pg-wrap" style="margin-top:6px"><table class="pg">
+      <div class="t-sm muted">Overall ${cmp.overall_pct.now != null ? cmp.overall_pct.now + "%" : "—"} → ${cmp.overall_pct.new}% of polar · samples ${cmp.samples.now != null ? cmp.samples.now : "—"} → ${cmp.samples.new}</div>
+      <div class="mt-6 pg-wrap"><table class="pg">
         <tr><th>cell</th><th>now</th><th>new</th><th>change</th><th></th><th>data (% · samples)</th></tr>${rows}</table></div>${wave}`;
   }
   const decided = run.status === "proposed"
@@ -5811,14 +5812,14 @@ function polRescoreCard() {
     : run.status === "stale" ? `<span class="pill warn">out of date</span> <span class="muted">A session's boat changed. Re-score again.</span>` : "";
   const act = run.status === "ready" && cmp.available
     ? `<button class="mini" onclick="polRescoreDecide(${run.id},'propose')">Approve as suggestion</button>
-       <button class="mini" style="margin-left:8px" onclick="polRescoreDecide(${run.id},'reject')">Reject</button>
-       <div class="muted" style="font-size:11px;margin-top:4px">Approve makes a suggestion. The boat changes only when you apply it in Learnings.</div>`
+       <button class="ml-8 mini" onclick="polRescoreDecide(${run.id},'reject')">Reject</button>
+       <div class="t-sm mt-4 muted">Approve makes a suggestion. The boat changes only when you apply it in Learnings.</div>`
     : decided;
   return `<div class="card">${head}
-    <div class="muted" style="font-size:12px;margin-bottom:6px">Run #${run.id} · ${isoDate(run.created_at)} · scoring ${esc(run.evidence_version || "")}. Nothing changes on the boat.</div>
-    ${recs}<div style="margin-top:6px">${body}</div>
-    <div style="margin-top:8px">${act}</div>
-    <div style="margin-top:8px">${btn}</div></div>`;
+    <div class="t-sm mb-6 muted">Run #${run.id} · ${isoDate(run.created_at)} · scoring ${esc(run.evidence_version || "")}. Nothing changes on the boat.</div>
+    ${recs}<div class="mt-6">${body}</div>
+    <div class="mt-8">${act}</div>
+    <div class="mt-8">${btn}</div></div>`;
 }
 
 async function polRescoreStart() {

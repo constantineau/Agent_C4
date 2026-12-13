@@ -71,7 +71,7 @@ function sclProposalHtml(p, sel, dirty) {
     <div class="sc-row">
       ${pv.problem ? "" : `<button class="mini" onclick="event.stopPropagation();sclDecide(${p.id},'accept')" ${why ? `disabled title="${esc(why)}"` : ""}>Accept</button>`}
       <button class="mini ghost" onclick="event.stopPropagation();sclDecide(${p.id},'reject')">Reject</button>
-      ${why ? `<span class="muted" style="font-size:12px">${esc(why)}</span>` : ""}
+      ${why ? `<span class="t-sm muted">${esc(why)}</span>` : ""}
     </div></div>`;
 }
 function sclDecidedHtml(d) {
@@ -82,27 +82,27 @@ function sclDecidedHtml(d) {
 function sclPanelHtml(d, st, dirty) {
   const races = ((d && d.races) || []);
   const raceRows = races.map((r) => r.skipped
-    ? `<span class="muted" style="font-size:12px">${esc(r.name || "")}: not counted (${esc(r.skipped)})</span>`
+    ? `<span class="t-sm muted">${esc(r.name || "")}: not counted (${esc(r.skipped)})</span>`
     : `<label class="scl-race"><input type="checkbox" ${(st.off || []).includes(r.recording) ? "" : "checked"} ${st.busy ? "disabled" : ""} onchange="sclToggleRace(${r.recording})">
         ${esc(r.name || String(r.recording))} <span class="muted">${r.stretches || 0} stretches${r.sail_taps ? "" : ", no sail taps"}</span></label>`).join("");
   const props = (d && d.proposals) || [];
   const rules = (d && d.rules) || {};
   const propHtml = !d || !d.built ? "" : props.length
     ? props.map((p) => sclProposalHtml(p, st.sel, dirty)).join("")
-    : `<div class="muted" style="font-size:13px">No changes to propose. A proposal needs ${rules.min_stretches || 3} stretches of each sail.</div>`;
+    : `<div class="t-sm muted">No changes to propose. A proposal needs ${rules.min_stretches || 3} stretches of each sail.</div>`;
   const done = ((d && d.decided) || []).slice(0, 5);
   return `<div class="sc-row"><h3 style="margin:0">From our sailing</h3><span class="sc-grow"></span>
       <button class="ghost" onclick="sclLook(false)" ${st.busy ? "disabled" : ""}>${d && d.built ? "Look again" : "Look at our sailing"}</button>
       ${d && d.built ? `<button class="ghost" onclick="sclLook(true)" ${st.busy ? "disabled" : ""} title="Read the boat log again">Read the log again</button>` : ""}
     </div>
-    <div class="muted" style="font-size:12px;margin:4px 0 8px">Steady stretches of ${rules.min_seconds || 60} s or more, one sail set, no tack, gybe or sail change.</div>
+    <div class="muted" style="font-size:var(--fs-sm);margin:4px 0 8px">Steady stretches of ${rules.min_seconds || 60} s or more, one sail set, no tack, gybe or sail change.</div>
     ${st.msg ? `<div class="sc-msg">${esc(st.msg)}</div>` : ""}
     ${d && d.error ? `<div class="sc-msg">${esc(d.error)}</div>` : ""}
     ${((d && d.notes) || []).map((n) => `<div class="sc-msg">${esc(n)}</div>`).join("")}
-    <div style="font-size:13px;margin-bottom:6px">${esc(sclSummary(d))}</div>
+    <div class="t-sm mb-6">${esc(sclSummary(d))}</div>
     ${raceRows ? `<div class="sc-row scl-races">${raceRows}</div>` : ""}
     ${propHtml}
-    ${done.length ? `<div class="scl-hist"><div class="muted" style="font-size:12px">Decided</div>${done.map(sclDecidedHtml).join("")}</div>` : ""}`;
+    ${done.length ? `<div class="scl-hist"><div class="t-sm muted">Decided</div>${done.map(sclDecidedHtml).join("")}</div>` : ""}`;
 }
 function sclBox([a0, a1, t0, t1], cls) {
   const x = scX(Math.max(a0, SCD.A0)), w = scX(Math.min(a1, SCD.A1)) - x;

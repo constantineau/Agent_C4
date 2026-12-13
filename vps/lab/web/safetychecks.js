@@ -25,7 +25,7 @@ function safetyChecksHtml(checks) {
   const all = SAFETY_CHECK_IDS.every((id) => ids.has(id));
   const failed = checks.some((c) => c.state === "failed");    // the red panel already says so
   return `<div class="pills" data-checks="${all ? "all" : "some"}">${pills}</div>` +
-    (all || failed ? "" : `<div class="muted" style="font-size:12px;margin-top:4px">Not every check ran.</div>`);
+    (all || failed ? "" : `<div class="t-sm mt-4 muted">Not every check ran.</div>`);
 }
 
 if (typeof module !== "undefined" && module.exports) module.exports = { safetyChecksHtml };

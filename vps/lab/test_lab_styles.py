@@ -117,7 +117,9 @@ check(len(cta) >= 3 and all(":not(.pill)" in x for sels in cta for x in sels),
       "every main-button CTA rule excludes .pill")
 
 # --- dark inputs everywhere (#97 G61, #99 G71, #104 G93) ---
-check(decl(":root", "color-scheme") == "dark", ":root sets color-scheme: dark")
+TOK = open(os.path.join(HERE, "..", "..", "pi", "console", "dashboard", "tokens.css")).read()
+check(len(re.findall(r"color-scheme:\s*(light|dark)", TOK)) == 3,
+      "tokens.css sets color-scheme per theme (native pickers follow day / dusk / night)")
 glob = [d for m, sels, d in RULES if m is None and any(x.startswith(":where(input") and "textarea" in x for x in sels)]
 check(bool(glob) and glob[-1].get("background") == "var(--panel2)",
       "a zero-specificity input/textarea/select rule gives bare fields the dark panel background")
