@@ -2414,6 +2414,7 @@ function renderOptResult(r) {
       ${typeof scRouteNote === "function" ? scRouteNote(r) : ""}
       ${seaDataNote(r.data, false)}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
+      ${typeof rhPanel === "function" ? rhPanel(r) : ""}
       ${r.timed_out ? '<div class="pill warn">Routing ran out of time. The route may be incomplete.</div>' : ""}
       <details class="rail-sec" open><summary>Legs</summary>
         <div class="legs-head"><span class="t-sm muted">Tap a leg to show it on the map.</span>

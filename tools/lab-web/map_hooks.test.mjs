@@ -136,7 +136,9 @@ function fakeEl(tag) {
   return el;
 }
 
-function lab() {
+// opts.files: more feature files to load after mapview.js; opts.canvas: extra canvas methods
+// (to record drawing); opts.globals: more page globals (apiGet...)
+function lab(opts = {}) {
   const box = fakeEl("div");
   const docListeners = {};
   const added = [];                                   // layers on the map, in z order
@@ -163,7 +165,7 @@ function lab() {
     tileLayer: () => ({ addTo() {} }),
     latLngBounds: () => ({ getCenter: () => [45, -83] }),
   };
-  const canvasCtx = { clearRect() {}, beginPath() {}, fill() {}, rect() {}, fillRect() {} };
+  const canvasCtx = { clearRect() {}, beginPath() {}, fill() {}, rect() {}, fillRect() {}, ...(opts.canvas || {}) };
   const document = {
     getElementById: (id) => (id === "optMap" ? box : null),
     createElement: (t) => Object.assign(fakeEl(t), { getContext: () => canvasCtx }),
@@ -172,10 +174,10 @@ function lab() {
   };
   L.DomUtil.create = ((orig) => (t, cls, parent) => { const e = orig(t, cls, parent); if (t === "canvas") e.getContext = () => canvasCtx; return e; })(L.DomUtil.create);
   const ctx = { L, document, console: { error() {} }, setTimeout: (fn) => { timers.push(fn); return 1; }, clearTimeout() {},
-    Date, Math, Object, String, Number, Array, Map, Set, isFinite };
+    Date, Math, Object, String, Number, Array, Map, Set, isFinite, ...(opts.globals || {}) };
   vm.createContext(ctx);
-  vm.runInContext(read("maphooks.js") + "\n" + read("mapview.js") + "\n" + read("criticality.js") +
-    "\nthis.MV = MapView; this.H = MapHooks;", ctx);
+  vm.runInContext([read("maphooks.js"), read("mapview.js"), read("criticality.js"),
+    ...(opts.files || []).map(read)].join("\n") + "\nthis.MV = MapView; this.H = MapHooks;", ctx);
   return { ...ctx, box, added, docListeners, timers, control: () => control };
 }
 
@@ -283,4 +285,36 @@ test("Monitor auto refresh is on by default and restarts when the tab paints", (
   // started before the fetch, so a newer request winning can't leave it off
   const body = app.slice(app.indexOf("async function renderMonitor"), app.indexOf("async function monFetch"));
   assert.ok(body.indexOf("monToggleAuto(Mon.auto)") > 0 && body.indexOf("monToggleAuto(Mon.auto)") < body.indexOf("await monFetch()"));
+});
+
+test("earlier route runs (#478): the tapped run draws faint through the real map hook", async () => {
+  const ops = [];
+  const rec = (name) => (...a) => ops.push([name, ...a]);
+  const OLD = [[45.0, -83.0, 1], [45.2, -82.9, 2], [45.4, -83.0, 3]];
+  const t = lab({
+    files: ["routehistory.js"],
+    canvas: { save: rec("save"), restore: rec("restore"), setLineDash: rec("dash"), moveTo: rec("m"),
+      lineTo: rec("l"), stroke: rec("stroke") },
+    globals: { encodeURIComponent, Intl, apiPost: async () => ({}),
+      apiGet: async (u) => ({ json: async () => (u.includes("/compare") ? { text: "Same line." }
+        : /route-runs\/old$/.test(u) ? { path: OLD } : { runs: [{ run_id: "new" }, { run_id: "old" }] }) }) },
+  });
+  assert.ok(t.H.getLayer("earlier-run"), "registered at file load");
+  const RR = R({ available: true, race_id: "race", course_id: "c1", run_id: "new" });
+  t.MV.render("optMap", RR);
+  assert.match(t.control().innerHTML, /data-hook="earlier-run" checked> Earlier run/);
+  assert.equal(ops.filter((o) => o[0] === "stroke").length, 0);       // nothing tapped yet
+  assert.equal(typeof t.rhPanel, "function");
+  t.rhPanel(RR);
+  await t.rhPick("old");
+  for (let i = 0; i < 5; i++) await new Promise((res) => setImmediate(res));
+  // the fake map projects [lat, lon] to {x: lon, y: lat}
+  const line = ops.filter((o) => o[0] === "m" || o[0] === "l").map((o) => [o[1], o[2]]);
+  assert.deepEqual(line.slice(-3), [[-83.0, 45.0], [-82.9, 45.2], [-83.0, 45.4]]);
+  assert.ok(ops.some((o) => o[0] === "dash"));
+  // unticked in Layers: redrawn without it
+  const box = t.control().querySelectorAll('input[type="checkbox"][data-hook]').find((b) => b.dataset.hook === "earlier-run");
+  const n = ops.length;
+  box.checked = false; box.fire("change");
+  assert.equal(ops.filter((o, i) => i >= n && o[0] === "stroke").length, 0);
 });
