@@ -31,10 +31,10 @@ function paintVenueStudy() {
       <span class="muted vs-verdict">${esc(s.verdict || "")}</span></button>`).join("");
   view.innerHTML = `<div class="vs">
     <div class="card"><h3>Venue study</h3>
-      <div class="muted" style="font-size:13px">Which weather model is right at a place, and what the wind is usually like there.
+      <div class="t-sm muted">Which weather model is right at a place, and what the wind is usually like there.
         ${qhelp("We compare each model's past forecasts with the measured wind at nearby stations, in your race window, every year back to 2021. A race near a studied place uses the result for its route automatically.")}</div>
       ${saved ? `<div class="vs-list">${saved}</div>` : ""}
-      <div style="margin-top:8px"><button class="ghost" onclick="vsStartNew()">New study</button></div>
+      <div class="mt-8"><button class="ghost" onclick="vsStartNew()">New study</button></div>
     </div>
     ${Vs.open ? vsResults(Vs.open) : vsFormHtml()}
   </div>`;
@@ -58,8 +58,8 @@ function vsFormHtml() {
         oninput="Vs.form.radius_nm=this.value; vsMoved()"></label>
     </div>
     <div id="vsMap" class="vs-map"></div>
-    <div class="muted" style="font-size:12px">Tap the map to set the place.</div>
-    <div class="vs-grid" style="margin-top:10px">
+    <div class="t-sm muted">Tap the map to set the place.</div>
+    <div class="mt-10 vs-grid">
       <label><input type="radio" name="vsMode" ${f.mode === "dates" ? "checked" : ""} onchange="Vs.form.mode='dates'; paintVenueStudy()"> Race dates</label>
       <label><input type="radio" name="vsMode" ${f.mode === "month" ? "checked" : ""} onchange="Vs.form.mode='month'; paintVenueStudy()"> Month</label>
       ${f.mode === "dates"
@@ -67,9 +67,9 @@ function vsFormHtml() {
            <label>To <input class="ein" type="date" value="${attr(f.end)}" onchange="Vs.form.end=this.value"></label>`
         : `<label>Month <select class="esel" onchange="Vs.form.month=this.value">${monthOpts}</select></label>`}
     </div>
-    <div class="muted" style="font-size:12px">${f.mode === "dates" ? "Each past year, ±3 weeks around these dates." : "The whole month, each past year."}</div>
-    <div style="margin-top:10px"><button class="ghost" onclick="vsFind()">Find stations</button>
-      <span id="vsFindMsg" class="muted" style="font-size:12px"></span></div>
+    <div class="t-sm muted">${f.mode === "dates" ? "Each past year, ±3 weeks around these dates." : "The whole month, each past year."}</div>
+    <div class="mt-10"><button class="ghost" onclick="vsFind()">Find stations</button>
+      <span id="vsFindMsg" class="t-sm muted"></span></div>
     <div id="vsStations">${vsStationsHtml()}</div>
   </div>`;
 }
@@ -108,18 +108,18 @@ function vsStationsHtml() {
       <td>${esc(s.id)}${s.curated ? ' <span class="pill ok" title="On our own list">ours</span>' : ""}</td>
       <td>${esc(s.name || "")}</td><td>${kind(s)}</td><td>${s.dist_nm} nm</td>
       <td>${s.obs == null ? '<span class="muted">not checked</span>' : s.obs ? s.obs.toLocaleString() : '<span class="muted">none</span>'}</td></tr>`).join("");
-  const notes = (r.notes || []).map((n) => `<div class="muted" style="font-size:12px">${esc(n)}</div>`).join("");
-  return `<h4 style="margin-top:14px">Stations</h4>
+  const notes = (r.notes || []).map((n) => `<div class="t-sm muted">${esc(n)}</div>`).join("");
+  return `<h4 class="mt-14">Stations</h4>
     ${rows ? `<div class="vs-scroll"><table class="legs"><thead><tr><th></th><th>ID</th><th>Name</th><th>Type</th><th>Away</th>
       <th title="Measured wind readings in ${esc(r.checked_year || "")}">Data ${esc(r.checked_year || "")}</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : ""}
     ${notes}
-    <div class="muted" style="font-size:12px;margin-top:6px">A race within 30 nm uses this study. Venue key ${esc(r.key)}.</div>
-    <label class="echk" style="margin-top:8px"><input type="checkbox" ${Vs.form.deep ? "checked" : ""}
+    <div class="t-sm mt-6 muted">A race within 30 nm uses this study. Venue key ${esc(r.key)}.</div>
+    <label class="mt-8 echk"><input type="checkbox" ${Vs.form.deep ? "checked" : ""}
       onchange="Vs.form.deep=this.checked"> Add older years (before 2021). Slow: up to hours.</label>
-    <div style="margin-top:10px"><button class="primary" id="vsRun" onclick="vsRun()" ${Vs.running ? "disabled" : ""}>
+    <div class="mt-10"><button class="primary" id="vsRun" onclick="vsRun()" ${Vs.running ? "disabled" : ""}>
       ${Vs.running ? "Running…" : "Run study"}</button>
-      <span id="vsRunMsg" class="muted" style="font-size:12px">${esc(Vs.msg)}</span></div>`;
+      <span id="vsRunMsg" class="t-sm muted">${esc(Vs.msg)}</span></div>`;
 }
 
 async function vsRun() {
@@ -196,7 +196,7 @@ function vsPin() {
   Vs._pin = [];
   const la = +f.lat, lo = +f.lon;
   if (f.lat === "" || f.lon === "" || !isFinite(la) || !isFinite(lo)) return;
-  Vs._pin.push(L.circleMarker([la, lo], { radius: 6, color: "#0b0b0e", weight: 1, fillColor: "#ed1c24", fillOpacity: 1 }).addTo(map));
+  Vs._pin.push(L.circleMarker([la, lo], { radius: 6, color: "#0b0b0e", weight: 1, fillColor: "#2a9d8f", fillOpacity: 1 }).addTo(map));
   Vs._pin.push(L.circle([la, lo], { radius: (Number(f.radius_nm) || 40) * 1852, color: "#cdd2da", weight: 1, fillOpacity: 0.05 }).addTo(map));
   ((Vs.found || {}).stations || []).forEach((s) => Vs._pin.push(L.circleMarker([s.lat, s.lon],
     { radius: 4, color: "#cdd2da", weight: 1, fillColor: s.kind === "metar" ? "#f5b13d" : "#3ecf8e", fillOpacity: 0.9 })
@@ -270,19 +270,19 @@ function vsResults(s) {
       <td>${vsSpeed(t.speed_bias_kn)}</td><td>${vsDir(t.dir_bias_deg)}</td>
       <td>${(t.n || 0).toLocaleString()}</td><td>${vsYears(t.years)}</td><td>${w}</td></tr>`;
   }).join("");
-  const notes = (r.notes || []).map((n) => `<div class="muted" style="font-size:12px">${esc(n)}</div>`).join("");
+  const notes = (r.notes || []).map((n) => `<div class="t-sm muted">${esc(n)}</div>`).join("");
   const sts = (s.stations || []).map((x) => `${esc(x.id)} ${esc(x.name || "")}`).join(" · ");
   const when = s.updated_at ? new Date(s.updated_at * 1000).toLocaleDateString() : "";
   return `<div class="card"><h3>${esc(s.name)}</h3>
     <div class="vs-verdict-big">${esc(r.verdict || "")}</div>
-    <div class="muted" style="font-size:12px">${esc(r.window_label || "")} · ${vsYears(r.years)} · ${sts}${r.deep ? " · older years" : ""} · ${esc(when)}</div>
-    ${trs ? `<div class="vs-scroll"><table class="legs" style="margin-top:10px"><thead><tr><th>Model</th>
+    <div class="t-sm muted">${esc(r.window_label || "")} · ${vsYears(r.years)} · ${sts}${r.deep ? " · older years" : ""} · ${esc(when)}</div>
+    ${trs ? `<div class="vs-scroll"><table class="mt-10 legs"><thead><tr><th>Model</th>
       <th title="Average wind error, kn. Lower is better.">Error kn</th><th>Speed</th>
       <th title="Forecast wind direction compared with what was measured">Direction</th>
       <th title="Forecast hours checked">Hours</th><th>Years</th>
       <th title="How much the route uses this model here">Weight</th></tr></thead><tbody>${trs}</tbody></table></div>` : ""}
     ${notes}
-    <div class="muted" style="font-size:12px;margin-top:6px">A race within 30 nm uses these weights. Venue key ${esc(s.key)}.</div>
+    <div class="t-sm mt-6 muted">A race within 30 nm uses these weights. Venue key ${esc(s.key)}.</div>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="ghost" onclick="vsRerun()">Run again</button>
       <button class="ghost" onclick="vsDelete('${attr(s.key)}')">Delete</button></div>
@@ -307,13 +307,13 @@ function vsClimate(list) {
     <td>${t.mean_kn == null ? "—" : t.mean_kn + " kn"}</td><td>${esc(t.top_dir || "—")}</td></tr>`).join("");
   return `<div class="card"><h3>Usual wind ${pick}</h3>
     <div class="vs-verdict-big">${esc(c.line)}</div>
-    <div class="muted" style="font-size:12px">${c.hours.toLocaleString()} hours measured, ${vsYears(c.years)}.
+    <div class="t-sm muted">${c.hours.toLocaleString()} hours measured, ${vsYears(c.years)}.
       Calm ${c.calm_pct}% · under 6 kn ${c.light_pct}% · 18 kn+ ${c.strong_pct}%</div>
     <div class="vs-clim">
       <div>${vsRoseSvg(c)}<div class="vs-legend">${legend}</div></div>
       <div><table class="legs vs-rose-t"><thead><tr><th>From</th>${head}<th>All</th></tr></thead><tbody>${body}</tbody></table>
-        <div class="muted" style="font-size:11px">% of hours. Calm not shown.</div>
-        <table class="legs" style="margin-top:10px"><thead><tr><th>Time (${esc(c.time_label)})</th><th>Average</th><th>Mostly from</th></tr></thead>
+        <div class="t-sm muted">% of hours. Calm not shown.</div>
+        <table class="mt-10 legs"><thead><tr><th>Time (${esc(c.time_label)})</th><th>Average</th><th>Mostly from</th></tr></thead>
         <tbody>${tod}</tbody></table></div>
     </div></div>`;
 }

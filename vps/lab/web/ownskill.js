@@ -29,27 +29,27 @@ function osAgo(epoch) {
 // Does this race count toward the area's model weights? One line + one button.
 function osWeightRow(o) {
   const run = o.run;
-  if (!o.trusted) return `<div class="muted" style="font-size:12px">Doesn't count toward model weights: the wind sensor wasn't checked.</div>`;
-  if (!run) return `<div class="muted" style="font-size:12px">Not kept for model weights.</div>`;
+  if (!o.trusted) return `<div class="t-sm muted">Doesn't count toward model weights: the wind sensor wasn't checked.</div>`;
+  if (!run) return `<div class="t-sm muted">Not kept for model weights.</div>`;
   if (!run.enabled) {
-    return `<div style="font-size:12px">Model weights here use shore stations only.
+    return `<div class="t-sm">Model weights here use shore stations only.
       <button class="mini" onclick="ownSkillSetArea('${attr(o.area_key)}', true, this)">Use our log too</button>
       ${qhelp("Our wind log can be off by a steady amount (sensor setup). For the weights, the offset every model shares is taken out first, and each model's own correction stays from the shore stations. One race counts for a little; many races at most half.")}</div>`;
   }
   return run.use
-    ? `<div style="font-size:12px">Counts toward model weights here.
+    ? `<div class="t-sm">Counts toward model weights here.
         <button class="mini" onclick="ownSkillUse(${Number(run.id)}, false, this)">Leave this race out</button></div>`
-    : `<div style="font-size:12px">Left out of model weights.
+    : `<div class="t-sm">Left out of model weights.
         <button class="mini" onclick="ownSkillUse(${Number(run.id)}, true, this)">Put it back</button></div>`;
 }
 
 function ownSkillCard(r) {
   const o = (r && r.own_skill) || null;
   if (!o) return "";
-  const notes = (o.notes || []).map((n) => `<div class="muted" style="font-size:11px">${esc(n)}</div>`).join("");
+  const notes = (o.notes || []).map((n) => `<div class="t-sm muted">${esc(n)}</div>`).join("");
   if (!o.available) {
     return `<div class="card"><h3>Models vs our wind log</h3>
-      <div class="muted" style="font-size:12px">${esc(o.note || "Not scored.")}</div>${notes}</div>`;
+      <div class="t-sm muted">${esc(o.note || "Not scored.")}</div>${notes}</div>`;
   }
   const rows = (o.models || []).map((m) => `<tr>
       <td>${esc(String(m.model).toUpperCase())}</td>
@@ -57,19 +57,19 @@ function ownSkillCard(r) {
       <td>${esc(osDir(m.twd_bias_deg))}</td><td class="muted">${m.twd_rms_deg != null ? Math.round(m.twd_rms_deg) + "°" : "—"}</td>
       <td class="muted">${m.n}</td><td class="muted">${m.coverage != null ? Math.round(m.coverage * 100) + "%" : "—"}</td></tr>`).join("");
   const missing = (o.missing || []).length
-    ? `<div class="muted" style="font-size:11px">No match: ${esc(o.missing.map((m) => String(m).toUpperCase()).join(", "))}.</div>` : "";
+    ? `<div class="t-sm muted">No match: ${esc(o.missing.map((m) => String(m).toUpperCase()).join(", "))}.</div>` : "";
   return `<div class="card" id="ownSkillCard">
-    <h3>Models vs our wind log <span class="muted" style="font-weight:400">— ${esc(String(o.hours))} h of log</span></h3>
+    <h3>Models vs our wind log <span class="fw-400 muted">— ${esc(String(o.hours))} h of log</span></h3>
     <div style="margin:4px 0">${(o.lines || []).map((l) => `<div>${esc(l)}</div>`).join("")}</div>
-    <table class="fleet-tbl" style="margin-top:6px"><thead><tr>
+    <table class="mt-6 fleet-tbl"><thead><tr>
       <th>Model</th><th title="Average speed error">Speed</th><th title="Typical speed error (RMS)">± kn</th>
       <th title="Average direction error">Direction</th><th title="Typical direction error (RMS)">± °</th>
       <th title="10-minute samples compared">n</th><th title="Share of the race compared">Covered</th></tr></thead>
       <tbody>${rows}</tbody></table>
     ${missing}
-    <div class="muted" style="font-size:11px;margin-top:4px">${esc(o.source || "")}</div>
+    <div class="t-sm mt-4 muted">${esc(o.source || "")}</div>
     ${notes}
-    <div id="ownSkillWeight" style="margin-top:6px">${osWeightRow(o)}</div>
+    <div id="ownSkillWeight" class="mt-6">${osWeightRow(o)}</div>
   </div>` + osRefreshSoon(o);
 }
 
@@ -138,7 +138,7 @@ function ownSkillRail(s) {
     ? `Our log: on · ${kept} race${kept === 1 ? "" : "s"}, ${o.hours || 0} h${o.newest ? ", newest " + esc(osAgo(o.newest)) : ""}`
     : o.enabled ? "Our log: on, no checked race here yet"
     : `Our log: off${o.runs ? ` · ${o.runs} race${o.runs === 1 ? "" : "s"} kept` : ""}`;
-  return `<div style="font-size:11px;margin:6px 0">
+  return `<div style="font-size:var(--fs-sm);margin:6px 0">
     <b>Weights from:</b> ${esc(s.skill_source || "shore stations")}<br>
     ${state}
     <button class="mini" id="osRailBtn" onclick="ownSkillSetArea('${attr(s.venue_key)}', ${!o.enabled}, this)">${o.enabled ? "Turn off" : "Turn on"}</button>
