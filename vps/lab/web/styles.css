@@ -703,3 +703,48 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .mb-2 { margin-bottom: var(--sp-2) !important; } .mb-4 { margin-bottom: var(--sp-4) !important; } .mb-6 { margin-bottom: var(--sp-6) !important; } .mb-8 { margin-bottom: var(--sp-8) !important; } .mb-10 { margin-bottom: var(--sp-10) !important; } .mb-12 { margin-bottom: var(--sp-12) !important; } .mb-14 { margin-bottom: var(--sp-14) !important; } .mb-16 { margin-bottom: var(--sp-16) !important; }
 .ml-2 { margin-left: var(--sp-2) !important; } .ml-4 { margin-left: var(--sp-4) !important; } .ml-6 { margin-left: var(--sp-6) !important; } .ml-8 { margin-left: var(--sp-8) !important; } .ml-10 { margin-left: var(--sp-10) !important; } .ml-12 { margin-left: var(--sp-12) !important; } .ml-14 { margin-left: var(--sp-14) !important; } .ml-16 { margin-left: var(--sp-16) !important; }
 .mr-2 { margin-right: var(--sp-2) !important; } .mr-4 { margin-right: var(--sp-4) !important; } .mr-6 { margin-right: var(--sp-6) !important; } .mr-8 { margin-right: var(--sp-8) !important; } .mr-10 { margin-right: var(--sp-10) !important; } .mr-12 { margin-right: var(--sp-12) !important; } .mr-14 { margin-right: var(--sp-14) !important; } .mr-16 { margin-right: var(--sp-16) !important; }
+
+/* ---------- chart-first shell (redesign U2, #372; shell.js) ----------
+   Top bar (race, mode) · the chart, full bleed · a pane on the right that holds the tab. Wide
+   screens: one screen, the pane scrolls on its own. Narrow (iPad upright): chart on top, pane under. */
+.race-pick { max-width: 260px; min-width: 0; height: 40px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font: 600 var(--fs-body) var(--font-body); }
+.modes { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.modes a { display: flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 8px;
+  color: var(--muted); text-decoration: none; font-weight: 500; white-space: nowrap; }
+.modes a:hover { color: var(--ink); }
+.modes a.active { background: var(--panel2); color: var(--ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); }
+.topbar-gap { flex: 1; }
+.chart { position: relative; background: var(--bg); overflow: hidden; }
+.chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 24px; text-align: center; color: var(--muted); }
+.chart .chart-map { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border: 0; border-radius: 0;
+  visibility: hidden; z-index: 1; }
+.chart .chart-map.on { visibility: visible; z-index: 2; }
+.chart .chart-map:not(.leaflet-container) { background: transparent; }
+.pane { background: var(--bg); min-width: 0; }
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 14px; background: var(--panel);
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.pane-head .tabs { order: 0; flex-basis: auto; }
+.pane-head .tabs a[data-phase="race"], .pane-head .tabs a[data-phase="debrief"] {
+  margin-left: 0; padding-left: 11px; border-left: 0; }
+.pane-head .tabs.one a.active { box-shadow: none; }
+.pane-head .ghost { flex: none; white-space: nowrap; }
+.pane main { max-width: none; margin: 0; padding: 14px 14px 72px; }
+.pane .opt-cockpit { grid-template-columns: minmax(0, 1fr); }
+.pane .cockpit-rail { max-height: none; overflow: visible; }
+@media (min-width: 900px) {
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  .topbar { flex: none; flex-wrap: nowrap; }
+  .shell { flex: 1; min-height: 0; display: flex; }
+  .chart { flex: 1; min-width: 0; }
+  .pane { flex: none; width: 460px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); }
+  .pane.wide { width: max(460px, calc(100% - 380px)); }
+}
+@media (max-width: 899px) {
+  .topbar { gap: 10px; }
+  .brand .wl { display: none; }
+  .race-pick { flex: 1 1 140px; }
+  .chart { height: 45vh; min-height: 280px; }
+  #paneWide { display: none; }
+}

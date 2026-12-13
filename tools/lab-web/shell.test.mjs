@@ -1,0 +1,97 @@
+// Chart-first Lab shell (redesign U2, #372): every old tab sits in one of four modes, old deep
+// links still land, and the route and Monitor maps live on the chart. Run:
+// node --test tools/lab-web/shell.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const web = path.join(here, "..", "..", "vps", "lab", "web");
+const read = (f) => fs.readFileSync(path.join(web, f), "utf8");
+const html = read("index.html");
+const app = read("app.js");
+
+function shell() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(read("shell.js") + "\nthis.S = Shell;", ctx);
+  return ctx.S;
+}
+// the sections route() in app.js renders
+const routed = [...app.matchAll(/if \(sec === "([a-z]+)"\) return render/g)].map((m) => m[1]);
+// the pane's tab links: [hash, data-mode]
+const tabLinks = [...html.slice(html.indexOf('id="tabs"'), html.indexOf("</nav>", html.indexOf('id="tabs"')))
+  .matchAll(/<a href="#([a-z]+)"[^>]*data-mode="([a-z]+)"/g)].map((m) => [m[1], m[2]]);
+
+test("every routed tab is in exactly one mode", () => {
+  const S = shell();
+  assert.ok(routed.length >= 13, "found the router's sections");
+  const all = S.MODES.flatMap((m) => m.tabs);
+  assert.equal(new Set(all).size, all.length, "no tab in two modes");
+  assert.deepEqual([...all].sort(), [...routed].sort(), "the modes hold exactly the routed tabs");
+  for (const sec of routed) assert.ok(S.modeOf(sec), sec + " has a mode");
+});
+
+test("the four modes, in order", () => {
+  assert.deepEqual([...shell().MODES.map((m) => m.label)], ["Prep", "Route", "Live", "Debrief"]);
+  const modeLinks = [...html.matchAll(/<a href="#([a-z]+)" data-mode="([a-z]+)">(\w+)<\/a>/g)];
+  assert.deepEqual(modeLinks.map((m) => m[3]), ["Prep", "Route", "Live", "Debrief"]);
+});
+
+test("the mapping the PR states", () => {
+  const S = shell();
+  for (const t of ["races", "venue", "course", "rules", "fleet", "learnings", "sailchart"]) assert.equal(S.modeOf(t), "prep", t);
+  for (const t of ["gameplan", "deploy"]) assert.equal(S.modeOf(t), "route", t);
+  assert.equal(S.modeOf("monitor"), "live");
+  for (const t of ["debrief", "polar", "router"]) assert.equal(S.modeOf(t), "debrief", t);
+  assert.equal(S.modeOf("nope"), null);
+});
+
+test("every tab link is in the pane, tagged with its mode (deep links land in the right mode)", () => {
+  const S = shell();
+  assert.deepEqual(tabLinks.map((l) => l[0]).sort(), [...routed].sort(), "a link for every tab");
+  for (const [sec, mode] of tabLinks) assert.equal(mode, S.modeOf(sec), sec);
+});
+
+test("a mode opens its last tab, else its first", () => {
+  const S = shell();
+  assert.equal(S.tabFor("prep", {}), "races");
+  assert.equal(S.tabFor("prep", { prep: "fleet" }), "fleet");
+  assert.equal(S.tabFor("prep", { prep: "gameplan" }), "races", "a tab from another mode is ignored");
+  assert.equal(S.tabFor("route", null), "gameplan");
+  assert.equal(S.tabFor("debrief", { debrief: "polar" }), "polar");
+});
+
+test("the chart shows the Monitor map in Live, the route map elsewhere", () => {
+  const S = shell();
+  assert.equal(S.chartFor("live"), "monMap");
+  for (const m of ["prep", "route", "debrief"]) assert.equal(S.chartFor(m), "optMap");
+});
+
+test("pane width: map companions start narrow, the button's pick wins", () => {
+  const S = shell();
+  assert.equal(S.paneWide("gameplan", {}), false);
+  assert.equal(S.paneWide("monitor", {}), false);
+  assert.equal(S.paneWide("races", {}), true);
+  assert.equal(S.paneWide("races", { races: false }), false);
+  assert.equal(S.paneWide("gameplan", { gameplan: true }), true);
+});
+
+test("the maps live on the chart, once", () => {
+  const chart = html.slice(html.indexOf('id="chart"'), html.indexOf('id="pane"'));
+  for (const id of ["optMap", "monMap"]) {
+    assert.ok(chart.includes(`id="${id}"`), id + " on the chart");
+    assert.equal(html.split(`id="${id}"`).length - 1, 1, id + " once in the page");
+    assert.ok(!app.includes(`id="${id}"`), id + " no longer drawn inside its tab");
+  }
+  assert.ok(html.includes('<main id="view">'), "the tab view is still #view");
+});
+
+test("wiring: shell.js after app.js, route() and rememberRace() call it", () => {
+  assert.ok(html.indexOf('src="/shell.js"') > html.indexOf('src="/app.js"'));
+  assert.match(app, /Shell\.onSection\(sec\)/);
+  assert.match(app, /Shell\.raceChanged\(id\)/);
+});

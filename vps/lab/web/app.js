@@ -108,6 +108,7 @@ const RACE_KEY = "c4lab.race";
 function rememberRace(id) {
   Lab.sel = id;
   try { if (id) localStorage.setItem(RACE_KEY, id); } catch (e) { /* private window: this visit only */ }
+  if (typeof Shell !== "undefined") Shell.raceChanged(id);   // the top bar's race picker
 }
 // The race a tab should show from `list`: the one picked anywhere, else the remembered one, else the
 // tab's own, else the first.
@@ -188,7 +189,10 @@ function watchWebVersion() {
 }
 
 /* ---------- router ---------- */
-function start() { window.addEventListener("hashchange", route); route(); }
+function start() {
+  if (typeof Shell !== "undefined") Shell.start();   // the chart shell's race list (shell.js)
+  window.addEventListener("hashchange", route); route();
+}
 // The section currently being viewed. Async renderers fetch then paint #view; if the user switched
 // tabs mid-fetch the late paint would land in the wrong tab — so each renderer checks stale() after
 // its awaits before writing.
@@ -216,6 +220,7 @@ async function route() {
   const sec = target.slice(1);
   activeSec = sec;
   syncDirty();   // the bar + markers belong to the tab being entered
+  if (typeof Shell !== "undefined") Shell.onSection(sec);   // mode, pane and chart (shell.js)
   document.querySelectorAll("#tabs a").forEach((a) =>
     a.classList.toggle("active", a.getAttribute("href") === "#" + sec));
   keepTabVisible(document.querySelector("#tabs a.active"));
@@ -2390,7 +2395,6 @@ function renderOptResult(r) {
   // Tier 3.2 — map-led "cockpit": the slippy map is the hero; the stats + collapsible result
   // sections (legs / briefing / wind field) live in a side rail beside it (stacks under on narrow).
   out.innerHTML = `<div class="opt-cockpit">
-    <section class="cockpit-map"><div id="optMap" class="routemap routemap-hero"></div></section>
     <aside class="cockpit-rail">
       ${fcEndBanner(r.warnings)}
       <div class="rail-stats opt-stats">
@@ -2432,7 +2436,8 @@ function renderOptResult(r) {
     </aside></div>`;
   // the race's picked weather stations, when the picked race is the one this result routed
   const stDef = Opt.def && (!r.race_id || Opt.def.race_id === r.race_id) ? Opt.def : null;
-  MapView.render("optMap", r, { stations: stationPicks(stDef) || [] });
+  MapView.render("optMap", r, { stations: stationPicks(stDef) || [] });   // #optMap is on the chart (shell.js)
+  if (typeof Shell !== "undefined") Shell.syncChart();
 }
 function optLegRow(l, i) {
   const w = l.wind || {};
@@ -4144,7 +4149,6 @@ function paintMonitor() {
         <div class="dep-row"><b style="min-width:78px;display:inline-block">Fleet</b> ${flLine} <span class="muted">· ${esc(permNote)}</span></div>
       </div>
     </div>
-    <section class="cockpit-map"><div id="monMap" class="routemap routemap-hero"></div></section>
     ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="fw-400 muted">— from the ${esc(monSourceLabel(fl))}</span></h3>
       <div class="t-sm mb-4 muted">Tap a row to find that boat on the map. ★ us · ● nearest rivals · grey = position over ${fmtAge(staleAfter)} old.</div>
       <table class="fleet-tbl mon-tbl"><thead><tr><th>Boat</th><th>SOG</th><th>COG °T</th><th>DTF</th><th>Age</th></tr></thead><tbody>
