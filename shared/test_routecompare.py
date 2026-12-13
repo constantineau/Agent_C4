@@ -85,6 +85,17 @@ def test_old_detour_the_new_route_cuts():
     assert not c["same"]
 
 
+def test_stopped_short_split_is_on_the_leg_it_was_sailing():
+    """Reached M1, then stopped on the leg to M2 after heading off south: the split is at M1 on
+    the leg to M2 (the vertices past M1 belong to the leg it was on, not the M1 leg)."""
+    full = run([("M1", [M1]), ("M2", [(45.3, 0.25)])], complete=False)
+    short = dict(full, leg_end_idx=full["leg_end_idx"][:1])        # only M1 reached
+    c = RC.compare(OLD, short)
+    assert c["split"]["at"] == "M1" and c["split"]["to"] == "M2" and c["split"]["leg"] == 1
+    assert "Splits at M1." in c["text"] and c["text"].startswith("This run doesn't finish.")
+    assert RC._leg_of(25, [20]) == 1 and RC._leg_of(20, [20]) == 0
+
+
 def test_course_changed_and_no_finish():
     new = run([("M1", [M1]), ("M2", [M2])], complete=False, course_hash="c2")
     c = RC.compare(OLD, new)

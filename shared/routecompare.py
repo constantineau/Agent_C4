@@ -78,11 +78,12 @@ def _length(xy):
 
 
 def _leg_of(i, leg_end_idx):
-    """The leg index path vertex `i` belongs to (vertex at a leg's end counts to that leg)."""
+    """The leg index path vertex `i` belongs to (vertex at a leg's end counts to that leg). Past
+    the last reached mark (a route that stopped short) it is the next leg, the one it was on."""
     for k, e in enumerate(leg_end_idx or ()):
         if i <= e:
             return k
-    return max(0, len(leg_end_idx or ()) - 1) if leg_end_idx else None
+    return len(leg_end_idx) if leg_end_idx else None
 
 
 def _samples(xy, leg_end_idx, n=SAMPLES):
