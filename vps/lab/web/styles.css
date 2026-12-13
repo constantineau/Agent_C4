@@ -703,3 +703,15 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .mb-2 { margin-bottom: var(--sp-2) !important; } .mb-4 { margin-bottom: var(--sp-4) !important; } .mb-6 { margin-bottom: var(--sp-6) !important; } .mb-8 { margin-bottom: var(--sp-8) !important; } .mb-10 { margin-bottom: var(--sp-10) !important; } .mb-12 { margin-bottom: var(--sp-12) !important; } .mb-14 { margin-bottom: var(--sp-14) !important; } .mb-16 { margin-bottom: var(--sp-16) !important; }
 .ml-2 { margin-left: var(--sp-2) !important; } .ml-4 { margin-left: var(--sp-4) !important; } .ml-6 { margin-left: var(--sp-6) !important; } .ml-8 { margin-left: var(--sp-8) !important; } .ml-10 { margin-left: var(--sp-10) !important; } .ml-12 { margin-left: var(--sp-12) !important; } .ml-14 { margin-left: var(--sp-14) !important; } .ml-16 { margin-left: var(--sp-16) !important; }
 .mr-2 { margin-right: var(--sp-2) !important; } .mr-4 { margin-right: var(--sp-4) !important; } .mr-6 { margin-right: var(--sp-6) !important; } .mr-8 { margin-right: var(--sp-8) !important; } .mr-10 { margin-right: var(--sp-10) !important; } .mr-12 { margin-right: var(--sp-12) !important; } .mr-14 { margin-right: var(--sp-14) !important; } .mr-16 { margin-right: var(--sp-16) !important; }
+
+/* Night: the route map's controls follow the red-on-black theme (no white panels at night) */
+:root[data-theme="night"] .routemap .leaflet-control.mv-ctl,
+:root[data-theme="night"] .routemap .mv-menu { color-scheme: dark; background: var(--panel); color: var(--text); box-shadow: none; border: 1px solid var(--line); }
+:root[data-theme="night"] .routemap .mv-ctl select,
+:root[data-theme="night"] .routemap .mv-play,
+:root[data-theme="night"] .routemap .mv-cc .cc-collapse { background: var(--panel2); color: var(--text); border-color: var(--line); }
+:root[data-theme="night"] .routemap .mv-cc .cc-lbl,
+:root[data-theme="night"] .routemap .mv-legnote { color: var(--muted); }
+:root[data-theme="night"] .routemap .mv-menu button:hover,
+:root[data-theme="night"] .routemap .mv-menu button:focus-visible { background: var(--panel2); }
+:root[data-theme="night"] .routemap .leaflet-bar a { background: var(--panel); color: var(--text); border-color: var(--line); }
