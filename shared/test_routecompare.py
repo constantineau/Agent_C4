@@ -89,8 +89,20 @@ def test_course_changed_and_no_finish():
     new = run([("M1", [M1]), ("M2", [M2])], complete=False, course_hash="c2")
     c = RC.compare(OLD, new)
     assert c["course_changed"] and c["eta_min"] is None
-    assert c["text"] == "Course changed. Doesn't finish now."
-    assert RC.compare(new, OLD)["text"] == "Course changed. Finishes now."
+    assert c["text"] == "Course changed. This run doesn't finish."
+    assert RC.compare(new, OLD)["text"] == "Course changed. Earlier run didn't finish."
+
+
+def test_a_route_that_stops_short_has_no_eta_change():
+    """An incomplete route's finish_epoch is where it stopped, not an ETA: no "ETA x later"."""
+    short = run([("M1", [M1]), ("M2", [M2])], finish_min=200, complete=False)
+    c = RC.compare(OLD, short)
+    assert c["eta_min"] is None and c["finishes"] == {"old": True, "new": False}
+    assert c["text"] == "This run doesn't finish. Same line."
+    assert RC.compare(short, OLD)["text"] == "Earlier run didn't finish. Same line."
+    assert RC.compare(short, short)["text"] == ("Earlier run didn't finish. This run doesn't "
+                                                "finish. Same line.")
+    assert not RC.compare(OLD, short)["same"]
 
 
 def test_hours_in_the_eta():

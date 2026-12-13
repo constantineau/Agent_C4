@@ -50,7 +50,8 @@ function rhBodyHtml() {
     const cur = x.run_id === RH.current;
     const on = !cur && x.run_id === RH.pick;
     const d = RH.diff[x.run_id];
-    const eta = x.finish_epoch ? `ETA ${rhWhen(x.finish_epoch, tz)}` : "No finish";
+    // an incomplete route's finish_epoch is where it stopped, not an ETA
+    const eta = x.finish_epoch && x.complete !== false ? `ETA ${rhWhen(x.finish_epoch, tz)}` : "No finish";
     const nm = x.total_sailed_nm != null ? ` · ${x.total_sailed_nm} nm` : "";
     return `<li class="rh-row${on ? " on" : ""}">
       <button class="rh-pick ghost" ${cur ? "disabled" : `onclick="rhPick('${rhEsc(x.run_id)}')"`} title="${cur ? "The route shown now" : "How the route shown now differs from this one"}">

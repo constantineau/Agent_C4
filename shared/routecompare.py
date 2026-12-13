@@ -277,10 +277,11 @@ def text(c):
     if e is not None:
         parts.append("Same ETA." if abs(e) < SAME_ETA_MIN
                      else f"ETA {_dur(e)} {'later' if e > 0 else 'earlier'}.")
-    elif fin.get("old") and not fin.get("new"):
-        parts.append("Doesn't finish now.")
-    elif fin.get("new") and not fin.get("old"):
-        parts.append("Finishes now.")
+    else:                       # no ETA change when either one stops short: say which
+        if not fin.get("old"):
+            parts.append("Earlier run didn't finish.")
+        if not fin.get("new"):
+            parts.append("This run doesn't finish.")
     s = c.get("side")
     if s:
         where = f" to {s['to']}" if s.get("to") else ""

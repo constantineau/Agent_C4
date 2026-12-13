@@ -57,7 +57,9 @@ def test_snapshot_keeps_what_the_issue_asks():
     assert run["course_id"] == "c1" and run["race_id"] == "rh1"
     assert len(run["path"]) == 21 and run["path"][0] == [45.0, 0.0, T0]
     assert run["leg_end_idx"] == [10, 20] and run["legs"][0]["to"] == "M1"
-    assert run["finish_epoch"] == T0 + 18000
+    assert run["finish_epoch"] == T0 + 18000 and run["complete"] is True
+    short = RH.snapshot(RACE, "c1", dict(fake_result(), complete=False))
+    assert short["complete"] is False
     assert run["models"][0] == {"model": "gfs", "cycle": "2026-12-13 06Z"}
     assert run["boat"] == {"boat_id": "b1", "name": "Bravo", "version": "abc123"}
     assert run["polar"]["version"] == "v3"
@@ -170,6 +172,12 @@ def test_endpoints_list_get_pin_compare(lab, monkeypatch):
     assert cmp["eta_min"] == 25 and cmp["side"]["new"] == "right"
     assert cmp["text"].startswith("ETA 25 min later. Now goes right of the direct line to M1.")
     assert c.get(f"/api/races/rh1/route-runs/compare?a={a}&b=nope").status_code == 404
+    # a run that stopped short: kept with complete False, listed so, no ETA claimed
+    s = RH.record(RACE, "c1", dict(fake_result(200), complete=False))
+    assert next(r for r in c.get("/api/races/rh1/route-runs").json()["runs"]
+                if r["run_id"] == s)["complete"] is False
+    cmp = c.get(f"/api/races/rh1/route-runs/compare?a={a}&b={s}").json()
+    assert cmp["eta_min"] is None and cmp["text"].startswith("This run doesn't finish.")
 
 
 def test_unreadable_file_through_the_endpoints(lab):

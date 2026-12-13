@@ -14,6 +14,7 @@ const src = fs.readFileSync(path.join(web, "routehistory.js"), "utf8");
 const RUNS = [
   { run_id: "r3", name: "GFS 12Z · Bravo", saved_at: 1800003600, finish_epoch: 1800020000, total_sailed_nm: 51.2, pinned: false },
   { run_id: "r2", name: "GFS 06Z · Bravo", saved_at: 1800000000, finish_epoch: 1800018500, total_sailed_nm: 50.1, pinned: true },
+  { run_id: "r0", name: "GFS 18Z · Bravo", saved_at: 1799980000, finish_epoch: 1800010000, complete: false, pinned: false },
   { run_id: "r1", name: "GFS 00Z · Bravo", saved_at: 1799990000, finish_epoch: null, pinned: false, course_changed: true, label: "course changed" },
 ];
 
@@ -54,8 +55,12 @@ test("the list: this run, earlier runs, pins, course changed; opens on the run b
   assert.match(body, /ETA 25 min later\. Splits at M2\./);
   assert.match(body, /course changed/);
   assert.match(body, /No finish/);
+  // a run that stopped short shows no ETA (its finish_epoch is where it stopped)
+  const r0 = body.slice(body.indexOf("GFS 18Z"), body.indexOf("GFS 00Z"));
+  assert.match(r0, /No finish/);
+  assert.doesNotMatch(r0, /ETA/);
   assert.match(body, />Unpin</);                       // r2 is pinned
-  assert.equal((body.match(/>Pin</g) || []).length, 2);
+  assert.equal((body.match(/>Pin</g) || []).length, 3);
 });
 
 test("pin posts and reloads; a tap on another run compares that one", async () => {
