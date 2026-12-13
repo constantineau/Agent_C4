@@ -2324,7 +2324,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     `avoid` is set, one is built from the course bbox + this race's zones + island marks. `source`
     (Natural Earth vs NOAA ENC) and `safety_depth` (the active boat draft + margin) flow into it.
     `leg_obstacles` (optional) is one ObstacleField per routed leg, used in place of `obstacles` for
-    that leg. `criticality` (opt-in, #379) adds the per-leg time-loss grid (`criticality.py`).
+    that leg. `criticality` (opt-in, #379) adds the per-leg time-loss grid (`criticality.py`);
+    "lines" / "both" add the reverse isochrone lines (#479, shore only).
     With neither given and `avoid` set, both are built here (`geo.build_leg_fields`): land,
     zones and island disks on every leg, an island's rounding barrier only on the leg that rounds it
     (#141), so a course passing the same island twice, once each way, doesn't wall itself off."""
@@ -2647,11 +2648,13 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         chart_summary = dict(_tally.summary(), version=_rule.version, label=_rule.label)
         # a chart drawn where the polar can't sail it needs fixing: said with the route's warnings
         warnings += [w for w in chart_summary["warnings"] if w not in warnings]
-    crit = None
-    if criticality and not land_failed:        # no land check: no band either
+    crit = {}
+    if criticality:      # #379 band / #479 reverse lines; no land check: none either
         from . import criticality as CRIT
-        crit = CRIT.course_bands(wf, P, crit_legs, cur=cur, waves=waves, helm_factor=helm_factor,
-                                 wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
+        crit = CRIT.course_result(criticality, wf, P, None if land_failed else crit_legs,
+                                  start_epoch, t, complete=incomplete is None,
+                                  cur=cur, waves=waves, helm_factor=helm_factor,
+                                  wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
     return {
         "available": True, "course_id": cid,
         "safety": safety,                  # #242: can this route be frozen, deployed, sent as GPX?
@@ -2691,8 +2694,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "obstacle_steps_avoided": sum(l.get("blocked_steps", 0) for l in legs),
         "timed_out": timed_out,
         **({"crosses_180": True} if crosses_180 else {}),   # path lons run past 180 (#436)
-        # #379: time lost off the best route, per leg — only when asked for (opt-in, slower)
-        **({"criticality": crit} if criticality else {}),
+        # #379 time lost off the best route / #479 reverse lines — only when asked (opt-in, slower)
+        **crit,
         # #501: the locked sail chart this route followed, and what it did (None = no chart)
         **({"sail_chart": chart_summary} if chart_summary is not None else {}),
     }
