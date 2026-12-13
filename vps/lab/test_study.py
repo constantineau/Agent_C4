@@ -202,6 +202,16 @@ routerun.run_course = _rc
 check("an earlier start widens the fetch, not the fade: each run's fade starts at its own start",
       BUILDS[-1][0] == T0 - 1800 and seen == [(T0, T0), (T0 - 1800, T0 - 1800)])
 
+charts = []
+routerun.run_course = lambda *a, **k: (charts.append(k.get("sail_chart")), _rc(*a, **k))[1]
+SC_ = {"version": 7, "sails": [{"name": "J1", "polygon": [[0, 0], [0, 40], [180, 40], [180, 0]]}]}
+study.run(COURSE, "x", T0, ["gfs", "rrfs"], study.parse_axes({"start_min": [-30]}), boat=BOAT,
+          avoid=False, resolution="fast", use_waves=False, use_current=False, model_skill=False,
+          sail_chart=SC_)
+routerun.run_course = _rc
+check("#501: every run routes on the sail chart it is handed (the lock, else the current one)",
+      charts == [SC_, SC_])
+
 print("ties and spread")
 fake = [{"id": "base", "ok": True, "finish_epoch": 1000 * 60, "minutes": 1000, "side": "left"},
         {"id": "a", "ok": True, "finish_epoch": 1004 * 60, "minutes": 1004, "side": "left"},

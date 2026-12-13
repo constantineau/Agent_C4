@@ -124,7 +124,7 @@ function scLogDots(scatter, names) {
 }
 
 /* ---------------------------------------------------------------------------------- the page */
-// #501 part 3: what the race's locked chart did to the route, and what it costs against the polar.
+// #501 part 3: what the sail chart did to the route, and what it costs against the polar.
 // `r.sail_chart` (the optimizer + routerun): {label, text, cost_min, forced: [{text}], notes}.
 function scRouteLines(sc) {
   if (!sc) return [];
@@ -135,7 +135,8 @@ function scRouteLines(sc) {
 function scRouteNote(r) {
   const sc = r && r.sail_chart;
   if (!sc) return "";
-  const head = `Sail chart${sc.version != null ? ` v${sc.version}` : ""}`;
+  // which chart the route used: "Locked for <race> (v3)" or "Unlocked chart v7" (#501)
+  const head = sc.label || `Sail chart${sc.version != null ? ` v${sc.version}` : ""}`;
   const lines = scRouteLines(sc);
   return `<div class="muted sc-route-note" style="font-size:var(--fs-sm);margin:4px 0">${esc(head)}: ${lines.map(esc).join(" ") || "followed."}</div>`;
 }

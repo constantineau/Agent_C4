@@ -137,6 +137,14 @@ test("the Gameplan says what the chart cost, and nothing without one", () => {
   assert.match(f.scRouteNote({ sail_chart: { version: 2, forced: [], notes: [] } }), /v2: followed\./);
 });
 
+test("the route card says which chart it used: locked or the boat's current one (#501)", () => {
+  const f = lab();
+  assert.match(f.scRouteNote({ sail_chart: { version: 7, label: "Unlocked chart v7", forced: [], notes: [] } }),
+    /Unlocked chart v7: followed\./);
+  assert.match(f.scRouteNote({ sail_chart: { version: 3, label: "Locked for Race 1 (v3)", forced: [], notes: [] } }),
+    /Locked for Race 1 \(v3\): followed\./);
+});
+
 test("the Chart vs polar card: last route, worst cells, counts", () => {
   const f = lab();
   assert.match(f.scVsPolarHtml(null, null), /Working it out/);

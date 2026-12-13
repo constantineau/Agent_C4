@@ -256,12 +256,14 @@ def summarize(rows, tie_min=TIE_MIN, tie_note=None):
 def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, ensemble_members=0,
         avoid=True, resolution="auto", use_waves=True, use_current=True, boat=None,
         chart_source=None, on_progress=None, model_skill=True, tie_min=None,
-        corrections=None, time_budget_s=None):
+        corrections=None, time_budget_s=None, sail_chart=None):
     """Blocking: load the weather once, route every run in the plan, return the table.
 
     Refuses (before any download) a plan over `cap` (itself held to MAX_RUNS). The baseline
     result rides along whole under `baseline` (the map draws it, the fan on top). `tie_min` None:
-    the router check's measured spread on the baseline's time, else TIE_MIN (`tie_threshold`)."""
+    the router check's measured spread on the baseline's time, else TIE_MIN (`tie_threshold`).
+    `sail_chart` (#501): the chart every run routes on (the race's lock, else the boat's current
+    one), as Find route does."""
     from .wind import build_windfield
     from .wind.models import MODELS
     from shared.boat_polar import NO_POLAR
@@ -365,7 +367,7 @@ def run(definition, course_id, start_epoch, models, axes, *, cap=DEFAULT_CAP, en
                 boat=boat, chart_source=chart_source, model_skill=False,
                 obstacles=obstacles, leg_obstacles=leg_obstacles, time_budget_s=time_budget_s,
                 briefing=False, grids=is_base, windfield=view, currents=cur, seastate=waves,
-                speed_scale=scale)
+                speed_scale=scale, sail_chart=sail_chart)
         except Exception as exc:  # noqa: BLE001 — one bad run must not sink the batch
             r = {"available": False, "note": f"{type(exc).__name__}: {exc}"}
         rows.append(row_of(spec, r))

@@ -457,8 +457,9 @@ def _run_optimize(definition, course_id, start_epoch, model_names, ensemble_memb
                             on_progress=on_progress, boat=boat,
                             chart_source=chart_source(), corrections=corrections,
                             criticality=criticality,
-                            # #501: the race's locked sail chart for this boat, and its cost
-                            sail_chart=sailchart.race_lock(definition, (boat or {}).get("boat_id")),
+                            # #501: the race's locked sail chart for this boat, else the boat's
+                            # current one, and its cost
+                            sail_chart=sailchart.route_chart_for(definition, boat),
                             chart_compare=True)
     return _no_route_if_nothing_routed(r)
 
@@ -575,9 +576,11 @@ async def study_start(body: dict):
           "use_waves": body.get("use_waves", True), "use_current": body.get("use_current", True)}
 
     def _work(progress):
+        from . import sailchart
+        boat = boats.active_boat()
         r = study.run(d, body.get("course_id"), start["epoch"], names, axes,
-                      boat=boats.active_boat(), chart_source=chart_source(),
-                      on_progress=progress, **kw)
+                      boat=boat, chart_source=chart_source(), on_progress=progress,
+                      sail_chart=sailchart.route_chart_for(d, boat), **kw)
         r["start"] = start
         r["race_id"] = d.get("race_id")
         return r
