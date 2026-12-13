@@ -139,5 +139,23 @@ test("stale data: the top picker can fill from a tab's list, and tab pickers sta
   assert.ok(!/\n\.pane label:has\(> select\[onchange/.test(css), "no unconditional hide");
   assert.match(sh, /classList\.toggle\("shell-picker", list\.length > 0\)/);
   assert.match(sh, /setTimeout\(loadRaces,/, "a failed race list is retried");
-  assert.match(sh, /if \(!S\.races && !S\.loading\) loadRaces\(\);/, "and again on the next tab");
+  assert.match(sh, /function onSection\(sec\) \{[\s\S]{0,200}\n\s*loadRaces\(\);/, "and again on the next tab");
+});
+
+test("stale data: the top picker re-reads the race library on every tab and when a tab refreshes it", async () => {
+  let calls = 0;
+  const ctx = { apiGet: async () => { calls += 1; return { json: async () => ({ races: [{ race_id: "r" + calls }] }) }; },
+    setTimeout };
+  vm.createContext(ctx);
+  vm.runInContext(read("shell.js") + "\nthis.S = Shell;", ctx);
+  await ctx.S.loadRaces();
+  await ctx.S.loadRaces();
+  assert.equal(calls, 2, "each call asks the server again (no list kept forever)");
+  const refresh = app.slice(app.indexOf("async function refreshRaceList("), app.indexOf("/* ---------- Course & Marks review"));
+  assert.match(refresh, /Shell\.loadRaces\(\)/, "a tab refreshing the library refreshes the top picker");
+});
+
+test("stale data: a failed route run takes the last route off the chart", () => {
+  const run = app.slice(app.indexOf("async function runOptimize("), app.indexOf("function renderOptResult("));
+  assert.match(run, /catch \(e\) \{[\s\S]{0,120}Opt\.result = null;[^\n]*\n\s*if \(typeof Shell !== "undefined"\) Shell\.syncChart\(\);/);
 });

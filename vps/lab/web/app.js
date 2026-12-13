@@ -1218,6 +1218,7 @@ async function refreshRaceList() {
     Lab.races = (await (await apiGet("/api/races")).json()).races || [];
     // Gameplan and Deploy keep their own copy of the library: a new race must reach them too
     Opt.races = null; Dep.races = null;
+    if (typeof Shell !== "undefined") Shell.loadRaces();   // and the top bar's race picker
     const el = document.getElementById("racelist");
     if (el) el.innerHTML = Lab.races.map(raceItem).join("");
   } catch (e) {}
@@ -2374,6 +2375,8 @@ async function runOptimize() {
     renderGameplan();
   } catch (e) {
     Opt.running = false; jobWebVersion(false);
+    Opt.result = null;                                      // the last route is gone from the pane: and from the chart
+    if (typeof Shell !== "undefined") Shell.syncChart();
     out.innerHTML = '<div class="card"><div class="placeholder">Routing failed: ' + esc(String(e)) + '</div></div>';
     const b = document.getElementById("optRun"); if (b) { b.disabled = false; b.textContent = "Find route →"; }
   }
