@@ -7,7 +7,9 @@
 
    Per-segment data: the route's `steps` rows (#477, one per path point, the step leaving it) when
    the result has them; else worked out from the path, the wind grid and the sail plan (the wind
-   angle is then against the course over the ground, so it ignores current and leeway).
+   angle is then against the course over the ground, so it ignores current and leeway). Where the
+   grid has no point within one cell (a coverage gap) the segment has no wind: grey, solid, and
+   the legend says "no wind data".
 
    Colours: colour-blind safe (a lightness ramp for wind, Okabe-Ito hues for angle and sail) and
    never red; red means "act" only (design tokens, #514). The dash carries beat/run too, so colour
@@ -102,7 +104,20 @@ const RouteStyle = (function () {
       const d = (p.lat - lat) * (p.lat - lat) + (p.lon - lon) * k * (p.lon - lon) * k;
       if (d < bd) { bd = d; best = p; }
     }
-    return best ? { tws: best.tws, twd: best.twd } : null;
+    if (!best) return null;
+    // a point more than one grid cell away is someone else's wind: no data here (a coverage gap)
+    const cell = cellOf(grid, frame);
+    if (cell > 0 && (Math.abs(best.lat - lat) > cell || Math.abs(best.lon - lon) > cell)) return null;
+    return { tws: best.tws, twd: best.twd };
+  }
+  // the grid's cell size, degrees: its step_deg, else the smallest spacing between frame points
+  function cellOf(grid, frame) {
+    if (grid && grid.step_deg > 0) return +grid.step_deg;
+    let m = Infinity;
+    const xs = [...new Set(frame.map((p) => p.lat))].sort((a, b) => a - b);
+    const ys = [...new Set(frame.map((p) => p.lon))].sort((a, b) => a - b);
+    for (const v of [xs, ys]) for (let i = 1; i < v.length; i++) if (v[i] - v[i - 1] > 1e-9) m = Math.min(m, v[i] - v[i - 1]);
+    return isFinite(m) ? m : 0;
   }
   function sailAt(plan, t) {
     let sail = null;
@@ -165,8 +180,10 @@ const RouteStyle = (function () {
       const sails = sailsOf(segs);
       return sails.map((s, i) => [p.sail[i % p.sail.length], s]);
     }
-    if (mode === "twa") return TWA_BANDS.map((b, i) => [p.twa[i], b[1]]);
-    return TWS_BANDS.map((b, i) => [p.tws[i], b[1] + (i === 0 ? " kn" : "")]);
+    const gap = (segs || []).some((s) => (mode === "twa" ? s.twa : s.tws) == null)
+      ? [[p.none, "no wind data"]] : [];
+    if (mode === "twa") return TWA_BANDS.map((b, i) => [p.twa[i], b[1]]).concat(gap);
+    return TWS_BANDS.map((b, i) => [p.tws[i], b[1] + (i === 0 ? " kn" : "")]).concat(gap);
   }
   function legendBody(mode, theme, segs) {
     const items = legendItems(mode, theme, segs);

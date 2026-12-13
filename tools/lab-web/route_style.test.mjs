@@ -172,7 +172,7 @@ test("runs: same look joins into one line, a change starts a new one", () => {
 });
 
 test("legend: the picker and a swatch per band, or per sail", () => {
-  const segs = [{ sail: "Jib" }, { sail: "Kite" }];
+  const segs = [{ sail: "Jib", tws: 8, twa: 40 }, { sail: "Kite", tws: 9, twa: 150 }];
   const h = RS.legendHtml("tws", "day", segs);
   assert.ok(h.includes("data-routecolor") && h.includes('value="tws" selected'));
   assert.equal((h.match(/class="mv-sw"/g) || []).length, 5);
@@ -212,4 +212,28 @@ test("the Lab layer: replaces the plain route, draws halo then dashed/solid runs
   assert.deepEqual(strokes[2].dash, RS.DASH);                     // the beat
   assert.deepEqual(strokes[3].dash, []);                          // the reach
   assert.equal(strokes[2].style, RS.pal("day").twa[0]);
+});
+
+test("a coverage gap: no wind from far away, grey and solid, and the legend says so", () => {
+  const frame = [{ lat: 43.0, lon: -82.0, tws: 10, twd: 0 }, { lat: 43.1, lon: -82.0, tws: 10, twd: 0 }];
+  const grid = { times: [T0], frames: [frame], step_deg: 0.1 };
+  assert.equal(RS.windAt(grid, 43.04, -82.03, T0).tws, 10);         // inside a cell
+  assert.equal(RS.windAt(grid, 43.0, -81.5, T0), null);             // 0.5° away: a gap
+  assert.equal(RS.windAt({ times: [T0], frames: [frame] }, 43.0, -81.5, T0), null);   // cell from spacing
+  const R = { wind_grid: grid, path: [{ lat: 43.0, lon: -82.0, t: T0 }, { lat: 43.1, lon: -82.0, t: T0 + 600 },
+    { lat: 43.1, lon: -81.5, t: T0 + 3600 }, { lat: 43.0, lon: -81.0, t: T0 + 7200 }] };
+  const s = RS.segments(R);
+  assert.equal(s[0].tws, 10);
+  assert.equal(s[2].tws, null);
+  assert.equal(s[2].twa, null);
+  assert.equal(RS.dashed(s[2].twa), false);
+  assert.equal(RS.colorOf(s[2], "tws", "day"), RS.pal("day").none);
+  assert.equal(RS.colorOf(s[2], "twa", "day"), RS.pal("day").none);
+  assert.ok(RS.legendBody("tws", "day", s).includes("no wind data"));
+  assert.ok(RS.legendBody("twa", "day", s).includes("no wind data"));
+  assert.ok(!RS.legendBody("tws", "day", s.slice(0, 1)).includes("no wind data"));
+  // steps rows win over the grid: they carry the router's own wind
+  const st = RS.segments({ ...R, steps: [{ t: T0, lat: 43.1, lon: -81.5, tws: 7, twa: 100 },
+    { t: T0 + 60, lat: 43.0, lon: -81.0, tws: 7, twa: 100 }] });
+  assert.equal(st[0].tws, 7);
 });
