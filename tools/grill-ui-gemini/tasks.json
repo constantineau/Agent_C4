@@ -1,0 +1,113 @@
+{
+  "_comment": "Task walkthroughs. Each: id, app (lab|console), persona (navigator|helm|trimmer|newcrew), start ({hash} for the Lab; {at} an ISO time or {at_frac} 0..1 into the replay for the console), goal (what the persona is asked), success (how they know they are done), optional check ({hash: [prefixes]} and/or {text: regex} the page must pass when they say done), optional step_cap. Reaching a write (save, push, Find route) ends a task as 'reached the write step'; nothing is ever sent. post_reads: per app, request prefixes that are POSTed but are reads in effect (the console POSTs its tiles to the copilot to ask for commentary); they are still blocked, but don't end a task.",
+  "post_reads": {
+    "console": [
+      "POST /copilot/"
+    ]
+  },
+  "tasks": [
+    {
+      "id": "nav-route",
+      "app": "lab",
+      "persona": "navigator",
+      "start": {
+        "hash": ""
+      },
+      "goal": "Pick tomorrow's race and see the best route and when you'd finish.",
+      "success": "the route for that race is on screen with its finish time or elapsed time, or you tapped the button that works the route out.",
+      "check": {
+        "hash": [
+          "#gameplan"
+        ]
+      }
+    },
+    {
+      "id": "nav-route-change",
+      "app": "lab",
+      "persona": "navigator",
+      "start": {
+        "hash": ""
+      },
+      "goal": "Find out how much the route changed since the last run.",
+      "success": "you can read what changed between this route and the previous run (time, distance or the way it goes).",
+      "check": {
+        "hash": [
+          "#gameplan"
+        ]
+      }
+    },
+    {
+      "id": "nav-forecast-fresh",
+      "app": "lab",
+      "persona": "navigator",
+      "start": {
+        "hash": ""
+      },
+      "goal": "Check the forecast is fresh enough to trust.",
+      "success": "you can read which weather model is used and how old its run is (or when it was issued)."
+    },
+    {
+      "id": "nav-sail-chart-push",
+      "app": "lab",
+      "persona": "navigator",
+      "start": {
+        "hash": ""
+      },
+      "goal": "Lock a sail chart and get it ready to push to the boat.",
+      "success": "the sail chart is locked and you are at the button that sends it to the boat (tapping it ends the task safely)."
+    },
+    {
+      "id": "nav-debrief-loss",
+      "app": "lab",
+      "persona": "navigator",
+      "start": {
+        "hash": ""
+      },
+      "goal": "Find last race's debrief and the biggest time loss.",
+      "success": "you can read the single biggest time loss of the last race (where and how much).",
+      "check": {
+        "hash": [
+          "#debrief"
+        ]
+      }
+    },
+    {
+      "id": "newcrew-add-race",
+      "app": "lab",
+      "persona": "newcrew",
+      "start": {
+        "hash": ""
+      },
+      "goal": "Find where to add a new race.",
+      "success": "you are on the screen where a new race is added (a form, or a place to upload the race documents).",
+      "check": {
+        "hash": [
+          "#races"
+        ]
+      }
+    },
+    {
+      "id": "helm-next-mark",
+      "app": "console",
+      "persona": "helm",
+      "start": {
+        "at_frac": 0.08
+      },
+      "goal": "Read the next mark and how far it is.",
+      "success": "you can say the next mark's name and its distance, with the unit.",
+      "step_cap": 6
+    },
+    {
+      "id": "trimmer-data-warning",
+      "app": "console",
+      "persona": "trimmer",
+      "start": {
+        "at": "2026-07-19T00:25:00Z",
+        "at_frac": 0.81
+      },
+      "goal": "Find why the DATA tile is warning.",
+      "success": "you can say which instrument or reading is the cause of the warning.",
+      "step_cap": 8
+    }
+  ]
+}
