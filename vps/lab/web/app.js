@@ -4058,9 +4058,9 @@ async function renderMonitor() {
   }
   Mon.raceId = pickRace(Lab.races, Mon.raceId);
   if (!Mon.raceId) { view.innerHTML = '<div class="placeholder">No race yet. <a href="#races">Add one in Races</a>.</div>'; return; }
+  monToggleAuto(Mon.auto);         // on by default; started before the fetch so a newer request can't leave it off
   if (!(await monFetch()) || stale("monitor")) return;
   paintMonitor();
-  monToggleAuto(Mon.auto);         // on by default; the tick stops itself off the Monitor tab
 }
 
 let monSeq = 0;   // only the newest request may land: a slow refresh for race A must not overwrite race B
