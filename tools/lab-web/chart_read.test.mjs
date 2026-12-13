@@ -116,3 +116,25 @@ test("review fixes: no readout without a map, no scale from a leftover map, labe
   assert.match(app, /off the map = clipped/, "course labels that would leave the map count as a collision");
   assert.match(app, /Shell\.syncChart\(\);\s+\/\/ the chart shows the course too/, "Course & Marks edits redraw the chart");
 });
+
+test("stale data: the chart's race definition is re-read after a save, tab or race pick", async () => {
+  let calls = 0;
+  const ctx = { Lab: { editDef: null }, Opt: { def: { race_id: "r1", courses: ["old"] } },
+    apiGet: async () => { calls += 1; return { json: async () => ({ race_id: "r1", courses: ["v" + calls] }) }; } };
+  vm.createContext(ctx);
+  vm.runInContext(read("shell.js") + "\nthis.S = Shell;", ctx);
+  const S = ctx.S;
+  assert.equal((await S.raceDef("r1")).courses[0], "v1", "fetched, not Gameplan's older copy");
+  assert.equal((await S.raceDef("r1")).courses[0], "v1", "kept within a tab");
+  S.forgetDefs();                                           // a save (markClean), a tab or a race pick
+  assert.equal((await S.raceDef("r1")).courses[0], "v2", "re-read after");
+  ctx.Lab.editDef = { race_id: "r1", courses: ["editing"] };
+  assert.equal((await S.raceDef("r1")).courses[0], "editing", "the one being edited wins");
+  ctx.Lab.editDef = null; S.forgetDefs();
+  ctx.apiGet = async () => { throw new Error("offline"); };
+  assert.equal((await S.raceDef("r1")).courses[0], "old", "offline: Gameplan's copy");
+  const sh = read("shell.js"), app = read("app.js");
+  assert.match(sh, /function raceChanged\(id\) \{\s*\n\s*forgetDefs\(\);/);
+  assert.match(sh, /forgetDefs\(\);\s+\/\/ the chart's course: fresh per tab/);
+  assert.match(app, /function markClean\(snap\) \{[\s\S]{0,200}Shell\.forgetDefs\(\);/);
+});

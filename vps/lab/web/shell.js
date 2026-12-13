@@ -67,6 +67,13 @@ const Shell = (function () {
   }
   // Which map the chart shows in a mode.
   function chartFor(mode) { return mode === "race" ? "monMap" : "optMap"; }
+  // The Monitor map shows only once it holds the picked race's boats (not the last race's).
+  function monShown(mon, sel) { return !!(mon && mon.map && mon.mapRace && mon.mapRace === sel); }
+  // The top picker's races: its own list, else one a tab already loaded (if its own request failed).
+  function raceList(own, ...fromTabs) {
+    if (own && own.length) return own;
+    return fromTabs.find((l) => Array.isArray(l) && l.length) || own || null;
+  }
   // Is the pane wide for this tab? prefs = {tab: true|false} from the pane button.
   function paneWide(sec, prefs) {
     if (prefs && typeof prefs[sec] === "boolean") return prefs[sec];
@@ -93,6 +100,8 @@ const Shell = (function () {
     const mode = modeOf(sec);
     if (!mode) return;
     S.sec = sec;
+    if (!S.races && !S.loading) loadRaces();                 // the first request failed: try again
+    forgetDefs();                                            // the chart's course: fresh per tab
     const last = load(MODE_KEY); last[mode] = sec; save(MODE_KEY, last);
     document.body.dataset.mode = mode;
     document.body.dataset.sec = sec;
@@ -134,6 +143,7 @@ const Shell = (function () {
     if (!mode) return;
     let show = chartFor(mode);
     if (show === "optMap" && !routeShown()) show = "baseMap";
+    if (show === "monMap" && !monShown(typeof Mon !== "undefined" ? Mon : null, typeof Lab !== "undefined" ? Lab.sel : null)) show = null;
     S.show = show;
     document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
     paintEmpty();
@@ -142,17 +152,21 @@ const Shell = (function () {
   }
 
   // ---- the map before any route: the picked race's course ----
-  // The race as the Lab has it now: the one being edited, else the one Gameplan loaded, else fetched.
+  // The race as the Lab has it now: the one being edited, else a fresh copy from the server. A copy
+  // is kept only until the next tab, race pick or save (forgetDefs), so a saved course edit shows.
+  // Gameplan's loaded copy is the last resort, when the server can't be reached.
   async function raceDef(id) {
     if (typeof Lab !== "undefined" && Lab.editDef && Lab.editDef.race_id === id) return Lab.editDef;
-    if (typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id) return Opt.def;
     S.defs = S.defs || {};
     if (!S.defs[id]) {
       try { S.defs[id] = await (await apiGet("/api/races/" + encodeURIComponent(id))).json(); }
-      catch (e) { return null; }
+      catch (e) {
+        return typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.def : null;
+      }
     }
     return S.defs[id];
   }
+  function forgetDefs() { S.defs = null; }
   function hasPositions(c) {
     const fin = ((c.finish || {}).points || []).some((p) => p && p.lat != null);
     return !!((c.start && c.start.lat != null) || (c.marks || []).some((m) => m.lat != null) || fin);
@@ -333,8 +347,11 @@ const Shell = (function () {
   async function loadRaces() {
     if (S.loading) return S.loading;
     S.loading = (async () => {
-      try { S.races = (await (await apiGet("/api/races")).json()).races || []; }
-      catch (e) { /* keep the last list */ }
+      try { S.races = (await (await apiGet("/api/races")).json()).races || []; S.tries = 0; }
+      catch (e) {                                            // keep the last list; try again, a few times
+        S.tries = (S.tries || 0) + 1;
+        if (S.tries < 4) setTimeout(loadRaces, 2000 * S.tries);
+      }
       S.loading = null;
       paintRaces();
       if (typeof document !== "undefined" && document.body && document.body.dataset.mode) syncChart();
@@ -344,9 +361,10 @@ const Shell = (function () {
   function paintRaces() {
     const sel = $("shellRace");
     if (!sel) return;
-    if (!S.races) return;                                    // not loaded yet: stays hidden
-    const list = S.races;
-    sel.hidden = false;
+    const list = raceList(S.races, typeof Lab !== "undefined" && Lab.races, typeof Opt !== "undefined" && Opt.races);
+    if (!list) return;                                       // not loaded yet: stays hidden
+    sel.hidden = false;                                      // also with no race: New race is in it
+    document.body.classList.toggle("shell-picker", list.length > 0);   // tab pickers hide only now
     const cur = (typeof Lab !== "undefined" && Lab.sel) || null;
     const has = !!cur && list.some((r) => r.race_id === cur);
     sel.innerHTML = (list.length ? "" : '<option value="" disabled>No race yet</option>')
@@ -371,7 +389,8 @@ const Shell = (function () {
   }
   // rememberRace() in app.js calls this: a race picked anywhere shows here; a new one reloads the list.
   function raceChanged(id) {
-    if (id && S.races && !S.races.some((r) => r.race_id === id)) loadRaces();
+    forgetDefs();
+    if (id && (!S.races || !S.races.some((r) => r.race_id === id))) loadRaces();
     else paintRaces();
     if (typeof document !== "undefined" && document.body) syncChart();
   }
@@ -436,8 +455,9 @@ const Shell = (function () {
     document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
   }
 
-  return { MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, onSection,
-    syncChart, toggleWide, pickRace, raceChanged, loadRaces, setFrame, start, boatsChanged, pickBoatTop, newRace };
+  return { MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
+    onSection, syncChart, toggleWide, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
+    boatsChanged, pickBoatTop, newRace };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Shell;

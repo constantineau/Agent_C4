@@ -802,7 +802,7 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .opt-controls label, .opt-group label { min-width: 0; max-width: 100%; }
 .opt-controls select, .opt-group select { max-width: 100%; }
 /* one race picker: the top bar's. Each tab's own picker hides inside the shell (Shell.pickRace calls its handler) */
-.pane label:has(> select[onchange*="PickRace("]) { display: none; }
+body.shell-picker .pane label:has(> select[onchange*="PickRace("]) { display: none; }   /* only once the top picker works */
 .pane { container: pane / inline-size; }
 @container pane (max-width: 760px) { .races { grid-template-columns: minmax(0, 1fr); } }
 .pane .dhead h2 .ein { min-width: 0; max-width: 100%; }

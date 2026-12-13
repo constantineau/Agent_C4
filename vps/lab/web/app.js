@@ -270,6 +270,7 @@ const EDIT_SAVE = {
 // is in flight stays dirty; omitted = the editor as it is now (right after a load).
 function markClean(snap) {
   Lab.cleanDef = snap !== undefined ? withOverrides(snap) : (Lab.editDef ? JSON.stringify(Lab.editDef) : null);
+  if (typeof Shell !== "undefined") Shell.forgetDefs();   // a save or load: the chart re-reads the race
   syncDirty();
 }
 // Chart overrides are the server's (only its chart-override route changes them; every other save
@@ -2284,6 +2285,7 @@ function renderOptResult(r) {
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
       ${r.log ? `<div class="t-sm muted">${r.log.map(esc).join("<br>")}</div>` : ""}</div>`;
+    if (typeof Shell !== "undefined") Shell.syncChart();   // take the last good route off the chart
     return;
   }
   const conf = r.route_confidence;
@@ -4057,6 +4059,8 @@ function paintMonitor() {
       </tbody></table></div>` : ""}
   </div>`;
   initMonitorMap();
+  Mon.mapRace = Mon.map ? Mon.raceId : null;               // whose boats the chart's map shows
+  if (typeof Shell !== "undefined") Shell.syncChart();
 }
 
 // The map labels only what a shore watcher needs to find at a glance: our boat (live telemetry
