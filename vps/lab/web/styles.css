@@ -716,6 +716,16 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 :root[data-theme="night"] .routemap .mv-menu button:focus-visible { background: var(--panel2); }
 :root[data-theme="night"] .routemap .leaflet-bar a { background: var(--panel); color: var(--text); border-color: var(--line); }
 
+/* earlier route runs (#478, routehistory.js) */
+.rh-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rh-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+.rh-row.on { background: var(--panel); border-radius: 8px; }
+.rh-pick { text-align: left; display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; min-height: var(--tap, 44px); }
+.rh-name { font-size: var(--fs-sm); }
+.rh-meta { font-size: var(--fs-sm); }
+.rh-pin.on { font-weight: 600; }
+.rh-diff { grid-column: 1 / -1; font-size: var(--fs-sm); padding: 2px 6px 6px; }
+.rh-note { font-size: var(--fs-sm); }
 /* ---------- chart-first shell (redesign U2, #372; shell.js) ----------
    Top bar (race, mode) · the chart, full bleed · a pane on the right that holds the tab. Wide
    screens: one screen, the pane scrolls on its own. Narrow (iPad upright): chart on top, pane under. */
