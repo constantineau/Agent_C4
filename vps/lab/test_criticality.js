@@ -48,7 +48,7 @@ check("alpha reset", ctx.globalAlpha === 1);
 console.log("wiring");
 const web = (f) => fs.readFileSync(path.join(__dirname, "web", f), "utf8");
 check("index.html loads criticality.js", /<script src="\/criticality.js"><\/script>/.test(web("index.html")));
-check("map draws it in its own layer", /Criticality\.draw\(ctx, project, R\)/.test(web("mapview.js")));
+check("map draws it in its own layer (layer hook)", /MapView\.addLayer\("crit"/.test(web("criticality.js")) && /Criticality\.draw\(ctx, project, R\)/.test(web("criticality.js")));
 check("run sends criticality only when ticked", /critEl && critEl\.checked\) body\.criticality = true/.test(web("app.js")));
 
 console.log(ok ? "ALL OK" : "SOME FAILED");

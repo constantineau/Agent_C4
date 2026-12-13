@@ -4046,7 +4046,7 @@ function paintRules() {
 }
 
 /* ---------- Monitor (shore-side live view: fleet via tracker + our boat via cloud telemetry) ---------- */
-const Mon = { raceId: null, demo: false, auto: false, data: null, map: null, fleetLayer: null, ownLayer: null, timer: null, lastAt: null };
+const Mon = { raceId: null, demo: false, auto: true, data: null, map: null, fleetLayer: null, ownLayer: null, timer: null, lastAt: null };
 
 async function renderMonitor() {
   if (Mon.timer) { clearInterval(Mon.timer); Mon.timer = null; }
@@ -4058,23 +4058,30 @@ async function renderMonitor() {
   }
   Mon.raceId = pickRace(Lab.races, Mon.raceId);
   if (!Mon.raceId) { view.innerHTML = '<div class="placeholder">No race yet. <a href="#races">Add one in Races</a>.</div>'; return; }
-  await monFetch();
-  if (stale("monitor")) return;
+  monToggleAuto(Mon.auto);         // on by default; started before the fetch so a newer request can't leave it off
+  if (!(await monFetch()) || stale("monitor")) return;
   paintMonitor();
 }
 
+let monSeq = 0;   // only the newest request may land: a slow refresh for race A must not overwrite race B
 async function monFetch() {
+  const seq = ++monSeq;
+  let data;
   try {
-    Mon.data = await (await apiGet(`/api/monitor?race_id=${encodeURIComponent(Mon.raceId)}${Mon.demo ? "&demo=true" : ""}`)).json();
-    Mon.lastAt = Date.now();
-  } catch (e) { Mon.data = { error: String(e) }; }
+    data = await (await apiGet(`/api/monitor?race_id=${encodeURIComponent(Mon.raceId)}${Mon.demo ? "&demo=true" : ""}`)).json();
+  } catch (e) { data = { error: String(e) }; }
+  if (seq !== monSeq) return false;
+  Mon.data = data;
+  if (!data.error) Mon.lastAt = Date.now();
+  return true;
 }
 
 async function monPickRace(id) { Mon.raceId = id; rememberRace(id); renderMonitor(); }
-async function monToggleDemo(on) { Mon.demo = on; await monFetch(); paintMonitor(); }
+async function monToggleDemo(on) { Mon.demo = on; if ((await monFetch()) && !stale("monitor")) paintMonitor(); }
 async function monRefresh() {
   if ((location.hash || "").slice(1) !== "monitor") { if (Mon.timer) { clearInterval(Mon.timer); Mon.timer = null; } return; }
-  await monFetch(); paintMonitor();
+  if (!(await monFetch()) || stale("monitor")) return;    // left the Monitor while the refresh was in flight
+  paintMonitor();
 }
 function monToggleAuto(on) {
   Mon.auto = on;

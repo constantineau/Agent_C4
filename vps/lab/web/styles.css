@@ -218,6 +218,11 @@ button.mini:hover { border-color: var(--accent); }
 .routemap .mv-sw { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 .routemap .mv-sw i { width: 13px; height: 9px; border-radius: 2px; display: inline-block; }
 .routemap .mv-legnote { color: #5a6b7b; font-size: var(--fs-sm); }
+/* the map's right-click / press-and-hold menu (maphooks.js); only shown when a feature adds items */
+.routemap .mv-menu { position: absolute; z-index: 1000; display: flex; flex-direction: column; min-width: 150px;
+  background: #fff; color: #16202b; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); padding: 4px 0; }
+.routemap .mv-menu button { all: unset; cursor: pointer; padding: 12px 14px; min-height: var(--tap, 44px); box-sizing: border-box; font-size: var(--fs-sm); }
+.routemap .mv-menu button:hover, .routemap .mv-menu button:focus-visible { background: #eef3f8; }
 
 /* Tier 3.1 — consolidated Control Center (one docked bottom panel) */
 .routemap .mv-cc { max-width: calc(100% - 24px); }
