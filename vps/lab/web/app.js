@@ -2387,6 +2387,7 @@ function renderOptResult(r) {
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
       ${r.log ? `<div class="t-sm muted">${r.log.map(esc).join("<br>")}</div>` : ""}</div>`;
+    if (typeof Shell !== "undefined") Shell.syncChart();   // take the last good route off the chart
     return;
   }
   const conf = r.route_confidence;
@@ -4160,6 +4161,8 @@ function paintMonitor() {
       </tbody></table></div>` : ""}
   </div>`;
   initMonitorMap();
+  Mon.mapRace = Mon.map ? Mon.raceId : null;               // whose boats the chart's map shows
+  if (typeof Shell !== "undefined") Shell.syncChart();
 }
 
 // The map labels only what a shore watcher needs to find at a glance: our boat (live telemetry

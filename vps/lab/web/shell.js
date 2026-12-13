@@ -37,6 +37,13 @@ const Shell = (function () {
   }
   // Which map the chart shows in a mode.
   function chartFor(mode) { return mode === "live" ? "monMap" : "optMap"; }
+  // The Monitor map shows only once it holds the picked race's boats (not the last race's).
+  function monShown(mon, sel) { return !!(mon && mon.map && mon.mapRace && mon.mapRace === sel); }
+  // The top picker's races: its own list, else one a tab already loaded (if its own request failed).
+  function raceList(own, ...fromTabs) {
+    if (own && own.length) return own;
+    return fromTabs.find((l) => Array.isArray(l) && l.length) || own || null;
+  }
   // Is the pane wide for this tab? prefs = {tab: true|false} from the pane button.
   function paneWide(sec, prefs) {
     if (prefs && typeof prefs[sec] === "boolean") return prefs[sec];
@@ -63,6 +70,7 @@ const Shell = (function () {
     const mode = modeOf(sec);
     if (!mode) return;
     S.sec = sec;
+    if (!S.races && !S.loading) loadRaces();                 // the first request failed: try again
     const last = load(MODE_KEY); last[mode] = sec; save(MODE_KEY, last);
     document.body.dataset.mode = mode;
     document.body.dataset.sec = sec;
@@ -92,6 +100,7 @@ const Shell = (function () {
     if (!mode) return;
     let show = chartFor(mode);
     if (show === "optMap" && !routeShown()) show = null;
+    if (show === "monMap" && !monShown(typeof Mon !== "undefined" ? Mon : null, typeof Lab !== "undefined" ? Lab.sel : null)) show = null;
     document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
     paintEmpty();
   }
@@ -129,8 +138,11 @@ const Shell = (function () {
   async function loadRaces() {
     if (S.loading) return S.loading;
     S.loading = (async () => {
-      try { S.races = (await (await apiGet("/api/races")).json()).races || []; }
-      catch (e) { /* keep the last list */ }
+      try { S.races = (await (await apiGet("/api/races")).json()).races || []; S.tries = 0; }
+      catch (e) {                                            // keep the last list; try again, a few times
+        S.tries = (S.tries || 0) + 1;
+        if (S.tries < 4) setTimeout(loadRaces, 2000 * S.tries);
+      }
       S.loading = null;
       paintRaces();
       if (typeof document !== "undefined" && document.body && document.body.dataset.mode) syncChart();
@@ -140,15 +152,16 @@ const Shell = (function () {
   function paintRaces() {
     const sel = $("shellRace");
     if (!sel) return;
-    const list = S.races || [];
+    const list = raceList(S.races, typeof Lab !== "undefined" && Lab.races, typeof Opt !== "undefined" && Opt.races) || [];
     sel.hidden = !list.length;
+    document.body.classList.toggle("shell-picker", list.length > 0);   // tab pickers hide only now
     const cur = (typeof Lab !== "undefined" && Lab.sel) || null;
     sel.innerHTML = list.map((r) => `<option value="${esc(r.race_id)}"${r.race_id === cur ? " selected" : ""}>${esc(r.name || r.race_id)}</option>`).join("");
     if (cur && !list.some((r) => r.race_id === cur)) sel.selectedIndex = -1;
   }
   // rememberRace() in app.js calls this: a race picked anywhere shows here; a new one reloads the list.
   function raceChanged(id) {
-    if (id && S.races && !S.races.some((r) => r.race_id === id)) loadRaces();
+    if (id && (!S.races || !S.races.some((r) => r.race_id === id))) loadRaces();
     else paintRaces();
     if (typeof document !== "undefined" && document.body) syncChart();
   }
@@ -170,7 +183,7 @@ const Shell = (function () {
 
   function start() { loadRaces(); }
 
-  return { MODES, modeOf, tabsOf, tabFor, chartFor, paneWide, onSection, syncChart, toggleWide,
+  return { MODES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList, onSection, syncChart, toggleWide,
     pickRace, raceChanged, loadRaces, start };
 })();
 

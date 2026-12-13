@@ -109,3 +109,35 @@ test("one race picker: each tab's own picker hides in the pane, and the top bar 
   for (const p of pickers) assert.ok(sh.includes(`"${p}"`), p + " is called by the top-bar picker");
   assert.ok(sh.includes('"optPickRace"') && app.includes('onchange="optPickRace(this.value)"'), "Gameplan's too");
 });
+
+test("stale data: a failed route takes the last good one off the chart", () => {
+  const fn = app.slice(app.indexOf("function renderOptResult("), app.indexOf("const conf = r.route_confidence;"));
+  assert.match(fn, /if \(!r\.available\) \{[\s\S]*Shell\.syncChart\(\);[^\n]*\n\s*return;\s*\n\s*\}/, "syncChart before the early return");
+});
+
+test("stale data: the Monitor map shows only once it holds the picked race's boats", () => {
+  const S = shell();
+  assert.equal(S.monShown({ map: {}, mapRace: "a" }, "a"), true);
+  assert.equal(S.monShown({ map: {}, mapRace: "a" }, "b"), false, "race A's boats while B loads");
+  assert.equal(S.monShown({ map: null, mapRace: "b" }, "b"), false, "B failed: no map");
+  assert.equal(S.monShown({ map: {}, mapRace: null }, "b"), false);
+  assert.equal(S.monShown(null, "b"), false);
+  assert.match(app, /initMonitorMap\(\);\s*\n\s*Mon\.mapRace = Mon\.map \? Mon\.raceId : null;[^\n]*\n\s*if \(typeof Shell !== "undefined"\) Shell\.syncChart\(\);/);
+  assert.match(read("shell.js"), /show === "monMap" && !monShown\(/);
+});
+
+test("stale data: the top picker can fill from a tab's list, and tab pickers stay until it works", () => {
+  const S = shell();
+  const A = [{ race_id: "a" }], B = [{ race_id: "b" }];
+  assert.equal(S.raceList(A, B), A, "its own list first");
+  assert.equal(S.raceList(null, null, B), B, "its own request failed: a tab's list");
+  assert.equal(S.raceList([], false, B), B);
+  assert.equal(S.raceList(null, null, null), null);
+  const css = read("styles.css"), sh = read("shell.js");
+  assert.match(css, /body\.shell-picker \.pane label:has\(> select\[onchange\*="PickRace\("\]\)\s*\{\s*display:\s*none/,
+    "tab pickers hide only while the top picker has races");
+  assert.ok(!/\n\.pane label:has\(> select\[onchange/.test(css), "no unconditional hide");
+  assert.match(sh, /classList\.toggle\("shell-picker", list\.length > 0\)/);
+  assert.match(sh, /setTimeout\(loadRaces,/, "a failed race list is retried");
+  assert.match(sh, /if \(!S\.races && !S\.loading\) loadRaces\(\);/, "and again on the next tab");
+});
