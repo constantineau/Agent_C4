@@ -779,7 +779,7 @@ const Replay = (function () {
     document.head.appendChild(st);
   }
 
-  if (typeof document !== "undefined") document.addEventListener("c4-theme", () => { try { drawChart(); } catch (e) { /* not open */ } });
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("c4-theme", () => { try { drawChart(); } catch (e) { /* not open */ } });
   return { open, openRow, close, attach, toggle, seek, set, chan, mark, clearMarks, zoom, unzoom,
            saveTest, showTest, delTest, loadWind, _state: S, _loadChannels: loadChannels };
 })();
