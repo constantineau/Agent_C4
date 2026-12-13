@@ -70,6 +70,7 @@ const Shell = (function () {
     S.sec = sec;
     const last = load(MODE_KEY); last[mode] = sec; save(MODE_KEY, last);
     document.body.dataset.mode = mode;
+    document.body.dataset.sec = sec;
     document.querySelectorAll("#modes a").forEach((a) => {
       const m = a.dataset.mode, on = m === mode;
       a.classList.toggle("active", on);
@@ -98,8 +99,7 @@ const Shell = (function () {
     if (show === "optMap" && !routeShown()) show = "baseMap";
     S.show = show;
     document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
-    const empty = $("chartEmpty");
-    if (empty) empty.textContent = mode === "live" ? "No live picture yet." : "No race yet. Add one in Prep.";
+    paintEmpty();
     if (show === "baseMap") drawBase();
     paintTop(); paintStrip(); paintScale(); pointer(null);
   }
@@ -247,6 +247,19 @@ const Shell = (function () {
     } });
   }
 
+  // One message on an empty chart, with a link to where to fix it.
+  function paintEmpty(html) {
+    const empty = $("chartEmpty");
+    if (!empty) return;
+    const mode = document.body.dataset.mode;
+    if (html == null) {
+      if (S.races && !S.races.length) html = 'No race yet. <a href="#races">Add one in Races</a>.';
+      else if (mode === "live") html = "No live picture yet.";
+      else html = 'No route yet. <a href="#gameplan">Find one in Gameplan</a>.';
+    }
+    empty.innerHTML = html;
+  }
+
   function setWide(wide) {
     const pane = $("pane"), b = $("paneWide");
     if (!pane) return;
@@ -271,6 +284,7 @@ const Shell = (function () {
       catch (e) { /* keep the last list */ }
       S.loading = null;
       paintRaces();
+      if (typeof document !== "undefined" && document.body && document.body.dataset.mode) syncChart();
     })();
     return S.loading;
   }

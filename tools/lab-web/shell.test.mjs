@@ -95,3 +95,17 @@ test("wiring: shell.js after app.js, route() and rememberRace() call it", () => 
   assert.match(app, /Shell\.onSection\(sec\)/);
   assert.match(app, /Shell\.raceChanged\(id\)/);
 });
+
+test("hidden tabs stay hidden: no display rule beats [hidden] on the pane's tab links", () => {
+  const css = read("styles.css");
+  assert.match(css, /\.tabs a\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
+});
+
+test("one race picker: each tab's own picker hides in the pane, and the top bar calls its handler", () => {
+  const css = read("styles.css"), sh = read("shell.js");
+  assert.match(css, /\.pane label:has\(> select\[onchange\*="PickRace\("\]\)\s*\{\s*display:\s*none/);
+  const pickers = [...(app + read("sailchart.js")).matchAll(/<label>Race\s*<select[^>]*onchange="(\w+PickRace)\(this\.value\)"/g)].map((m) => m[1]);
+  assert.ok(pickers.length >= 7, "found the tab pickers");
+  for (const p of pickers) assert.ok(sh.includes(`"${p}"`), p + " is called by the top-bar picker");
+  assert.ok(sh.includes('"optPickRace"') && app.includes('onchange="optPickRace(this.value)"'), "Gameplan's too");
+});
