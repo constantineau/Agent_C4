@@ -1,5 +1,6 @@
-// Chart-first Lab shell (redesign U2, #372): every old tab sits in one of four modes, old deep
-// links still land, and the route and Monitor maps live on the chart. Run:
+// Chart-first Lab shell (redesign U2, #372) and its menus: Plan · Route · Race · Review for the
+// race's work, one Boat area, All races from the race picker. Every old tab id still lands, in its
+// new area; the route and Monitor maps live on the chart. Run:
 // node --test tools/lab-web/shell.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,31 +24,63 @@ function shell() {
 // the sections route() in app.js renders
 const routed = [...app.matchAll(/if \(sec === "([a-z]+)"\) return render/g)].map((m) => m[1]);
 // the pane's tab links: [hash, data-mode]
-const tabLinks = [...html.slice(html.indexOf('id="tabs"'), html.indexOf("</nav>", html.indexOf('id="tabs"')))
+const paneNav = html.slice(html.indexOf('id="tabs"'), html.indexOf("</nav>", html.indexOf('id="tabs"')));
+const tabLinks = [...paneNav
   .matchAll(/<a href="#([a-z]+)"[^>]*data-mode="([a-z]+)"/g)].map((m) => [m[1], m[2]]);
 
-test("every routed tab is in exactly one mode", () => {
+test("every routed tab is in exactly one area", () => {
   const S = shell();
-  assert.ok(routed.length >= 13, "found the router's sections");
-  const all = S.MODES.flatMap((m) => m.tabs);
-  assert.equal(new Set(all).size, all.length, "no tab in two modes");
-  assert.deepEqual([...all].sort(), [...routed].sort(), "the modes hold exactly the routed tabs");
-  for (const sec of routed) assert.ok(S.modeOf(sec), sec + " has a mode");
+  assert.ok(routed.length >= 14, "found the router's sections");
+  const all = S.AREAS.flatMap((m) => m.tabs);
+  assert.equal(new Set(all).size, all.length, "no tab in two areas");
+  assert.deepEqual([...all].sort(), [...routed].sort(), "the areas hold exactly the routed tabs");
+  for (const sec of routed) assert.ok(S.modeOf(sec), sec + " has an area");
+  for (const sec of routed) assert.ok(S.LABELS[sec], sec + " has a name");
 });
 
-test("the four modes, in order", () => {
-  assert.deepEqual([...shell().MODES.map((m) => m.label)], ["Prep", "Route", "Live", "Debrief"]);
-  const modeLinks = [...html.matchAll(/<a href="#([a-z]+)" data-mode="([a-z]+)">(\w+)<\/a>/g)];
-  assert.deepEqual(modeLinks.map((m) => m[3]), ["Prep", "Route", "Live", "Debrief"]);
+test("the top bar: race picker, Plan · Route · Race · Review, Boat, settings", () => {
+  assert.deepEqual([...shell().MODES.map((m) => m.label)], ["Plan", "Route", "Race", "Review"]);
+  const nav = html.slice(html.indexOf('id="modes"'), html.indexOf("</nav>", html.indexOf('id="modes"')));
+  const modeLinks = [...nav.matchAll(/<a href="#([a-z]+)" data-mode="([a-z]+)">(\w+)<\/a>/g)];
+  assert.deepEqual(modeLinks.map((m) => m[3]), ["Plan", "Route", "Race", "Review"]);
+  const top = html.slice(html.indexOf('<header class="topbar">'), html.indexOf("</header>"));
+  const at = (s) => { const i = top.indexOf(s); assert.ok(i >= 0, s); return i; };
+  assert.ok(at('id="shellRace"') < at('id="modes"') && at('id="modes"') < at('id="boatLink"')
+    && at('id="boatLink"') < at('id="shellBoat"') && at('id="shellBoat"') < at('id="gear"'), "in the sketch's order");
+  assert.match(top, /<a id="boatLink" href="#boat">Boat<\/a>/);
+  assert.ok(top.indexOf('id="themeBtn"') > at('id="gear"') && top.indexOf("logout()") > at('id="gear"'), "theme and sign out under the gear");
 });
 
-test("the mapping the PR states", () => {
+// The redirect map: every tab of the old top row (before these menus), the area its old hash now
+// lands in, and what it is called there. The hash is still the tab id, so nothing else redirects.
+const OLD = {
+  races: ["races", "All races"], venue: ["plan", "Venue & weather"], course: ["plan", "Course & marks"],
+  rules: ["plan", "Rules & checklist"], fleet: ["plan", "Fleet"], learnings: ["boat", "Sail settings"],
+  sailchart: ["boat", "Sail chart"], gameplan: ["route", "Find route"], deploy: ["route", "Lock in & send to boat"],
+  monitor: ["race", "Monitor"], debrief: ["review", "Debrief"], polar: ["boat", "Polar"], router: ["review", "Router check"],
+};
+
+test("every old tab id is still routed and lands in its new area, under its new name", () => {
   const S = shell();
-  for (const t of ["races", "venue", "course", "rules", "fleet", "learnings", "sailchart"]) assert.equal(S.modeOf(t), "prep", t);
-  for (const t of ["gameplan", "deploy"]) assert.equal(S.modeOf(t), "route", t);
-  assert.equal(S.modeOf("monitor"), "live");
-  for (const t of ["debrief", "polar", "router"]) assert.equal(S.modeOf(t), "debrief", t);
+  assert.deepEqual(Object.keys(OLD).sort(), Object.keys(S.OLD_NAMES).sort(), "the old top row, all of it");
+  for (const [sec, [area, label]] of Object.entries(OLD)) {
+    assert.ok(routed.includes(sec), "#" + sec + " is still routed");
+    assert.equal(S.modeOf(sec), area, "#" + sec + " area");
+    assert.equal(S.LABELS[sec], label, "#" + sec + " name");
+    const link = tabLinks.find((l) => l[0] === sec);
+    assert.ok(link && link[1] === area, "#" + sec + " has a pane link in its area");
+    const shown = paneNav.match(new RegExp(`<a href="#${sec}" data-mode="[a-z]+">([^<]+)</a>`));
+    assert.equal(shown[1].replace(/&amp;/g, "&"), label, "#" + sec + " pane link text");
+  }
+  assert.equal(S.modeOf("boat"), "boat", "the new Profile & limits tab");
   assert.equal(S.modeOf("nope"), null);
+});
+
+test("the Boat area: the boat's own pages, the same for every race", () => {
+  const S = shell();
+  assert.deepEqual([...S.tabsOf("boat")], ["boat", "polar", "sailchart", "learnings"]);
+  assert.deepEqual([...S.tabsOf("races")], ["races"]);
+  for (const m of S.MODES) for (const t of m.tabs) assert.ok(!S.tabsOf("boat").includes(t));
 });
 
 test("every tab link is in the pane, tagged with its mode (deep links land in the right mode)", () => {
@@ -58,17 +91,19 @@ test("every tab link is in the pane, tagged with its mode (deep links land in th
 
 test("a mode opens its last tab, else its first", () => {
   const S = shell();
-  assert.equal(S.tabFor("prep", {}), "races");
-  assert.equal(S.tabFor("prep", { prep: "fleet" }), "fleet");
-  assert.equal(S.tabFor("prep", { prep: "gameplan" }), "races", "a tab from another mode is ignored");
+  assert.equal(S.tabFor("plan", {}), "course");
+  assert.equal(S.tabFor("plan", { plan: "fleet" }), "fleet");
+  assert.equal(S.tabFor("plan", { plan: "gameplan" }), "course", "a tab from another mode is ignored");
   assert.equal(S.tabFor("route", null), "gameplan");
-  assert.equal(S.tabFor("debrief", { debrief: "polar" }), "polar");
+  assert.equal(S.tabFor("review", { review: "router" }), "router");
+  assert.equal(S.tabFor("boat", {}), "boat");
+  assert.equal(S.tabFor("boat", { boat: "polar" }), "polar");
 });
 
-test("the chart shows the Monitor map in Live, the route map elsewhere", () => {
+test("the chart shows the Monitor map in Race, the route map elsewhere", () => {
   const S = shell();
-  assert.equal(S.chartFor("live"), "monMap");
-  for (const m of ["prep", "route", "debrief"]) assert.equal(S.chartFor(m), "optMap");
+  assert.equal(S.chartFor("race"), "monMap");
+  for (const m of ["plan", "route", "review", "boat", "races"]) assert.equal(S.chartFor(m), "optMap");
 });
 
 test("pane width: map companions start narrow, the button's pick wins", () => {
@@ -108,4 +143,67 @@ test("one race picker: each tab's own picker hides in the pane, and the top bar 
   assert.ok(pickers.length >= 7, "found the tab pickers");
   for (const p of pickers) assert.ok(sh.includes(`"${p}"`), p + " is called by the top-bar picker");
   assert.ok(sh.includes('"optPickRace"') && app.includes('onchange="optPickRace(this.value)"'), "Gameplan's too");
+});
+
+// A fake page for the top-bar pickers: the selects, the hash, the race list fetch.
+function page(races, boats) {
+  const els = { shellRace: { hidden: true, innerHTML: "", selectedIndex: 0 }, shellBoat: { hidden: true, innerHTML: "", selectedIndex: 0 },
+    ingUrl: { scrollIntoView() {}, focus() { els.ingUrl.focused = true; } } };
+  const ctx = {
+    document: { getElementById: (id) => els[id] || null, querySelectorAll: () => [], body: { dataset: {} } },
+    location: { hash: "#course" }, setTimeout, Lab: { sel: races[0] ? races[0].race_id : null },
+    Opt: { boats, activeBoat: boats[0] ? boats[0].boat_id : null },
+    esc: (s) => String(s).replace(/</g, "&lt;"),
+    apiGet: async () => ({ json: async () => ({ races }) }),
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("shell.js") + "\nthis.S = Shell;", ctx);
+  return { S: ctx.S, els, ctx };
+}
+
+test("the race picker: the races, then All races and New race (also with no race yet)", async () => {
+  const p = page([{ race_id: "a", name: "Race A" }], []);
+  await p.S.loadRaces();
+  assert.equal(p.els.shellRace.hidden, false);
+  assert.match(p.els.shellRace.innerHTML, /Race A<\/option>.*All races<\/option>.*\+ New race<\/option>/s);
+  await p.S.pickRace("__all_races");
+  assert.equal(p.ctx.location.hash, "#races", "All races opens the race list");
+  p.ctx.location.hash = "#course";
+  await p.S.pickRace("__new");
+  assert.equal(p.ctx.location.hash, "#races", "New race opens the race list's Add a race");
+
+  const e = page([], []);
+  await e.S.loadRaces();
+  assert.equal(e.els.shellRace.hidden, false, "shown with no race, so New race is reachable");
+  assert.match(e.els.shellRace.innerHTML, /No race yet.*\+ New race/s);
+});
+
+test("the Boat picker: the boats and New boat; a pick opens Profile & limits", async () => {
+  const p = page([], [{ boat_id: "b1", name: "One" }, { boat_id: "b2", name: "Two" }]);
+  p.S.boatsChanged();
+  assert.equal(p.els.shellBoat.hidden, false);
+  assert.match(p.els.shellBoat.innerHTML, /value="b1" selected>One<.*Two<.*\+ New boat/s);
+  await p.S.pickBoatTop("b2");
+  assert.equal(p.ctx.location.hash, "#boat");
+});
+
+test("Find route keeps one boat line; the boat's fields are on Profile & limits", () => {
+  const gp = app.slice(app.indexOf("async function renderGameplan()"), app.indexOf("updateEnsembleControl();", app.indexOf("async function renderGameplan()")));
+  assert.ok(gp.includes("${optBoatSummary()}") && !gp.includes("optBoatControls()"), "summary, not the controls");
+  assert.ok(gp.includes("${optChartControls()}"), "the charts choice stays with the route");
+  const bp = read("boatpage.js");
+  assert.match(bp, /optBoatControls\(\)/);
+  assert.match(bp, /<a href="#boat">Change in Boat<\/a>/);
+  assert.match(app, /if \(sec === "boat"\) return renderBoatProfile\(\);/);
+  assert.ok(html.indexOf('src="/boatpage.js"') > html.indexOf('src="/app.js"'));
+  for (const f of ["peelcost.js", "mastheight.js", "routelimits.js"]) assert.ok(!read(f).includes("renderGameplan"), f + " repaints the boat's page");
+});
+
+test("one sail chart: the Sail settings card has no sail-choice bands, jib or Code 0 editors", () => {
+  const card = app.slice(app.indexOf("function boatModelCard("), app.indexOf("function bmFormFrom("));
+  for (const gone of ["xo-zone", "jibT1", "c0Tws", "renderJibCrossovers", "/api/boats/jib-crossovers"]) assert.ok(!card.includes(gone), gone);
+  assert.ok(!app.includes("/api/boats/jib-crossovers"), "the jib editor's save is gone too");
+  assert.match(card, /href="#sailchart"/);
+  assert.match(card, /r1Tws/);
+  assert.ok(!app.includes("function toggleBoatModel"), "no Gameplan boat model panel");
 });

@@ -237,6 +237,7 @@ async function route() {
   if (sec === "venue") return renderVenueStudy();
   if (sec === "router") return renderValsuite();     // #418 router check (valsuite.js)
   if (sec === "sailchart") return renderSailChart();  // #501 sail chart (sailchart.js)
+  if (sec === "boat") return renderBoatProfile();     // Boat > Profile & limits (boatpage.js)
   location.hash = "#races";          // unknown route → the library
 }
 // The tab row scrolls sideways when it doesn't fit (iPad upright): bring the selected tab into view.
@@ -357,7 +358,7 @@ const DIRTY_SOURCES = [
     label: () => (Lab.editDef && (Lab.editDef.name || Lab.editDef.race_id)) || "this race",
     save: () => EDIT_SAVE[activeSec](), discard: discardRaceEdits },
   // the boat model's crew thresholds (jib change-downs, Code 0, reefs) — not part of any race
-  { tabs: ["learnings", "gameplan"], dirty: () => bmDirty(), label: () => "boat model",
+  { tabs: ["learnings"], dirty: () => bmDirty(), label: () => "sail settings",
     save: () => saveBoatModel(), discard: () => bmDiscard() },
   // the boat's sail chart shapes (#501, sailchart.js), saved by their own route
   { tabs: ["sailchart"], dirty: () => scDirty(), label: () => "sail chart",
@@ -430,7 +431,7 @@ function hideUndoToast() {
   clearTimeout(undoTimer);
 }
 // Empty state for the tabs that need a race: links to Races (#96 G60, #97 G66, #104 G94).
-function noRaceYet() { return '<div class="placeholder">No race yet. <a href="#races">Add one in Races</a>.</div>'; }
+function noRaceYet() { return '<div class="placeholder">No race yet. <a href="#races">Add one in All races</a>.</div>'; }
 function askUnsaved() {
   const srcs = dirtySources(), names = dirtyLabels(srcs).map((n) => `<b>${esc(n)}</b>`).join(" and ");
   const body = onlyDraft(srcs) ? `The draft ${names} is not saved.`
@@ -1624,7 +1625,7 @@ async function renderGameplan() {
       Opt.models = md.models; Opt.defaultModels = md.default;
       Opt.chosen = Opt.chosen || md.default.slice();
       await reloadBoats();
-    } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load Gameplan.</div>'; return; }
+    } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load Find route.</div>'; return; }
   }
   { const want = pickRace(Opt.races, Opt.raceId);          // the race picked on any tab
     if (want && want !== Opt.raceId) await optPickRace(want, false); }
@@ -1632,7 +1633,7 @@ async function renderGameplan() {
   if (stale("gameplan")) return;
   view.innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Gameplan <span class="fw-400 muted">— best route on the forecast</span></h3>
+      <h3>Find route <span class="fw-400 muted">— best route on the forecast</span></h3>
       <div class="opt-groups">
         <div class="opt-group">
           <div class="opt-group-h">Course</div>
@@ -1647,8 +1648,8 @@ async function renderGameplan() {
         </div>
         <div class="opt-group">
           <div class="opt-group-h">Boat &amp; charts</div>
-          ${optBoatControls()}
-          <button class="mini" onclick="toggleBoatModel()">${Opt.showBoatModel ? "Hide" : "Show"} boat speeds &amp; sails</button>
+          ${optBoatSummary()}
+          ${optChartControls()}
         </div>
         <div class="opt-group">
           <div class="opt-group-h">Weather models</div>
@@ -1659,7 +1660,6 @@ async function renderGameplan() {
           <div id="optEnsCost" class="t-sm mt-2 muted"></div>
         </div>
       </div>
-      <div id="boatModelOut"></div>
       <div class="opt-run">
         <label class="optchk"><input type="checkbox" id="optAvoid" checked> Avoid land &amp; zones</label>
         <label class="optchk"><input type="checkbox" id="optWaves" checked> Waves</label>${qhelp("Slows the boat in waves. Uncheck for flat water.")}
@@ -1693,7 +1693,6 @@ async function renderGameplan() {
       <button id="pbRun" onclick="synthPlaybook()" ${Pb.running ? "disabled" : ""}>${Pb.running ? "Building…" : "Build playbook →"}</button>
       <div id="pbOut"></div>
     </div></div>`;
-  if (Opt.showBoatModel) renderBoatModel();
   updateEnsembleControl();
   updateResHint();
   if (Opt.result) showResult(renderOptResult, Opt.result, "optOut");
@@ -1789,6 +1788,7 @@ async function reloadBoats(still) {
   if (still && !still()) return false;
   Opt.boats = bd.boats || []; Opt.activeBoat = bd.active; Opt.chartSource = bd.chart_source;
   Opt.depthUnit = bd.depth_unit === "m" ? "m" : "ft";
+  if (typeof Shell !== "undefined") Shell.boatsChanged();
 }
 const depthUnit = () => (Opt.depthUnit === "m" ? "m" : "ft");
 // metres → a number in the Lab's unit (1 decimal), "" when unknown
@@ -1800,12 +1800,11 @@ function depthVal(m) {
 const depthTxt = (m) => (m == null || isNaN(m) ? "?" : depthVal(m) + " " + depthUnit());
 async function optSetDepthUnit(u) {
   await apiPost("/api/boats/active", { depth_unit: u });
-  await reloadBoats(); renderGameplan();
+  await reloadBoats(); renderBoatFields();
 }
 function optBoatControls() {
   const ab = (Opt.boats || []).find((b) => b.boat_id === Opt.activeBoat) || {};
   const u = depthUnit();
-  const isEnc = Opt.chartSource === "enc";
   return `${boatPickerHtml("optBoat")}
     <label>Draft <input type="number" id="optDraft" step="0.1" min="0" value="${depthVal(ab.draft_m)}" style="width:64px" onchange="optSaveDraft()">
       <select id="optDepthUnit" onchange="optSetDepthUnit(this.value)" aria-label="Depth unit">
@@ -1815,15 +1814,20 @@ function optBoatControls() {
     <label title="How much of the polar speed this crew sails. 100% = full polar.">Helm % <input type="number" id="optHelm" step="1" min="30" max="100" value="${Math.round((ab.helm_factor ?? 1) * 100)}" style="width:58px" onchange="optSaveHelm()"></label>
     ${typeof pcControlHtml === "function" ? pcControlHtml(ab) : ""}
     ${typeof mhControlHtml === "function" ? mhControlHtml(ab) : ""}
-    ${typeof rlControlHtml === "function" ? rlControlHtml(ab, Opt.def) : ""}
-    <label>Charts
+    ${typeof rlControlHtml === "function" ? rlControlHtml(ab, Opt.def) : ""}`;
+}
+// Which charts the route avoids shallows on. A routing choice, so it stays in Find route.
+function optChartControls() {
+  const ab = (Opt.boats || []).find((b) => b.boat_id === Opt.activeBoat) || {};
+  const isEnc = Opt.chartSource === "enc";
+  return `<label>Charts
       <select id="optChart" onchange="optSetChart(this.value)">
         <option value="natural_earth" ${!isEnc ? "selected" : ""}>Basic coastline</option>
         <option value="enc" ${isEnc ? "selected" : ""}>NOAA charts (uses draft)</option>
       </select></label>
     <span class="muted">${isEnc ? "avoids water under " + depthTxt(ab.safety_depth_m) : "coastline only, no depths"}</span>`;
 }
-/* One boat, two places (Gameplan "Boat & charts" and Fleet "Our boat"): the same picker and the
+/* One boat, two places (Boat > Profile & limits and Fleet "Our boat"): the same picker and the
    same New boat button. Picking sets the Lab's active boat AND fills the race's "Our boat" from it
    (an unsaved race edit, like typing). The latest pick or typed value wins. */
 function boatPickerHtml(id) {
@@ -1834,11 +1838,11 @@ function boatPickerHtml(id) {
     <button type="button" class="mini" onclick="newBoatFromCert()">New boat</button>`;
 }
 // The page the picker sits on, repainted after a pick.
-const repaintBoatPage = () => (activeSec === "fleet" ? (Lab.editDef ? paintFleet() : renderFleet()) : renderGameplan());
+const repaintBoatPage = () => (activeSec === "fleet" ? (Lab.editDef ? paintFleet() : renderFleet()) : renderBoatFields());
 // The race a new boat's cert lookup leans on (its rating countries).
 const boatRaceId = () => (activeSec === "fleet" ? Lab.sel : Opt.raceId) || null;
 // The boat model's unsaved thresholds belong to the ACTIVE boat: settle them before it changes. They
-// live on Gameplan/Learnings only, so Fleet never asks (its unsaved race edits stay as they are).
+// live on Sail settings only, so Fleet never asks (its unsaved race edits stay as they are).
 const boatGuard = () => (activeSec === "fleet" ? Promise.resolve(true) : confirmLeave());
 // Same boat? Sail numbers when both have one (case, spaces and dashes ignored), else the names.
 // Same rule as the server's certboat._same_boat.
@@ -1937,7 +1941,7 @@ async function pickBoat(id) {
 // Fleet, "Our boat" is another boat than the Lab's active one → one line to fill it from there.
 function fleetBoatLine(own) {
   const ab = ownMismatch(own, Opt.boats, Opt.activeBoat);
-  return ab ? `<div class="t-sm mt-6 muted">Gameplan uses <b>${esc(ab.name)}</b>.
+  return ab ? `<div class="t-sm mt-6 muted">The Boat page has <b>${esc(ab.name)}</b>.
     <button type="button" class="mini" onclick="pickBoat(Opt.activeBoat)">Use it here</button></div>` : "";
 }
 /* New boat from its ORC certificate: paste the cert link, its number or the sail number → Look up
@@ -2044,35 +2048,15 @@ async function optSaveDraft() {
   if (isNaN(v) || v <= 0) return;
   const m = depthUnit() === "m" ? v : v * 0.3048;                  // entered in the Lab's unit, read before any await
   await optSaveBoatFields({ draft_m: Math.round(m * 10000) / 10000 });  // stored in metres
-  await reloadBoats(); renderGameplan();
+  await reloadBoats(); renderBoatFields();
 }
 async function optSaveHelm() {
   let pct = parseFloat(document.getElementById("optHelm").value);
   if (isNaN(pct)) return;
   pct = Math.max(30, Math.min(100, pct));                          // clamp to the modelled range
   await optSaveBoatFields({ helm_factor: Math.round(pct) / 100 });
-  await reloadBoats(); renderGameplan();
+  await reloadBoats(); renderBoatFields();
 }
-/* Boat-model review: the polars + sail crossovers frozen into the playbook → loaded onto the copilot */
-async function toggleBoatModel() {
-  Opt.showBoatModel = !Opt.showBoatModel;
-  if (Opt.showBoatModel && !Opt.boatModel) {
-    try {
-      bmLoaded(await (await apiGet("/api/crossovers")).json());
-      Opt.polarGrid = await (await apiGet("/api/polars")).json();
-    } catch (e) { bmLoaded({ error: String(e) }); }
-  }
-  renderGameplan();
-}
-
-function renderBoatModel() {
-  const out = document.getElementById("boatModelOut"); if (!out) return;
-  const m = Opt.boatModel;
-  if (!m) { out.innerHTML = '<div class="loading">Loading boat model…</div>'; return; }
-  if (m.error || !m.crossovers) { out.innerHTML = `<div class="placeholder">Boat model not available: ${esc(m.error || "no sail data")}</div>`; return; }
-  out.innerHTML = boatModelCard(m);
-}
-
 // Sail palette (mirrors the .sail-bg-* CSS) — used to hatch the toss-up overlap bands in two colors.
 const SAIL_COLORS = { J1: "#36b3ff", J2: "#66a9e0", J3: "#9b8cff", C0: "#4dd6c9", SS: "#f28cc4", A3: "#f5c451", S1: "#ff8042" };
 // A sail's family (#305): the boat model's `sail_families`, else the usual shorthand (the same rules
@@ -2093,96 +2077,32 @@ function sailOfFamily(fam, m) {
   return ((m || {}).inventory || (m || {}).sail_inventory || []).find((s) => sailFamily(s, m) === fam) || null;
 }
 const sailColor = (s) => SAIL_COLORS[s] || FAMILY_COLORS[sailFamily(s)] || "#8899a6";
-function hexRgba(hex, a) {
-  const h = String(hex).replace("#", "");
-  const n = parseInt(h.length === 3 ? h.replace(/(.)/g, "$1$1") : h, 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
 
-// The boat-model card HTML (crossover bands + jib change-downs + polar grid). Returned as a string so
-// both the Gameplan review panel and the Learnings library can embed it.
+// The Sail settings card: the boat's sails, its main reef points and the polar grid. The sail choice
+// (which sail at which wind) is the Sail chart tab's (#501), the Lab's one sail chart.
 function boatModelCard(m) {
-  const tws = m.tws_buckets || [];
-  // crossover bands: a horizontal 0–180° TWA axis per TWS, colored per sail
-  const bands = tws.map((t) => {
-    const zones = (m.crossovers[String(t)] || []).map((z) => {
-      const left = (z.twa_min / 180 * 100).toFixed(1);
-      const w = ((z.twa_max - z.twa_min) / 180 * 100).toFixed(1);
-      return `<div class="xo-zone sail-bg-${esc(z.short)}" style="left:${left}%;width:${w}%" title="${esc(z.label)} ${z.twa_min}–${z.twa_max}°">${esc(z.short)}</div>`;
-    }).join("");
-    // toss-up overlays: two sails within ~2% of target → a thin two-colour striped strip along the
-    // bottom of the track, so a sail the winner-take-all bands erased on a near-tie reappears in its
-    // own colour without covering the zone labels (#101 G32).
-    const overlaps = ((m.overlaps || {})[String(t)] || []).map((o) => {
-      const left = (o.twa_min / 180 * 100).toFixed(1);
-      const w = ((o.twa_max - o.twa_min) / 180 * 100).toFixed(1);
-      const c1 = hexRgba(sailColor(o.sails[0]), 1), c2 = hexRgba(sailColor(o.sails[1]), 1);
-      const bg = `repeating-linear-gradient(90deg, ${c1} 0 6px, ${c2} 6px 12px)`;
-      return `<div class="xo-ol" style="left:${left}%;width:${w}%;background:${bg}" title="Toss-up: ${esc(o.sails.join(" ≈ "))} at ${o.twa_min}–${o.twa_max}°. Either sail works."></div>`;
-    }).join("");
-    return `<div class="xo-row"><span class="xo-tws">${t} kts</span><div class="xo-track xo-tu">${zones}${overlaps}</div></div>`;
-  }).join("");
   const inv = (m.inventory || []).map((s) => `<span class="sail sail-${esc(s)}">${esc(s)}</span>`).join(" ");
   return `<div class="card boatmodel">
-    <h3>Boat model — speeds &amp; sail choice</h3>
-    <div class="t-sm mb-10 muted">The route and the boat's sail calls use these. Check before you lock in. Source: ${esc(m.source || "—")}.</div>
+    <h3>Boat model — sails and reefs</h3>
+    <div class="t-sm mb-10 muted">Which sail to fly is in the <a href="#sailchart">Sail chart</a>. Source: ${esc(m.source || "—")}.</div>
     <div class="bm-inv">Sails: ${inv}</div>
-    ${renderJibCrossovers(m)}
     ${renderSailConfig(m)}
     <div class="jib-edit bm-save">
       <button class="mini" onclick="bmSaveClick()">Save sail settings</button>
-      <span id="bmSaveMsg" class="t-sm muted">Saves jibs, Code 0 and reefs together.</span>
+      <span id="bmSaveMsg" class="t-sm muted"></span>
     </div>
-    <h4>Best sail by wind angle and speed</h4>
-    <div class="t-sm mb-4 muted">From the ORC certificate. <b>Striped strip</b> under a band = toss-up, either sail works.
-      ${qhelp("The certificate rates one jib. The jib split comes from your wind settings above. Striped means two sails are within 1.5% of each other.")}</div>
-    <div class="xo-axis"><span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span></div>
-    <div class="xo">${bands}</div>
     ${renderPolarGrid()}
   </div>`;
 }
 
-/* Upwind jib change-downs by TWS (the boat's own names, e.g. J1/J2/J3) — NOT in the ORC cert (it
-   rates one headsail), so these are editable crew/sailmaker thresholds. Three bands, two
-   boundaries; another number of bands shows but is edited in the boat file. */
-function renderJibCrossovers(m) {
-  const jc = m.jib_crossovers || [];
-  if (!jc.length) return `<div class="t-sm muted">No jib changes set. The route uses the rated jib only.</div>`;
-  const max = 35;     // axis ceiling for the TWS bars (kn)
-  const bars = jc.map((b) => {
-    const lo = b.tws_min != null ? b.tws_min : 0;
-    const hi = b.tws_max != null ? b.tws_max : max;
-    const left = (lo / max * 100).toFixed(1), w = ((hi - lo) / max * 100).toFixed(1);
-    const rng = b.tws_min == null ? `<${b.tws_max}` : b.tws_max == null ? `${b.tws_min}+` : `${b.tws_min}–${b.tws_max}`;
-    return `<div class="xo-zone sail-bg-${esc(b.sail)}" style="left:${left}%;width:${w}%" title="${esc(b.sail)} ${rng} kts">${esc(b.sail)} ${esc(rng)}</div>`;
-  }).join("");
-  const f = Opt.bmEdit || bmFormFrom(m);   // the inputs show the form (edits survive a repaint)
-  return `<h4>Upwind jib changes by wind speed</h4>
-    <div class="t-sm mb-6 muted">Your crew's change points. They set the jib on each upwind leg.</div>
-    <div class="xo-axis"><span>0</span><span>~9</span><span>~17</span><span>~26</span><span>35 kts</span></div>
-    <div class="xo"><div class="xo-row"><span class="xo-tws">TWS</span><div class="xo-track">${bars}</div></div></div>
-    ${jc.length === 3 ? `<div class="jib-edit">
-      <label>${esc(jc[0].sail)}→${esc(jc[1].sail)} at <input type="number" id="jibT1" value="${attr(f.t1)}" min="2" max="34" step="0.5" style="width:58px" oninput="bmSet('t1',this.value)"> kts</label>
-      <label>${esc(jc[1].sail)}→${esc(jc[2].sail)} at <input type="number" id="jibT2" value="${attr(f.t2)}" min="2" max="34" step="0.5" style="width:58px" oninput="bmSet('t2',this.value)"> kts</label>
-    </div>` : ""}`;
-}
-
-/* Code 0 band + mainsail reef points — crew sail-config overlays the ORC cert can't express (it
-   rates neither). Editable here (Learnings + Gameplan share this card); they set the sail CALLS
-   across routing legs, the crossover chart, the frozen bundle boat_model and the copilot digest —
-   routing SPEED stays the rated envelope (no invented numbers). */
+/* Mainsail reef points: a crew sail-config overlay the ORC cert can't express. They set the reef
+   calls (routing legs, the frozen bundle boat_model, the copilot digest); routing SPEED stays the
+   rated envelope. The Code 0 band and the jib change-downs are still read from the boat file by the
+   router (no locked sail chart), the playbook freeze and the copilot, but are no longer edited here. */
 function renderSailConfig(m) {
   const f = Opt.bmEdit || bmFormFrom(m);
   const kite = esc(sailOfFamily("asym", m) || "kite");    // the boat's own asym (#305)
-  return `<h4>Code 0 — light-air reaching</h4>
-    <div class="t-sm mb-6 muted">When to fly the Code 0. Sets the sail call, not the boat speed.
-      ${qhelp("The certificate doesn't rate the Code 0, so route speed stays the jib speed. The band shows as C0 in the chart below, in the leg sail calls and in the playbook.")}</div>
-    <div class="jib-edit">
-      <label><input type="checkbox" id="c0On" ${f.c0On ? "checked" : ""} onchange="bmSet('c0On',this.checked)"> fly the Code 0</label>
-      <label>under <input type="number" id="c0Tws" value="${attr(f.c0Tws)}" min="3" max="20" step="0.5" style="width:58px" oninput="bmSet('c0Tws',this.value)"> kts</label>
-      <label>TWA <input type="number" id="c0Alo" value="${attr(f.c0Alo)}" min="30" max="150" step="5" style="width:58px" oninput="bmSet('c0Alo',this.value)">–<input type="number" id="c0Ahi" value="${attr(f.c0Ahi)}" min="40" max="170" step="5" style="width:58px" oninput="bmSet('c0Ahi',this.value)">°</label>
-    </div>
-    <h4>Mainsail reef points</h4>
+  return `<h4>Mainsail reef points</h4>
     <div class="t-sm mb-6 muted">Reef 1 to depower. A lower setting opens the slot when flying the ${kite}.</div>
     <div class="jib-edit">
       <label>Reef 1 (depower) at <input type="number" id="r1Tws" value="${attr(f.r1)}" min="4" max="45" step="0.5" style="width:58px" oninput="bmSet('r1',this.value)"> kts</label>
@@ -2190,19 +2110,15 @@ function renderSailConfig(m) {
     </div>`;
 }
 
-/* The boat-model thresholds form — jib change-downs + Code 0 band + reef points — is ONE form with
-   ONE save, and one source in the Lab's unsaved-edits mechanism (DIRTY_SOURCES). Its inputs bind to
+/* The sail settings form (reef points) is ONE form with ONE save, and one source in the Lab's unsaved-edits mechanism (DIRTY_SOURCES). Its inputs bind to
    Opt.bmEdit as you type; Opt.bmClean is the form as the server has it. Saving posts only the
    section(s) that changed, so an edit in one section is never reverted by saving the other, and a
-   repaint redraws the inputs from Opt.bmEdit. Lives on Learnings and the Gameplan review panel. */
-const BM_JIB = ["t1", "t2"], BM_SC = ["c0On", "c0Tws", "c0Alo", "c0Ahi", "r1", "slot"];
+   repaint redraws the inputs from Opt.bmEdit. Lives on Sail settings. */
+const BM_SC = ["r1", "slot"];
 const bmStr = (v) => (v == null || v === "" ? "" : isNaN(Number(v)) ? String(v) : String(Number(v)));
 function bmFormFrom(m) {
-  const jc = (m && m.jib_crossovers) || [], c0 = (m && m.code0) || {}, mr = (m && m.main_reefs) || {};
-  return { t1: bmStr(jc[0] && jc[0].tws_max), t2: bmStr(jc[1] && jc[1].tws_max),
-    c0On: c0.enabled !== false && c0.tws_max != null, c0Tws: bmStr(c0.tws_max ?? 9),
-    c0Alo: bmStr(c0.twa_min ?? 55), c0Ahi: bmStr(c0.twa_max ?? 110),
-    r1: bmStr(mr.r1_tws_kn), slot: bmStr(mr.r1_a3_slot_tws_kn) };
+  const mr = (m && m.main_reefs) || {};
+  return { r1: bmStr(mr.r1_tws_kn), slot: bmStr(mr.r1_a3_slot_tws_kn) };
 }
 // A fresh /api/crossovers: the new baseline. Unsaved edits (if any) are kept on top of it — but only
 // for the same boat; another boat's model starts clean (its thresholds are not this boat's edits).
@@ -2229,31 +2145,14 @@ async function bmSaveClick() {
   if (!bmDirty()) { bmMsg("Nothing to save."); return; }
   if (await saveBoatModel()) flashSavebar("Saved ✓");
 }
-// The request bodies for the sections of form f that differ from baseline `was`, validated first so
-// a bad value can't leave a half-save. → {jib, sc} (null = section unchanged) or {err}.
+// The request body when form f differs from baseline `was`, validated first. → {sc} (null =
+// unchanged) or {err}. Only main_reefs is sent: the server keeps the boat's Code 0 band as it is.
 function bmBodies(f, was) {
-  const changed = (keys) => keys.some((k) => f[k] !== was[k]);
-  let jib = null, sc = null;
-  if (changed(BM_JIB)) {
-    const t1 = parseFloat(f.t1), t2 = parseFloat(f.t2);
-    // the boat's own three jibs, as its change-downs name them (#305)
-    const n = (((Opt.boatModel || {}).jib_crossovers) || []).map((b) => b.sail);
-    if (n.length !== 3) return { err: "Edit this boat's jib changes in its boat file." };
-    if (isNaN(t1) || isNaN(t2) || t1 <= 0 || t1 >= t2) return { err: `${n[0]}→${n[1]} must be below ${n[1]}→${n[2]}.` };
-    jib = { jib_crossovers: [{ sail: n[0], tws_max: t1 }, { sail: n[1], tws_min: t1, tws_max: t2 }, { sail: n[2], tws_min: t2 }] };
-  }
-  if (changed(BM_SC)) {
-    const tws = parseFloat(f.c0Tws), alo = parseFloat(f.c0Alo), ahi = parseFloat(f.c0Ahi);
-    // the same bounds /api/boats/sail-config enforces, checked before ANY post
-    if (f.c0On && (isNaN(tws) || isNaN(alo) || isNaN(ahi) || alo >= ahi)) return { err: "Code 0: TWA min must be below max." };
-    if (f.c0On && !(tws > 0 && tws <= 30 && alo >= 0 && ahi <= 180)) return { err: "Code 0: wind up to 30 kts, TWA within 0–180°." };
-    const r1 = parseFloat(f.r1), slot = parseFloat(f.slot);
-    if ([r1, slot].some((v) => !isNaN(v) && (v < 4 || v > 45))) return { err: "Reef points must be 4–45 kts (or blank)." };
-    if (!isNaN(r1) && !isNaN(slot) && slot > r1) return { err: `The ${sailOfFamily("asym", Opt.boatModel) || "kite"} reef should be at or below the depower reef.` };
-    sc = { code0: f.c0On ? { enabled: true, tws_max: tws, twa_min: alo, twa_max: ahi } : { enabled: false },
-      main_reefs: { r1_tws_kn: isNaN(r1) ? null : r1, r1_a3_slot_tws_kn: isNaN(slot) ? null : slot } };
-  }
-  return { jib, sc };
+  if (!BM_SC.some((k) => f[k] !== was[k])) return { sc: null };
+  const r1 = parseFloat(f.r1), slot = parseFloat(f.slot);
+  if ([r1, slot].some((v) => !isNaN(v) && (v < 4 || v > 45))) return { err: "Reef points must be 4–45 kts (or blank)." };
+  if (!isNaN(r1) && !isNaN(slot) && slot > r1) return { err: `The ${sailOfFamily("asym", Opt.boatModel) || "kite"} reef should be at or below the depower reef.` };
+  return { sc: { main_reefs: { r1_tws_kn: isNaN(r1) ? null : r1, r1_a3_slot_tws_kn: isNaN(slot) ? null : slot } } };
 }
 // → true when saved (or nothing to save); false = a value is invalid or a post failed (message shown).
 async function saveBoatModel() {
@@ -2266,7 +2165,7 @@ async function saveBoatModel() {
   // or Discard (both wait out the queue) can't run between the save and its baseline update.
   const ok = await queueDef(async () => {
     // diff against the baseline as it is NOW: an earlier save in the queue may have moved it
-    const was = JSON.parse(Opt.bmClean), { jib, sc, err } = bmBodies(f, was);
+    const was = JSON.parse(Opt.bmClean), { sc, err } = bmBodies(f, was);
     if (err) { bmMsg(err, true); return false; }
     const post = async (path, body) => {
       const r = await (await apiPost(path, body)).json();
@@ -2275,10 +2174,6 @@ async function saveBoatModel() {
     };
     const clean = Object.assign({}, was);   // what the server holds so far
     try {
-      if (jib) {
-        await post("/api/boats/jib-crossovers", jib);
-        BM_JIB.forEach((k) => { clean[k] = f[k]; });
-      }
       if (sc) {
         await post("/api/boats/sail-config", sc);
         BM_SC.forEach((k) => { clean[k] = f[k]; });
@@ -2928,7 +2823,7 @@ function pbSigBox(b) {
   return `<div class="pb-sig">
     <span class="pill ok">🔒 Frozen</span>
     <code title="sha256">${esc((sig.value || "").slice(0, 16))}…</code>
-    <span class="t-sm muted">New revision. Activate it in <a href="#deploy">Deploy</a> to send it.</span>
+    <span class="t-sm muted">New revision. Activate it in <a href="#deploy">Lock in &amp; send to boat</a>.</span>
     <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">Download playbook</button>
     <button class="mini" onclick="downloadPlaybookGpx('${esc(pid)}')" title="Marks, route and options for the chartplotter. Load it with ActiveCaptain or a memory card.">⤓ GPX for chartplotter</button>
   </div>`;
@@ -3105,7 +3000,7 @@ function paintDeploy() {
 
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Lock-in &amp; Deploy <span class="fw-400 muted">— send the race prep to the boat</span></h3>
+      <h3>Lock in &amp; send to boat <span class="fw-400 muted">— the race prep, for the boat</span></h3>
       <div class="opt-controls">
         <label>Race <select id="depRace" onchange="depPickRace(this.value)">
           ${Dep.races.map((x) => `<option value="${esc(x.race_id)}" ${x.race_id === Dep.raceId ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
@@ -3118,7 +3013,7 @@ function paintDeploy() {
         <div class="dep-row">${depPill(fl.ready, "Fleet")}<span class="muted">${fl.roster} boats${fl.scoring ? " · " + esc(fl.scoring) : ""}${fl.tracker_permitted ? " · tracker permitted" : ""}${(fl.stale_ratings || []).length ? ` · <b>${fl.stale_ratings.length} old rating${fl.stale_ratings.length === 1 ? "" : "s"} not sent. Re-read ratings.</b>` : ""}</span></div>
         <div class="dep-row">${depPill(ck.ready, "Checklists")}<span class="muted">${ck.total} items · ${ck.ipad} go to the iPad as reminders</span></div>
         <div class="dep-row">${depPill((r.watch || {}).ready, "Watch plan")}<span class="muted">${(r.watch || {}).ready ? (r.watch.blocks + " watches. The iPad can still change them.") : "optional. Set it up in the Races tab."}</span></div>
-        <div class="dep-row">${depPill(pbReady, "Playbook")}<span class="muted">${pbReady ? pbs.length + " frozen for this race" : "Build and freeze one in Gameplan."}</span></div>
+        <div class="dep-row">${depPill(pbReady, "Playbook")}<span class="muted">${pbReady ? pbs.length + " frozen for this race" : "Build and freeze one in Find route."}</span></div>
       </div>
     </div>
 
@@ -3127,7 +3022,7 @@ function paintDeploy() {
       ${pbReady ? `
         <div class="t-sm mb-6 muted">Each freeze is a new revision. Only the active one is sent.</div>
         <div class="dep-grid" id="depPbs">${pbs.map(pbRow).join("")}</div>
-        ${pbWarnings(selPb)}` : `<div class="muted">No frozen playbook yet. Build one in <a href="#gameplan">Gameplan</a> and freeze it. Then activate it here.</div>`}
+        ${pbWarnings(selPb)}` : `<div class="muted">No frozen playbook yet. Build one in <a href="#gameplan">Find route</a> and freeze it. Then activate it here.</div>`}
       ${lock ? `<div class="mt-10 banner ok">● Active: <code>${esc(lock.playbook_id)}</code>${lock.signed ? ` · signature <code>${esc(lock.signature)}…</code>` : " · <b>unsigned</b>"} · ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="mt-10 banner warn">No active revision. Activate one to send it.</div>` : ""}`}
       ${r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_problem)}</div>` : ""}
       ${r.lock_note && !r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_note)}</div>` : ""}
@@ -4065,7 +3960,7 @@ async function renderMonitor() {
     catch (e) { view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
   }
   Mon.raceId = pickRace(Lab.races, Mon.raceId);
-  if (!Mon.raceId) { view.innerHTML = '<div class="placeholder">No race yet. <a href="#races">Add one in Races</a>.</div>'; return; }
+  if (!Mon.raceId) { view.innerHTML = '<div class="placeholder">No race yet. <a href="#races">Add one in All races</a>.</div>'; return; }
   monToggleAuto(Mon.auto);         // on by default; started before the fetch so a newer request can't leave it off
   if (!(await monFetch()) || stale("monitor")) return;
   paintMonitor();
@@ -4720,7 +4615,7 @@ function paintDebrief() {
   else if (r && !r.available) body = `<div class="card"><div class="placeholder">${esc(r.note || "debrief unavailable")}</div></div>`;
   if (!Deb.raceId) {
     document.getElementById("view").innerHTML = `<div class="opt">
-      <div class="card"><div class="placeholder">No race yet. <a href="#races">Add one in Races</a>.</div></div>
+      <div class="card"><div class="placeholder">No race yet. <a href="#races">Add one in All races</a>.</div></div>
       ${debPracticeCard()}
       <div id="replayHost"></div>
       ${body}
@@ -4959,7 +4854,7 @@ function debTrackScore(at) {
     </div>
     ${cav}
     <div class="t-sm mt-6 muted">Nobody sails the best route exactly. Use these for coaching.
-      ${qhelp('Extra distance and distance off route = steering and tactics. % of polar = helm and trim. The measured cells feed <a href="#learnings">Learnings → Refine the boat model</a>.')}</div>
+      ${qhelp('Extra distance and distance off route = steering and tactics. % of polar = helm and trim. The measured cells feed <a href="#learnings">Sail settings → Refine the boat model</a>.')}</div>
   </div>`;
 }
 
@@ -5058,8 +4953,8 @@ function paintLearnings() {
   const d = Lab.editDef || {};
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Learnings <span class="fw-400 muted">— what we know about the boat and venue</span></h3>
-      <div class="t-sm muted">Boat: <b>${esc(ab.name || Opt.activeBoat || "—")}</b>${ab.draft_m != null ? " · draft " + depthTxt(ab.draft_m) : ""} · change it in <a href="#gameplan">Gameplan</a>. The route uses the speeds and sails below.</div>
+      <h3>Sail settings <span class="fw-400 muted">— reefs, notes and what we learned</span></h3>
+      <div class="t-sm muted">Boat: <b>${esc(ab.name || Opt.activeBoat || "—")}</b>${ab.draft_m != null ? " · draft " + depthTxt(ab.draft_m) : ""} · change it in <a href="#boat">Profile &amp; limits</a>. The route uses the speeds below.</div>
     </div>
     ${card}
     <div class="card">
@@ -5812,7 +5707,7 @@ function polRescoreCard() {
         <tr><th>cell</th><th>now</th><th>new</th><th>change</th><th></th><th>data (% · samples)</th></tr>${rows}</table></div>${wave}`;
   }
   const decided = run.status === "proposed"
-    ? `<span class="pill ok">suggestion #${run.proposal_id} made</span> <a href="#learnings">review it in Learnings</a>`
+    ? `<span class="pill ok">suggestion #${run.proposal_id} made</span> <a href="#learnings">review it in Sail settings</a>`
     : run.status === "rejected" ? `<span class="pill">rejected</span>`
     : run.status === "stale" ? `<span class="pill warn">out of date</span> <span class="muted">A session's boat changed. Re-score again.</span>` : "";
   const act = run.status === "ready" && cmp.available

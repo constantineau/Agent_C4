@@ -1,5 +1,5 @@
 /* Sail change cost (#483): the boat's `peel_cost_s`, the seconds a sail change costs on a route.
-   Blank = the Lab's default. Shown next to Helm % in Gameplan "Boat & charts". */
+   Blank = the Lab's default. Shown next to Helm % in Boat > Profile & limits. */
 const PC_MIN = 0, PC_MAX = 600;                // the range boats.peel_cost_s accepts
 
 // "" → null (back to the default); whole seconds in range → that; anything else → NaN (ignored)
@@ -23,5 +23,5 @@ async function optSavePeel() {
   if (Number.isNaN(v)) return;                 // out of range: not saved
   // just this field, merged on the server (#436); null clears it
   await apiPost("/api/boats/" + encodeURIComponent(Opt.activeBoat) + "/fields", { peel_cost_s: v });
-  await reloadBoats(); renderGameplan();
+  await reloadBoats(); renderBoatFields();
 }

@@ -1,9 +1,12 @@
 /* shell.js — the chart-first Lab shell (redesign U2, #372).
 
-   The Lab is one full-bleed chart with a pane on the right. The top bar has the race picker and
-   four modes: Prep, Route, Live, Debrief. Each of the old tabs now lives in one mode and shows in
-   the pane, unchanged; the pane's own tab row lists the tabs of the current mode. Routing is still
-   the hash (#gameplan etc.), so every old link and bookmark lands in the right mode and pane.
+   The Lab is one full-bleed chart with a pane on the right. The top bar (Lab menus, #372):
+     [Race ▾ (races, All races, New race)]  Plan · Route · Race · Review  [Boat ▾]
+   Plan, Route, Race and Review are the race's work, in order. Boat is the boat's own pages, the
+   same for every race. "All races" (the race list and details) opens from the race picker. Each
+   tab shows in the pane, unchanged; the pane's own tab row lists the tabs of the current area.
+   The hash is still the tab id (#gameplan, #learnings, ...), so every old link and bookmark lands
+   on its tab, now in its new area (AREAS); OLD_NAMES says what each old tab is called now.
 
    The route map (MapView, #optMap) and the Monitor map (#monMap) now draw on the chart instead of
    inside their tab. The chart shows the Monitor map in Live and the route map in the other modes;
@@ -18,30 +21,52 @@
 "use strict";
 
 const Shell = (function () {
-  // Every tab of the old top row, in its mode. A tab missing here would be unreachable.
+  // The race's work, in order: the four buttons in the top bar.
   const MODES = [
-    { id: "prep", label: "Prep", tabs: ["races", "venue", "course", "rules", "fleet", "learnings", "sailchart"] },
+    { id: "plan", label: "Plan", tabs: ["course", "rules", "fleet", "venue"] },
     { id: "route", label: "Route", tabs: ["gameplan", "deploy"] },
-    { id: "live", label: "Live", tabs: ["monitor"] },
-    { id: "debrief", label: "Debrief", tabs: ["debrief", "polar", "router"] },
+    { id: "race", label: "Race", tabs: ["monitor"] },
+    { id: "review", label: "Review", tabs: ["debrief", "router"] },
   ];
+  // Every area the pane shows: the modes, the boat's pages (from the Boat picker) and the race list
+  // (from the race picker). A tab missing here would be unreachable.
+  const AREAS = MODES.concat([
+    { id: "boat", label: "Boat", tabs: ["boat", "polar", "sailchart", "learnings"] },
+    { id: "races", label: "All races", tabs: ["races"] },
+  ]);
+  // Each tab's name in the pane. The ids are the old hashes, kept so old links still land.
+  const LABELS = {
+    course: "Course & marks", rules: "Rules & checklist", fleet: "Fleet", venue: "Venue & weather",
+    gameplan: "Find route", deploy: "Lock in & send to boat", monitor: "Monitor",
+    debrief: "Debrief", router: "Router check",
+    boat: "Profile & limits", polar: "Polar", sailchart: "Sail chart", learnings: "Sail settings",
+    races: "All races",
+  };
+  // The old tab names (before #372's menus), for the redirect test and anyone looking for them.
+  const OLD_NAMES = {
+    races: "Races", venue: "Venue study", course: "Course & Marks", rules: "Rules & Checklist",
+    fleet: "Fleet", learnings: "Learnings", sailchart: "Sail chart", gameplan: "Gameplan",
+    deploy: "Lock-in & Deploy", monitor: "Monitor", debrief: "Debrief", polar: "Polar",
+    router: "Router check",
+  };
   // Tabs whose content is mostly the map's companion start with a narrow pane, so the chart has
   // room. The rest are long forms and tables: they start wide. The pane button flips it per tab.
   const NARROW_FIRST = new Set(["gameplan", "deploy", "monitor"]);
   const MODE_KEY = "c4lab.modeTab", WIDE_KEY = "c4lab.paneWide";
 
+  // The area a tab is in (a mode, "boat" or "races").
   function modeOf(sec) {
-    const m = MODES.find((x) => x.tabs.includes(sec));
+    const m = AREAS.find((x) => x.tabs.includes(sec));
     return m ? m.id : null;
   }
-  function tabsOf(mode) { const m = MODES.find((x) => x.id === mode); return m ? m.tabs.slice() : []; }
+  function tabsOf(mode) { const m = AREAS.find((x) => x.id === mode); return m ? m.tabs.slice() : []; }
   // The tab a mode button opens: the one last used in that mode, else its first tab.
   function tabFor(mode, last) {
     const tabs = tabsOf(mode);
     return last && tabs.includes(last[mode]) ? last[mode] : tabs[0] || null;
   }
   // Which map the chart shows in a mode.
-  function chartFor(mode) { return mode === "live" ? "monMap" : "optMap"; }
+  function chartFor(mode) { return mode === "race" ? "monMap" : "optMap"; }
   // Is the pane wide for this tab? prefs = {tab: true|false} from the pane button.
   function paneWide(sec, prefs) {
     if (prefs && typeof prefs[sec] === "boolean") return prefs[sec];
@@ -49,7 +74,7 @@ const Shell = (function () {
   }
 
   // ---- the page (browser only) ----
-  const S = { sec: null, races: null, loading: null, show: null, baseKey: null, defs: null };
+  const S = { sec: null, races: null, loading: null, show: null, baseKey: null, defs: null, pendingBoat: null };
 
   function load(key) {
     try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { return {}; }
@@ -77,8 +102,20 @@ const Shell = (function () {
       if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
       a.setAttribute("href", "#" + tabFor(m, last));
     });
+    const boatLink = $("boatLink");
+    if (boatLink) {
+      boatLink.classList.toggle("active", mode === "boat");
+      if (mode === "boat") boatLink.setAttribute("aria-current", "page"); else boatLink.removeAttribute("aria-current");
+      boatLink.setAttribute("href", "#" + tabFor("boat", last));
+    }
     document.querySelectorAll("#tabs a").forEach((a) => { a.hidden = a.dataset.mode !== mode; });
     const tabs = $("tabs"); if (tabs) tabs.classList.toggle("one", tabsOf(mode).length < 2);
+    // a boat picked in the top bar from another area: switch to it once its page is open
+    if (sec === "boat" && S.pendingBoat && typeof pickBoat === "function") {
+      const id = S.pendingBoat;
+      setTimeout(() => pickBoat(id), 0);
+    }
+    S.pendingBoat = null;
     setWide(paneWide(sec, load(WIDE_KEY)));
     syncChart();
     const pane = $("pane"); if (pane) pane.scrollTop = 0;
@@ -268,9 +305,9 @@ const Shell = (function () {
     if (!empty) return;
     const mode = document.body.dataset.mode;
     if (html == null) {
-      if (S.races && !S.races.length) html = 'No race yet. <a href="#races">Add one in Races</a>.';
-      else if (mode === "live") html = "No live picture yet.";
-      else html = 'No route yet. <a href="#gameplan">Find one in Gameplan</a>.';
+      if (S.races && !S.races.length) html = 'No race yet. <a href="#races">Add one in All races</a>.';
+      else if (mode === "race") html = "No live picture yet.";
+      else html = 'No route yet. <a href="#gameplan">Find one in Route</a>.';
     }
     empty.innerHTML = html;
   }
@@ -292,6 +329,7 @@ const Shell = (function () {
   }
 
   // ---- the race picker in the top bar ----
+  const ALL = "__all_races", NEW = "__new";                 // its menu items (and the Boat picker's New)
   async function loadRaces() {
     if (S.loading) return S.loading;
     S.loading = (async () => {
@@ -306,11 +344,30 @@ const Shell = (function () {
   function paintRaces() {
     const sel = $("shellRace");
     if (!sel) return;
-    const list = S.races || [];
-    sel.hidden = !list.length;
+    if (!S.races) return;                                    // not loaded yet: stays hidden
+    const list = S.races;
+    sel.hidden = false;
     const cur = (typeof Lab !== "undefined" && Lab.sel) || null;
-    sel.innerHTML = list.map((r) => `<option value="${esc(r.race_id)}"${r.race_id === cur ? " selected" : ""}>${esc(r.name || r.race_id)}</option>`).join("");
-    if (cur && !list.some((r) => r.race_id === cur)) sel.selectedIndex = -1;
+    const has = !!cur && list.some((r) => r.race_id === cur);
+    sel.innerHTML = (list.length ? "" : '<option value="" disabled>No race yet</option>')
+      + list.map((r) => `<option value="${esc(r.race_id)}"${r.race_id === cur ? " selected" : ""}>${esc(r.name || r.race_id)}</option>`).join("")
+      + `<option disabled>──────────</option><option value="${ALL}">All races</option><option value="${NEW}">+ New race</option>`;
+    if (!has) sel.selectedIndex = list.length ? -1 : 0;
+  }
+  // "New race": the race list, with the Add a race box in view and its first field focused.
+  function newRace() {
+    if (location.hash !== "#races") location.hash = "#races";
+    let n = 0;
+    const tick = () => {
+      const el = $("ingUrl");
+      if (el && S.sec === "races") {
+        el.scrollIntoView({ block: "start" });
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+        return;
+      }
+      if (++n < 40) setTimeout(tick, 100);                    // the list renders after its fetch
+    };
+    tick();
   }
   // rememberRace() in app.js calls this: a race picked anywhere shows here; a new one reloads the list.
   function raceChanged(id) {
@@ -326,6 +383,11 @@ const Shell = (function () {
     sailchart: "scPickRace",
   };
   async function pickRace(id) {
+    if (id === ALL || id === NEW) {
+      paintRaces();                                         // the picker keeps showing the race
+      if (id === NEW) newRace(); else location.hash = "#races";
+      return;
+    }
     if (!id || id === Lab.sel) return;
     const fn = PICKERS[S.sec] && window[PICKERS[S.sec]];
     if (typeof fn === "function") { await fn(id); paintRaces(); return; }
@@ -334,8 +396,38 @@ const Shell = (function () {
     route();
   }
 
+  // ---- the Boat picker in the top bar: the boat's own pages ----
+  function paintBoats() {
+    const sel = $("shellBoat");
+    if (!sel || typeof Opt === "undefined" || !Opt.boats) return;
+    sel.hidden = false;
+    sel.innerHTML = Opt.boats.map((b) => `<option value="${esc(b.boat_id)}"${b.boat_id === Opt.activeBoat ? " selected" : ""}>${esc(b.name || b.boat_id)}</option>`).join("")
+      + `<option disabled>──────────</option><option value="${NEW}">+ New boat</option>`;
+    if (!Opt.boats.some((b) => b.boat_id === Opt.activeBoat)) sel.selectedIndex = -1;
+  }
+  // reloadBoats() in app.js calls this.
+  function boatsChanged() { paintBoats(); }
+  // Picking a boat opens its Profile & limits (the page of the boat's own fields) and makes it the
+  // Lab's boat, through the same pickBoat as the page's own picker. In the Boat area it stays on
+  // the tab and shows the new boat there.
+  async function pickBoatTop(id) {
+    if (id === NEW) { paintBoats(); if (typeof newBoatFromCert === "function") newBoatFromCert(); return; }
+    if (!id) return;
+    if (modeOf(S.sec) === "boat") {
+      if (id === Opt.activeBoat) return;
+      await pickBoat(id);
+      paintBoats();
+      if (S.sec !== "boat" && typeof route === "function") route();   // its other tabs re-read the boat
+      return;
+    }
+    S.pendingBoat = id === Opt.activeBoat ? null : id;
+    paintBoats();                                           // until the switch lands
+    location.hash = "#boat";
+  }
+
   function start() {
     loadRaces();
+    if (typeof reloadBoats === "function") reloadBoats().catch(() => {});
     // the Monitor redraws its map every 30 s: pick up the new one for the readout and scale
     const chart = $("chart");
     if (chart) chart.addEventListener("pointermove", () => { const m = activeMap(); if (m) bindMap(m); }, { passive: true });
@@ -344,8 +436,8 @@ const Shell = (function () {
     document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
   }
 
-  return { MODES, modeOf, tabsOf, tabFor, chartFor, paneWide, onSection, syncChart, toggleWide,
-    pickRace, raceChanged, loadRaces, setFrame, start };
+  return { MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, onSection,
+    syncChart, toggleWide, pickRace, raceChanged, loadRaces, setFrame, start, boatsChanged, pickBoatTop, newRace };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Shell;

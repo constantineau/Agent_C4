@@ -1,0 +1,42 @@
+/* boatpage.js — Boat > Profile & limits (Lab menus, #372).
+
+   The boat's own fields, the same for every race: which boat, draft, helm %, sail change cost,
+   mast height and wind limits. They used to sit in Gameplan's
+   "Boat & charts" group; Gameplan (Find route) now shows one read-only line with a link here.
+   The controls and their saves are app.js's (optBoatControls, pickBoat, optSave*), unchanged;
+   a save repaints whichever page shows them (renderBoatFields). */
+"use strict";
+
+// The page that shows the boat's fields now: this one, else Find route (its summary line).
+function renderBoatFields() {
+  return activeSec === "boat" ? renderBoatProfile() : renderGameplan();
+}
+
+// Find route's one line: the boat the route uses, and where to change it.
+function optBoatSummary() {
+  const ab = (Opt.boats || []).find((b) => b.boat_id === Opt.activeBoat) || {};
+  const lim = typeof rlCount === "function" ? rlCount(ab.route_limits) + rlCount((Opt.def || {}).route_limits) : 0;
+  const bits = [ab.draft_m != null ? "draft " + depthTxt(ab.draft_m) : "",
+    "helm " + Math.round((ab.helm_factor ?? 1) * 100) + "%", lim ? lim + " wind limit" + (lim === 1 ? "" : "s") : ""];
+  return `<div class="t-sm">Boat: <b>${esc(ab.name || Opt.activeBoat || "none")}</b>${bits.filter(Boolean).map((b) => " · " + esc(b)).join("")}.
+    <a href="#boat">Change in Boat</a></div>`;
+}
+
+async function renderBoatProfile() {
+  const view = document.getElementById("view");
+  let races = [];
+  try {
+    await reloadBoats();
+    races = Opt.races || (await (await apiGet("/api/races")).json()).races || [];
+  } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load the boat.</div>'; return; }
+  // the wind limits' "This race" column is the race picked now, held where Gameplan holds it
+  const want = pickRace(races, Opt.raceId);
+  if (want && want !== Opt.raceId) await optPickRace(want, false);
+  if (stale("boat")) return;
+  view.innerHTML = `<div class="opt">
+    <div class="card">
+      <h3>Profile &amp; limits <span class="fw-400 muted">— the same for every race</span></h3>
+      <div class="opt-controls">${optBoatControls()}</div>
+      <div class="t-sm mt-8 muted">Sails: <a href="#sailchart">Sail chart</a> (which sail when) and <a href="#learnings">Sail settings</a> (reefs).</div>
+    </div></div>`;
+}

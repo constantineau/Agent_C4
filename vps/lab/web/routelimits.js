@@ -1,7 +1,7 @@
 /* Wind + wave limits (#474): where the router should not send the boat. The boat's own (profile
    `route_limits`) and this race's override (race `route_limits`: a number replaces the boat's,
-   "off" turns it off, blank keeps the boat's). Blank everywhere = no limits. Shown in Gameplan
-   "Boat & charts"; the route says which limit shaped it (rlResultNote). */
+   "off" turns it off, blank keeps the boat's). Blank everywhere = no limits. Shown in Boat >
+   Profile & limits; the route says which limit shaped it (rlResultNote). */
 const RL_ROWS = [   // [label, key, max allowed]
   ["Upwind min (kn)", "min_tws_up_kn", 80], ["Upwind max (kn)", "max_tws_up_kn", 80],
   ["Downwind min (kn)", "min_tws_down_kn", 80], ["Downwind max (kn)", "max_tws_down_kn", 80],
@@ -65,7 +65,7 @@ async function rlSaveBoat() {
   const lim = rlCollect("rlB_", false);
   if (!lim) { rlSay("Out of range. Not saved."); return; }
   if (!(await rlPost("/api/boats/" + encodeURIComponent(Opt.activeBoat) + "/route-limits", lim))) return;
-  await reloadBoats(); renderGameplan();
+  await reloadBoats(); renderBoatFields();
 }
 
 async function rlSaveRace() {
@@ -75,7 +75,7 @@ async function rlSaveRace() {
   if (!(await rlPost("/api/races/" + encodeURIComponent(Opt.def.race_id) + "/route-limits", lim))) return;
   // the race held in memory takes them too (the server keeps its own on other saves)
   if (Object.keys(lim).length) Opt.def.route_limits = lim; else delete Opt.def.route_limits;
-  renderGameplan();
+  renderBoatFields();
 }
 
 // Under the route: what the limits did, in a line (a broken one is already in the notes above)
