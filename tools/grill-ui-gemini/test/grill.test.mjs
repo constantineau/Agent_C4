@@ -16,7 +16,7 @@ test("model tiers and prices are Tramp's", () => {
   assert.equal(resolveModel("strong"), "gemini-4-argon");
   assert.equal(resolveModel(undefined), "gemini-4-argon");
   assert.equal(costUsd("gemini-3.5-flash-lite", 1e6, 1e6), 2.8);
-  assert.equal(costUsd("gemini-unknown", 1e6, 0), 2.0); // unknown: priced like the strongest
+  assert.equal(costUsd("gemini-unknown", 1e6, 0), 4.0); // unknown: priced like the strongest
 });
 
 test(".env reading: exported first, then the first file that has it", () => {
@@ -38,8 +38,8 @@ test("a cap of 0 makes no call; a call's output is capped to what's left", async
   const stub = { countInput: async () => 2000, grill: async (a) => (calls.push(a), { text: "{}", usage: { input: 2000, output: 10 } }) };
   assert.equal(await budgetedCall(new CostMeter("gemini-4-argon", 0), stub, "grill", {}, { estInput: 2000, minOut: 800, maxOut: 8000 }), null);
   assert.equal(calls.length, 0);
-  // argon $2/$10 per 1M: 2000 x1.05 in = $0.0042; $0.02 cap leaves $0.0158 = 1580 out
-  await budgetedCall(new CostMeter("gemini-4-argon", 0.02), stub, "grill", {}, { estInput: 2000, minOut: 800, maxOut: 8000 });
+  // argon $4/$20 per 1M: 2000 x1.05 in = $0.0084; $0.04 cap leaves $0.0316 = 1580 out
+  await budgetedCall(new CostMeter("gemini-4-argon", 0.04), stub, "grill", {}, { estInput: 2000, minOut: 800, maxOut: 8000 });
   assert.equal(calls[0].maxOutputTokens, 1580);
 });
 

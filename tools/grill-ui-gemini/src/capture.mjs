@@ -10,6 +10,9 @@ import { SIZES } from "./screens.mjs";
 // The replay helpers live in tools/replay/rig.mjs (shared with tools/ipad-check).
 export { freePort, nearestFrame, startReplay } from "../../replay/rig.mjs";
 
+/** Headless Chromium as the captures and walks use it (software GL for the maps). */
+export const launchBrowser = () => chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+
 const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** A GET-only Bearer token for the Lab (POST /api/auth is a login, not a write). */
@@ -41,14 +44,17 @@ async function runSteps(page, steps = [], idle = true) {
 }
 
 async function newIpad(browser, size) {
-  const ctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 1, isMobile: true, hasTouch: true, userAgent: IPAD_UA });
+  const ctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 1, isMobile: true, hasTouch: true, userAgent: IPAD_UA, serviceWorkers: "block" });
   return ctx;
 }
 
-/** Guard a page: block anything that isn't a read, answer mocks, collect page errors. */
-async function guard(page, { mock = {}, blocked, errors }) {
-  page.on("pageerror", (e) => errors.push(e.message.slice(0, 300)));
-  await page.route("**/*", (route) => {
+/**
+ * Guard a browser context (every page in it, popups and new tabs too): block anything that isn't
+ * a read, answer mocks, collect page errors. Install before the first page opens.
+ */
+export async function guard(context, { mock = {}, blocked, errors }) {
+  context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message.slice(0, 300))));
+  await context.route("**/*", (route) => {
     const req = route.request();
     const url = new URL(req.url());
     if (mock[url.pathname] && req.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(mock[url.pathname]) });
@@ -65,10 +71,10 @@ async function guard(page, { mock = {}, blocked, errors }) {
  * Capture every screen. Returns the manifest rows; writes PNGs to `dir/shots/`.
  * `say` logs progress; failures of one shot are recorded and the rest go on.
  */
-export async function capture({ screens, sizes, dir, labUrl, labPassword, replayUrl, say = () => {} }) {
-  const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+export async function capture({ screens, sizes, dir, labUrl, labPassword, replayUrl, token: given, say = () => {} }) {
+  const browser = await launchBrowser();
   const rows = [];
-  let token;
+  let token = given;
   let times;
   try {
     for (const screen of screens) {
@@ -80,8 +86,8 @@ export async function capture({ screens, sizes, dir, labUrl, labPassword, replay
           const row = { screen: screen.id, state: state.id, size, file, note: state.note ?? "", blocked: [], page_errors: [] };
           const ctx = await newIpad(browser, size);
           try {
+            await guard(ctx, { mock: state.mock, blocked: row.blocked, errors: row.page_errors });
             const page = await ctx.newPage();
-            await guard(page, { mock: state.mock, blocked: row.blocked, errors: row.page_errors });
             if (screen.app === "lab") {
               if (!screen.signedOut) await ctx.addInitScript((t) => sessionStorage.setItem("c4lab.token", t), token);
               row.url = `${labUrl}/${screen.hash}`;
