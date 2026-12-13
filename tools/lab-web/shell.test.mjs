@@ -241,6 +241,45 @@ test("a boat change repaints only a page that shows the boat (not Course before 
   assert.match(app, /const repaintBoatPage = \(\) => \(activeSec === "fleet" \? [^\n]*: renderBoatFields\(\)\);/);
 });
 
+test("a top-bar boat pick from a dirty tab, then Stay: no later switch on Profile & limits", async () => {
+  const mk = () => {
+    const p = page([], [{ boat_id: "b1", name: "One" }, { boat_id: "b2", name: "Two" }]);
+    p.picked = [];
+    p.ctx.pickBoat = async (id) => { p.picked.push(id); return true; };
+    Object.assign(p.ctx.document, { createElement: () => ({}), head: { appendChild() {} } });
+    return p;
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const ok = mk();                                          // the visit goes ahead: B is switched to
+  await ok.S.pickBoatTop("b2");
+  ok.S.onSection("boat"); await tick();
+  assert.deepEqual(ok.picked, ["b2"]);
+  const stay = mk();                                        // Stay: route() says so, the pick is dropped
+  await stay.S.pickBoatTop("b2");
+  stay.S.leaveCancelled();
+  stay.S.onSection("boat"); await tick();
+  assert.deepEqual(stay.picked, [], "a later visit does not switch boats");
+  assert.match(app, /if \(!ok\) \{[^}]*Shell\.leaveCancelled\(\)/, "route() reports the Stay");
+});
+
+test("Profile & limits picks the race from a fresh list, not Gameplan's cached one", async () => {
+  const optPicked = [];
+  const ctx = {
+    document: { getElementById: () => ({ innerHTML: "" }) }, Lab: { sel: "new" },
+    Opt: { races: [{ race_id: "old" }], raceId: "old" },
+    reloadBoats: async () => {}, stale: () => true, localStorage: { getItem: () => null }, RACE_KEY: "k",
+    rememberRace: (id) => { ctx.Lab.sel = id; },
+    apiGet: async () => ({ json: async () => ({ races: [{ race_id: "old" }, { race_id: "new" }] }) }),
+    optPickRace: async (id) => { optPicked.push(id); },
+  };
+  vm.createContext(ctx);
+  vm.runInContext([fnOf(app, "pickRace"), fnOf(read("boatpage.js"), "renderBoatProfile")].join("\n")
+    + "\nthis.f = renderBoatProfile;", ctx);
+  await ctx.f();
+  assert.deepEqual(optPicked, ["new"], "the race picked now, so This race limits land on it");
+  assert.equal(ctx.Lab.sel, "new");
+});
+
 test("Find route keeps one boat line; the boat's fields are on Profile & limits", () => {
   const gp = app.slice(app.indexOf("async function renderGameplan()"), app.indexOf("updateEnsembleControl();", app.indexOf("async function renderGameplan()")));
   assert.ok(gp.includes("${optBoatSummary()}") && !gp.includes("optBoatControls()"), "summary, not the controls");

@@ -30,7 +30,8 @@ async function renderBoatProfile() {
   let races = [];
   try {
     await reloadBoats();
-    races = Opt.races || (await (await apiGet("/api/races")).json()).races || [];
+    // a fresh list, not Gameplan's cached one: a race added since must not lose the pick to an older one
+    races = (await (await apiGet("/api/races")).json()).races || [];
   } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load the boat.</div>'; return; }
   // the wind limits' "This race" column is the race picked now, held where Gameplan holds it
   const want = pickRace(races, Opt.raceId);

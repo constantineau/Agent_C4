@@ -210,7 +210,11 @@ async function route() {
     history.replaceState(null, "", routeHash);
     const ok = await confirmLeave();   // settles pending saves first; asks only if still dirty
     routeAsking = false;
-    if (!ok) { history.replaceState(null, "", routeHash); return; }
+    if (!ok) {
+      history.replaceState(null, "", routeHash);
+      if (typeof Shell !== "undefined") Shell.leaveCancelled();   // a pick waiting on this visit is off
+      return;
+    }
     history.replaceState(null, "", target);
   }
   // The Undo toast belongs to the tab it was offered on: hide it once we really leave, not when

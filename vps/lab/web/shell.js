@@ -463,6 +463,13 @@ const Shell = (function () {
     location.hash = "#boat";
   }
 
+  // route() in app.js calls this when Stay keeps the user on the tab: a boat picked in the top bar
+  // for that visit is not switched later, on some other visit to Profile & limits.
+  function leaveCancelled() {
+    S.pendingBoat = null;
+    paintBoats();
+  }
+
   function start() {
     loadRaces();
     if (typeof reloadBoats === "function") reloadBoats().catch(() => {});
@@ -476,7 +483,7 @@ const Shell = (function () {
 
   return { syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
     onSection, syncChart, toggleWide, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
-    boatsChanged, pickBoatTop, newRace };
+    boatsChanged, pickBoatTop, newRace, leaveCancelled };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Shell;
