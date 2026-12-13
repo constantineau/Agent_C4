@@ -2230,8 +2230,11 @@ function renderPolarGrid() {
 
 async function optPickRace(id, rerender = true) {
   Opt.raceId = id; rememberRace(id); Opt.courseId = null; Opt.result = null; Pb.result = null;
-  try { Opt.def = await (await apiGet("/api/races/" + encodeURIComponent(id))).json(); }
-  catch (e) { Opt.def = null; }
+  let def = null;
+  try { def = await (await apiGet("/api/races/" + encodeURIComponent(id))).json(); }
+  catch (e) { def = null; }
+  if (Opt.raceId !== id) return;   // another race was picked meanwhile: its definition stands
+  Opt.def = def;
   if (rerender) renderGameplan();
 }
 
@@ -4930,19 +4933,22 @@ function debTacticsCard(r) {
 async function renderLearnings() {
   const view = document.getElementById("view");
   view.innerHTML = '<div class="loading">Loading learnings…</div>';
+  const gen = Lab.learnGen = (Lab.learnGen || 0) + 1, late = () => gen !== Lab.learnGen;   // the last load wins
   try {
-    await reloadBoats();
-    bmLoaded(await (await apiGet("/api/crossovers")).json());
-    Opt.polarGrid = await (await apiGet("/api/polars")).json();
+    await (typeof reloadBoatsSettled === "function" ? reloadBoatsSettled() : reloadBoats());
+    const bm = await (await apiGet("/api/crossovers")).json();
+    const grid = await (await apiGet("/api/polars")).json();
+    if (late()) return;                                    // an older boat's model never lands over a newer one
+    bmLoaded(bm); Opt.polarGrid = grid;
     if (!Lab.races) Lab.races = (await (await apiGet("/api/races")).json()).races || [];
-  } catch (e) { view.innerHTML = '<div class="placeholder">Failed to load learnings.</div>'; return; }
+  } catch (e) { if (!late()) view.innerHTML = '<div class="placeholder">Failed to load learnings.</div>'; return; }
   if (!Lab.sel) pickRace(Lab.races, null);
   let fetched = false;
   if (Lab.sel && (!Lab.editDef || Lab.editDef.race_id !== Lab.sel)) {
     try { Lab.editDef = await (await apiGet("/api/races/" + encodeURIComponent(Lab.sel))).json(); fetched = true; } catch (e) {}
   }
   await learnReload();
-  if (stale("learnings")) return;
+  if (stale("learnings") || late()) return;
   // a boat-model save repaints via renderLearnings() — only a fresh load is a clean baseline
   if (fetched || !raceDirty()) markClean();
   paintLearnings();
@@ -5344,20 +5350,27 @@ function polSameRec(a, b) {
 
 async function renderPolar() {
   const view = document.getElementById("view");
+  // the last load wins; another boat's cached polar is not this boat's
+  const gen = Pol.gen = (Pol.gen || 0) + 1, late = () => gen !== Pol.gen, boat = Opt.activeBoat;
+  if (Pol.data && Pol.boat !== boat) { Pol.data = null; Opt.polarGrid = null; }
   if (!Pol.data) {
     view.innerHTML = '<div class="loading">Loading the observed polar…</div>';
     try {
-      Pol.data = await (await apiGet("/api/polar/observed")).json();
-      Pol._maxV = null;
-      Opt.polarGrid = Opt.polarGrid || (await (await apiGet("/api/polars")).json());
-    } catch (e) { view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
+      const data = await (await apiGet("/api/polar/observed")).json();
+      const grid = Opt.polarGrid || (await (await apiGet("/api/polars")).json());
+      if (late()) return;
+      Pol.data = data; Pol.boat = boat; Pol._maxV = null; Opt.polarGrid = grid;
+    } catch (e) { if (!late()) view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
   }
-  try { Pol.proposals = ((await (await apiGet("/api/learning/proposals")).json()).proposals || []); }
-  catch (e) { Pol.proposals = []; }
-  try { Pol.sources = ((await (await apiGet("/api/learning/bin-sources")).json()).sources || []); }
-  catch (e) { Pol.sources = []; }
-  try { Pol.rescore = (await (await apiGet("/api/learning/rescore/latest")).json()).run || null; }
-  catch (e) { Pol.rescore = null; }
+  let proposals, sources, rescore;
+  try { proposals = ((await (await apiGet("/api/learning/proposals")).json()).proposals || []); }
+  catch (e) { proposals = []; }
+  try { sources = ((await (await apiGet("/api/learning/bin-sources")).json()).sources || []); }
+  catch (e) { sources = []; }
+  try { rescore = (await (await apiGet("/api/learning/rescore/latest")).json()).run || null; }
+  catch (e) { rescore = null; }
+  if (late()) return;
+  Pol.proposals = proposals; Pol.sources = sources; Pol.rescore = rescore;
   if (stale("polar")) return;
   // every race teaches the model until a human says otherwise
   if (!Pol.use) {

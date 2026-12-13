@@ -181,11 +181,12 @@ async function renderSailChart() {
 }
 async function scLoad(bid) {
   SCs.bid = bid;
+  const gen = SCs.loadGen = (SCs.loadGen || 0) + 1;   // a later load (another boat) wins
   if (!bid) { document.getElementById("view").innerHTML = '<div class="placeholder">No boat. Add one in Boat > Profile &amp; limits.</div>'; return; }
   let d;
   try { d = await (await apiGet(`/api/boats/${encodeURIComponent(bid)}/sail-chart`)).json(); }
   catch (e) { d = { error: String(e) }; }
-  if (stale("sailchart")) return;
+  if (stale("sailchart") || gen !== SCs.loadGen) return;   // never an older boat's chart over the new one
   SCs.data = d;
   SCs.work = { sails: JSON.parse(JSON.stringify((d.chart && d.chart.sails) || [])) };
   SCs.clean = JSON.stringify(SCs.work);
@@ -215,12 +216,16 @@ async function scLoadVsPolar() {
 }
 async function scLoadLog() {
   if (SCs.logFor === SCs.bid) return;
-  SCs.logFor = SCs.bid; SCs.log = null;
+  const bid = SCs.bid;
+  SCs.logFor = bid; SCs.log = null;
+  let log;
   try {
     const art = await (await apiGet("/api/polar/observed")).json();
     // the observed polar is the active boat's own sailing (#320)
-    SCs.log = art.boat_id && art.boat_id !== SCs.bid ? [] : scLogDots(art.scatter, (SCs.data || {}).sails);
-  } catch (e) { SCs.log = []; }
+    log = art.boat_id && art.boat_id !== bid ? [] : scLogDots(art.scatter, (SCs.data || {}).sails);
+  } catch (e) { log = []; }
+  if (SCs.logFor !== bid || SCs.bid !== bid) return;      // switched boats meanwhile: not this boat's log
+  SCs.log = log;
   if (!stale("sailchart")) scPaintChart();
 }
 

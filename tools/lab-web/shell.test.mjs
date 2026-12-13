@@ -322,6 +322,86 @@ test("Profile & limits: a boat list read that lands after a newer switch is drop
   assert.match(read("boatpage.js"), /try \{\s*await reloadBoatsSettled\(\);/, "the page uses it");
 });
 
+// A fake API whose answers the test releases in any order: get(url) waits until answer(url, body).
+function lateApi() {
+  const waiting = {};
+  return {
+    get: (url) => new Promise((r) => { (waiting[url] = waiting[url] || []).push(r); }),
+    answer: (url, body, last = false) => {
+      const q = waiting[url] || [], r = last ? q.pop() : q.shift();
+      assert.ok(r, "a request for " + url); r({ ok: true, json: async () => body });
+    },
+  };
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test("late answers: race A's definition landing after race B was picked is dropped", async () => {
+  const api = lateApi();
+  const ctx = { Opt: {}, Pb: {}, rememberRace: () => {}, renderGameplan: () => {}, encodeURIComponent, apiGet: api.get };
+  vm.createContext(ctx);
+  vm.runInContext(fnOf(app, "optPickRace") + "\nthis.f = optPickRace;", ctx);
+  const a = ctx.f("A", false), b = ctx.f("B", false);
+  await flush();
+  api.answer("/api/races/B", { race_id: "B" }); await b;
+  api.answer("/api/races/A", { race_id: "A" }); await a;
+  assert.equal(ctx.Opt.def.race_id, "B", "This race limits edit race B");
+});
+
+test("late answers: an older boat's sail chart never replaces the new boat's", async () => {
+  const api = lateApi();
+  let painted = 0;
+  const ctx = { SCs: { ov: {} }, stale: () => false, scPaint: () => { painted++; }, encodeURIComponent, apiGet: api.get,
+    document: { getElementById: () => ({}) } };
+  vm.createContext(ctx);
+  vm.runInContext(fnOf(read("sailchart.js"), "scLoad") + "\nthis.f = scLoad;", ctx);
+  const a = ctx.f("A"), b = ctx.f("B");
+  await flush();
+  api.answer("/api/boats/B/sail-chart", { chart: { sails: [{ name: "B1" }] } }); await b;
+  api.answer("/api/boats/A/sail-chart", { chart: { sails: [{ name: "A1" }] } }); await a;
+  assert.equal(ctx.SCs.bid, "B");
+  assert.equal(ctx.SCs.work.sails[0].name, "B1", "the editor holds B's chart");
+  assert.equal(JSON.parse(ctx.SCs.clean).sails[0].name, "B1", "and B's baseline");
+  assert.equal(painted, 1);
+});
+
+test("late answers: Sail settings drops an older boat's model", async () => {
+  const api = lateApi();
+  const loaded = [];
+  const ctx = { Lab: { races: [], sel: null }, Opt: {}, apiGet: api.get, reloadBoatsSettled: async () => {},
+    bmLoaded: (m) => loaded.push(m.boat_id), pickRace: () => null, learnReload: async () => {}, stale: () => false,
+    raceDirty: () => false, markClean: () => {}, paintLearnings: () => {}, document: { getElementById: () => ({}) } };
+  vm.createContext(ctx);
+  vm.runInContext(fnOf(app, "renderLearnings") + "\nthis.f = renderLearnings;", ctx);
+  const a = ctx.f(); await flush();                       // boat A's load is out
+  const b = ctx.f(); await flush();                       // the switch to B reloads the tab
+  api.answer("/api/crossovers", { boat_id: "A" });
+  api.answer("/api/crossovers", { boat_id: "B" }); await flush();
+  api.answer("/api/polars", {}); await flush();           // A's second read comes back after B's first
+  api.answer("/api/polars", {});
+  await Promise.all([a, b]);
+  assert.deepEqual(loaded, ["B"], "only B's model is the form's baseline");
+});
+
+test("late answers: Polar reloads for another boat, and an older load is dropped", async () => {
+  const api = lateApi();
+  const ctx = { Opt: { activeBoat: "A" }, Pol: { data: { boat_id: "A", tws_buckets: [], cells: [] }, boat: "A" },
+    apiGet: api.get, stale: () => false, paintPolar: () => {}, polUseKey: (r) => r, document: { getElementById: () => ({}) } };
+  vm.createContext(ctx);
+  vm.runInContext(fnOf(app, "renderPolar") + "\nthis.f = renderPolar;", ctx);
+  ctx.Opt.activeBoat = "B";                               // switched: A's cached polar must go
+  const first = ctx.f(); await flush();
+  const second = ctx.f(); await flush();
+  const obs = (id) => ({ boat_id: id, tws_buckets: [], cells: [] });
+  api.answer("/api/polar/observed", obs("B-new"), true); await flush();   // the second load's answer first
+  api.answer("/api/polars", {}); await flush();
+  for (const u of ["/api/learning/proposals", "/api/learning/bin-sources", "/api/learning/rescore/latest"]) { api.answer(u, {}); await flush(); }
+  await second;
+  api.answer("/api/polar/observed", obs("B-old"));          // the first load's, late
+  await first;
+  assert.equal(ctx.Pol.data.boat_id, "B-new", "the last load's polar");
+  assert.equal(ctx.Pol.boat, "B");
+});
+
 test("Find route keeps one boat line; the boat's fields are on Profile & limits", () => {
   const gp = app.slice(app.indexOf("async function renderGameplan()"), app.indexOf("updateEnsembleControl();", app.indexOf("async function renderGameplan()")));
   assert.ok(gp.includes("${optBoatSummary()}") && !gp.includes("optBoatControls()"), "summary, not the controls");
