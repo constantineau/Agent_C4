@@ -41,16 +41,31 @@
       <a href="#monitor" data-mode="live">Live</a>
       <a href="#debrief" data-mode="debrief">Debrief</a>
     </nav>
+    <div id="topTime" class="toptime" hidden>
+      <label for="topRange">Forecast</label>
+      <input type="range" id="topRange" min="0" max="0" step="1" value="0" oninput="Shell.setFrame(this.value)">
+      <b id="topTimeLbl" class="toptime-lbl"></b>
+    </div>
     <div class="topbar-gap"></div>
+    <div id="modelAges" class="ages" aria-label="Weather used" hidden></div>
     <button id="themeBtn" class="ghost" type="button">Dusk</button>
     <button class="ghost" onclick="logout()">Sign out</button>
   </header>
 
   <div class="shell">
     <section id="chart" class="chart" aria-label="Chart">
-      <div id="chartEmpty" class="chart-empty">No route yet. Run one in Route.</div>
-      <div id="optMap" class="chart-map routemap"></div>
-      <div id="monMap" class="chart-map routemap"></div>
+      <div class="chart-stage">
+        <div id="chartEmpty" class="chart-empty">No race yet. Add one in Prep.</div>
+        <div id="baseMap" class="chart-map routemap"></div>
+        <div id="optMap" class="chart-map routemap"></div>
+        <div id="monMap" class="chart-map routemap"></div>
+      </div>
+      <div class="chart-read">
+        <span id="chartScale" class="chart-scale" hidden><i></i><span></span></span>
+        <span class="muted">Pointer</span>
+        <span id="chartPtr" class="chart-ptr" aria-live="off"></span>
+      </div>
+      <div id="chartStrip" class="chart-strip" hidden></div>
     </section>
     <aside id="pane" class="pane">
       <div class="pane-head">
@@ -95,6 +110,7 @@
   <script src="/plume.js"></script>
   <script src="/monitor-geo.js"></script>
   <script src="/app.js"></script>
+  <script src="/chartread.js"></script>
   <script src="/shell.js"></script>
   <script src="/safetychecks.js"></script>
   <script src="/modelcorr.js"></script>

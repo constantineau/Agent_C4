@@ -1,0 +1,107 @@
+// What the chart reads out (redesign U2 part b, #372): number strip, scale bar, pointer and model
+// ages, in vps/lab/web/chartread.js. Run: node --test tools/lab-web/chart_read.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const web = path.join(here, "..", "..", "vps", "lab", "web");
+const read = (f) => fs.readFileSync(path.join(web, f), "utf8");
+function cr() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(read("chartread.js") + "\nthis.C = ChartRead;", ctx);
+  return ctx.C;
+}
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
+
+// Due north at 6 kn: 0.1° of latitude = 6 nm in an hour. Wind from 045 (stbd, 45° off the bow).
+const T0 = 1_800_000_000;
+const grid = { step_deg: 0.5, times: [T0, T0 + 3600],
+  frames: [[{ lat: 45, lon: -83, tws: 12, twd: 45 }, { lat: 45.5, lon: -83, tws: 14, twd: 50 }],
+           [{ lat: 45, lon: -83, tws: 16, twd: 315 }, { lat: 45.5, lon: -83, tws: 18, twd: 320 }]] };
+const R = { path: [{ lat: 45, lon: -83, t: T0 }, { lat: 45.1, lon: -83, t: T0 + 3600 }, { lat: 45.2, lon: -83, t: T0 + 7200 }],
+  legs: [{ to: "Mark A", eta_epoch: T0 + 3600, sail: "J2" }, { to: "Finish", eta_epoch: T0 + 7200, sail: "A2", reef: 1 }],
+  wind_grid: grid };
+
+test("lat/lon in degrees and decimal minutes", () => {
+  const C = cr();
+  assert.equal(C.fmtLatLon(44.035, -82.5233), "44°02.1′N 082°31.4′W");
+  assert.equal(C.fmtLatLon(-33.5, 151.25), "33°30.0′S 151°15.0′E");
+  assert.equal(C.fmtLatLon(10.99999, 0), "11°00.0′N 000°00.0′E", "59.99′ rounds up a degree");
+  assert.equal(C.fmtLatLon(0, 190), "00°00.0′N 170°00.0′W", "past the dateline");
+  assert.equal(C.fmtLatLon(null, 1), "");
+});
+
+test("position and segment at a time", () => {
+  const C = cr();
+  const p = C.posAt(R.path, T0 + 1800);
+  near(p.lat, 45.05, 1e-9, "halfway up the first segment");
+  assert.equal(C.posAt(R.path, T0 - 100).lat, 45, "before the start: the start");
+  assert.equal(C.posAt(R.path, T0 + 99999).lat, 45.2, "after the finish: the finish");
+  assert.equal(C.posAt([], T0), null);
+});
+
+test("forecast wind at a point: nearest grid point of the frame at or before t", () => {
+  const C = cr();
+  assert.deepEqual({ ...C.windAt(grid, T0 + 10, 45.1, -83) }, { tws: 12, twd: 45 });
+  assert.deepEqual({ ...C.windAt(grid, T0 + 3700, 45.4, -83) }, { tws: 18, twd: 320 });
+  assert.equal(C.windAt(grid, T0, 50, -83), null, "off the grid");
+  assert.equal(C.windAt(null, T0, 45, -83), null);
+});
+
+test("the number strip: speed, wind, TWA side, sail, next mark", () => {
+  const C = cr();
+  const s = C.stripAt(R, T0 + 1800);
+  near(s.sog, 6, 0.01, "speed");
+  near(s.hdg, 0, 0.01, "heading north");
+  assert.equal(s.tws, 12); assert.equal(s.twd, 45);
+  near(s.twa, 45, 0.01, "TWA"); assert.equal(s.side, "stbd");
+  near(s.vmg, 6 * Math.cos(Math.PI / 4), 0.01, "VMG");
+  assert.equal(s.sail, "J2"); assert.equal(s.mark, "Mark A"); assert.equal(s.eta, T0 + 3600);
+  near(s.toMarkNm, 3, 0.01, "3 nm to the mark");
+  const s2 = C.stripAt(R, T0 + 5400);                 // second leg, wind from 315: port
+  assert.equal(s2.side, "port"); near(s2.twa, 45, 0.01, "TWA on port");
+  assert.equal(s2.sail, "A2 +1"); assert.equal(s2.mark, "Finish");
+  assert.equal(C.stripAt({ path: [] }, T0), null, "no route, no strip");
+});
+
+test("scale bar: a round distance no wider than asked", () => {
+  const C = cr();
+  const sb = C.scaleBar(185.2, 120);                  // 0.1 nm per px -> 12 nm fits, 10 nm is the round one
+  assert.equal(sb.label, "10 nm"); assert.equal(sb.px, 100);
+  assert.equal(C.scaleBar(9.26, 120).label, "0.5 nm");
+  assert.equal(C.scaleBar(0, 120), null);
+});
+
+test("model ages: run hour, hours old, newest first; notes and junk skipped", () => {
+  const C = cr();
+  const now = Date.UTC(2026, 11, 13, 12) / 1000;
+  const a = C.modelAges({ windfield: { models: [
+    { model: "gfs", cycle: "2026-12-13 00Z" }, { model: "hrrr", cycle: "2026-12-13 11Z" },
+    { model: "ecmwf", note: "no data" }, { model: "icon", cycle: "bad" }] } }, now);
+  assert.deepEqual(a.map((x) => x.model), ["HRRR", "GFS", "ICON"]);
+  assert.equal(a[0].run, "11Z"); near(a[0].hours, 1, 1e-9, "HRRR age");
+  assert.equal(a[1].hours, 12);
+  assert.equal(a[2].hours, null);
+  assert.equal(C.fmtAge(0.5), "under 1 h old");
+  assert.equal(C.fmtAge(9.4), "9 h old");
+  assert.equal(C.fmtAge(170), "7 days old");
+  assert.deepEqual([...C.modelAges({}, now)], []);
+});
+
+test("wiring: the chart has the strip, scale, pointer, slider and the map before a route", () => {
+  const html = read("index.html");
+  for (const id of ["chartStrip", "chartScale", "chartPtr", "topRange", "modelAges", "baseMap"]) {
+    assert.ok(html.includes(`id="${id}"`), id);
+  }
+  assert.ok(html.indexOf('src="/chartread.js"') < html.indexOf('src="/shell.js"'), "chartread.js before shell.js");
+  const shell = read("shell.js");
+  assert.match(shell, /MapView\.addLayer\("chart-readout"/, "the readout rides the map layer hook");
+  assert.match(shell, /MapView\.onTime\(/, "and the time hook");
+  assert.match(shell, /MapView\.addMenuItem\("copy-position"/, "and the map menu");
+  assert.match(shell, /drawCourseMap\("baseMap"/, "the course before any route");
+});

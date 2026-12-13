@@ -745,6 +745,43 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
   .topbar { gap: 10px; }
   .brand .wl { display: none; }
   .race-pick { flex: 1 1 140px; }
-  .chart { height: 45vh; min-height: 280px; }
   #paneWide { display: none; }
+}
+/* part b: forecast slider + model ages (top bar), scale, pointer and the number strip (under the chart) */
+.toptime { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 220px; max-width: 520px; }
+.toptime label { color: var(--muted); }
+.toptime input[type=range] { flex: 1; min-width: 80px; accent-color: var(--accent); height: 28px; }
+.toptime-lbl { min-width: 84px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.toptime[hidden], .ages[hidden] { display: none; }
+.ages { display: flex; gap: 6px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
+.ages .age { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 14px;
+  background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+.ages .age i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.ages .age.old i { background: var(--watch); }
+.chart { display: flex; flex-direction: column; }
+.chart-stage { position: relative; flex: 1; min-height: 0; }
+.chart-read { flex: none; display: flex; align-items: center; gap: 14px; min-height: 36px; padding: 4px 14px;
+  background: var(--panel); border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow: hidden; }
+.chart-scale { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.chart-scale[hidden] { display: none; }
+.chart-scale i { display: inline-block; height: 8px; border: 2px solid var(--ink); border-top: 0; }
+.chart-ptr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-strip { flex: none; display: flex; overflow-x: auto; background: var(--panel); border-top: 1px solid var(--line);
+  scrollbar-width: thin; }
+.chart-strip[hidden] { display: none; }
+.cs-cell { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 6px 14px;
+  min-width: 92px; font-variant-numeric: tabular-nums; }
+.cs-cell span { color: var(--muted); white-space: nowrap; }
+.cs-cell b { font-size: 18px; font-weight: 600; white-space: nowrap; }
+.cs-cell:first-child { border-right: 1px solid var(--line); }
+@media (max-width: 1180px) { .ages .age:nth-child(n+3) { display: none; } }
+@media (max-width: 899px) {
+  .chart-stage { height: 45vh; min-height: 280px; flex: none; }
+  .toptime { order: 5; flex-basis: 100%; max-width: none; }
+  .ages { order: 6; }
+}
+@media (min-width: 900px) and (max-width: 1500px) {
+  .brand .wl { display: none; }
+  .race-pick { max-width: 210px; }
+  .ages .age:nth-child(n+2) { display: none; }
 }

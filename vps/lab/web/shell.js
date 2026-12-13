@@ -6,7 +6,12 @@
    the hash (#gameplan etc.), so every old link and bookmark lands in the right mode and pane.
 
    The route map (MapView, #optMap) and the Monitor map (#monMap) now draw on the chart instead of
-   inside their tab. The chart shows the Monitor map in Live and the route map in the other modes.
+   inside their tab. The chart shows the Monitor map in Live and the route map in the other modes;
+   before any route it shows the race's course (#baseMap, drawn like Course & Marks).
+
+   Under the chart: a scale bar, the pointer (lat/lon, and the forecast wind there on a route) and
+   the number strip (the boat on the route at the route time). In the top bar: the forecast time
+   slider and how old each weather model run is. The numbers come from chartread.js.
 
    The top part (MODES .. paneWide) is plain logic with no DOM, so node tests can load it
    (tools/lab-web/shell.test.mjs). */
@@ -44,7 +49,7 @@ const Shell = (function () {
   }
 
   // ---- the page (browser only) ----
-  const S = { sec: null, races: null, loading: null };
+  const S = { sec: null, races: null, loading: null, show: null, baseKey: null, defs: null };
 
   function load(key) {
     try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { return {}; }
@@ -90,10 +95,156 @@ const Shell = (function () {
     const mode = document.body.dataset.mode;
     if (!mode) return;
     let show = chartFor(mode);
-    if (show === "optMap" && !routeShown()) show = null;
+    if (show === "optMap" && !routeShown()) show = "baseMap";
+    S.show = show;
     document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
     const empty = $("chartEmpty");
-    if (empty) empty.textContent = mode === "live" ? "No live picture yet." : "No route yet. Run one in Route.";
+    if (empty) empty.textContent = mode === "live" ? "No live picture yet." : "No race yet. Add one in Prep.";
+    if (show === "baseMap") drawBase();
+    paintTop(); paintStrip(); paintScale(); pointer(null);
+  }
+
+  // ---- the map before any route: the picked race's course ----
+  // The race as the Lab has it now: the one being edited, else the one Gameplan loaded, else fetched.
+  async function raceDef(id) {
+    if (typeof Lab !== "undefined" && Lab.editDef && Lab.editDef.race_id === id) return Lab.editDef;
+    if (typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id) return Opt.def;
+    S.defs = S.defs || {};
+    if (!S.defs[id]) {
+      try { S.defs[id] = await (await apiGet("/api/races/" + encodeURIComponent(id))).json(); }
+      catch (e) { return null; }
+    }
+    return S.defs[id];
+  }
+  function hasPositions(c) {
+    const fin = ((c.finish || {}).points || []).some((p) => p && p.lat != null);
+    return !!((c.start && c.start.lat != null) || (c.marks || []).some((m) => m.lat != null) || fin);
+  }
+  async function drawBase() {
+    const id = typeof Lab !== "undefined" ? Lab.sel : null;
+    const empty = $("chartEmpty");
+    const d = id ? await raceDef(id) : null;
+    if (S.show !== "baseMap" || (typeof Lab !== "undefined" && Lab.sel !== id)) return;   // moved on meanwhile
+    const cs = (d && d.courses) || [];
+    const want = typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.courseId : null;
+    const c = cs.find((x) => x.id === want) || cs[0] || null;
+    const ok = !!(c && hasPositions(c));
+    const el = $("baseMap");
+    if (el) el.classList.toggle("on", ok);
+    if (!ok) {
+      if (empty && d) empty.textContent = "No marks placed yet. Add them in Prep, Course & Marks.";
+      return;
+    }
+    const key = id + "|" + JSON.stringify(c);
+    if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) return;
+    S.baseKey = key;
+    drawCourseMap("baseMap", c, []);                         // app.js: the Course & Marks drawing
+    bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
+    pointer(null);
+    setTimeout(paintScale, 120);
+  }
+
+  // ---- what the chart reads out (chartread.js) ----
+  const Read = { routeMap: null, R: null, t: null, bound: typeof WeakSet !== "undefined" ? new WeakSet() : null };
+  function activeMap() {
+    if (S.show === "optMap") return Read.routeMap;
+    if (S.show === "baseMap") return (typeof Lab !== "undefined" && Lab._courseMaps && Lab._courseMaps.baseMap) || null;
+    if (S.show === "monMap") return (typeof Mon !== "undefined" && Mon.map) || null;
+    return null;
+  }
+  function bindMap(map) {
+    if (!map || !Read.bound || Read.bound.has(map)) return;
+    Read.bound.add(map);
+    map.on("mousemove click", (e) => { if (map === activeMap()) pointer(e.latlng); });
+    map.on("mouseout", () => { if (map === activeMap()) pointer(null); });
+    map.on("zoomend moveend resize", () => { if (map === activeMap()) paintScale(); });
+  }
+  // The race's own clock when it has a time zone, else this browser's.
+  function fmtT(t) {
+    if (t == null) return "";
+    const tz = typeof optTz === "function" ? optTz() : "";
+    const o = { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false };
+    try { return new Intl.DateTimeFormat([], tz ? Object.assign({ timeZone: tz }, o) : o).format(new Date(t * 1000)); }
+    catch (e) { return new Intl.DateTimeFormat([], o).format(new Date(t * 1000)); }
+  }
+  const kn = (v) => (v == null ? "–" : v.toFixed(1) + " kn");
+  function pointer(ll) {
+    const el = $("chartPtr");
+    if (!el) return;
+    if (!ll) { el.textContent = activeMap() ? "Move over the chart, or tap it" : ""; return; }
+    let txt = ChartRead.fmtLatLon(ll.lat, ll.lng);
+    if (S.show === "optMap" && Read.R && Read.R.wind_grid) {
+      const w = ChartRead.windAt(Read.R.wind_grid, Read.t, ll.lat, ll.lng);
+      if (w) txt += " · wind " + Math.round(w.tws) + " kn " + ChartRead.fmtDeg(w.twd) + (Read.t != null ? " at " + fmtT(Read.t) : "");
+    }
+    el.textContent = txt;
+  }
+  function paintScale() {
+    const box = $("chartScale"), map = activeMap();
+    if (!box) return;
+    let sb = null;
+    try {
+      const size = map && map.getSize();
+      if (size && size.x > 0) {
+        const y = size.y / 2, x0 = Math.max(0, size.x / 2 - 50);
+        const m = map.distance(map.containerPointToLatLng([x0, y]), map.containerPointToLatLng([x0 + 100, y])) / 100;
+        sb = ChartRead.scaleBar(m, 120);
+      }
+    } catch (e) { sb = null; }
+    box.hidden = !sb;
+    if (sb) { box.querySelector("i").style.width = sb.px + "px"; box.querySelector("span").textContent = sb.label; }
+  }
+  // The number strip: the boat on the route at the route time.
+  function paintStrip() {
+    const el = $("chartStrip");
+    if (!el) return;
+    const st = S.show === "optMap" && Read.R && Read.t != null ? ChartRead.stripAt(Read.R, Read.t) : null;
+    el.hidden = !st;
+    if (!st) { el.innerHTML = ""; return; }
+    const cell = (k, v) => `<div class="cs-cell"><span>${esc(k)}</span><b>${esc(v == null || v === "" ? "–" : v)}</b></div>`;
+    el.innerHTML = cell("On the route", fmtT(st.t)) + cell("Speed", kn(st.sog)) + cell("TWS", kn(st.tws))
+      + cell("TWD", st.twd == null ? null : ChartRead.fmtDeg(st.twd))
+      + cell("TWA", st.twa == null ? null : Math.round(st.twa) + "°" + (st.side ? " " + st.side : ""))
+      + cell("VMG", kn(st.vmg)) + cell("Sail", st.sail)
+      + cell(st.mark ? "To " + st.mark : "To mark", st.toMarkNm == null ? null : st.toMarkNm.toFixed(1) + " nm")
+      + cell("At mark", fmtT(st.eta));
+  }
+  // The top bar: forecast time slider and model ages, while the chart shows a route.
+  function paintTop() {
+    const on = S.show === "optMap" && Read.R;
+    const times = on ? ((Read.R.wind_grid || {}).times || []) : [];
+    const box = $("topTime"), rng = $("topRange"), lbl = $("topTimeLbl");
+    if (box) box.hidden = times.length < 2;
+    if (rng && times.length >= 2) {
+      rng.max = String(times.length - 1);
+      const k = Read.t == null ? 0 : ChartRead.frameAt(Read.R.wind_grid, Read.t);
+      if (+rng.value !== k) rng.value = String(k);
+      if (lbl) lbl.textContent = fmtT(times[k]);
+    }
+    const ages = $("modelAges");
+    if (!ages) return;
+    const list = on ? ChartRead.modelAges(Read.R, Date.now() / 1000) : [];
+    ages.hidden = !list.length;
+    ages.innerHTML = list.map((a) => `<span class="age${a.hours != null && a.hours > 12 ? " old" : ""}" title="${esc(a.model + " " + a.cycle)}"><i></i>${esc(a.model)} ${esc(a.run)} · ${esc(ChartRead.fmtAge(a.hours))}</span>`).join("");
+  }
+  function setFrame(v) { if (typeof MapView !== "undefined") MapView.setFrame(+v); }
+
+  if (typeof MapView !== "undefined") {
+    // No label: always on, no checkbox. It draws nothing; it hands the readout the map and result.
+    MapView.addLayer("chart-readout", { build(map, R, info) {
+      Read.routeMap = map; Read.R = R; Read.t = info ? info.t : null;
+      bindMap(map); paintTop(); paintStrip(); setTimeout(paintScale, 120);
+      return null;
+    } });
+    MapView.onTime((t, source) => {
+      if (source !== "route") return;
+      Read.t = t; paintTop(); paintStrip();
+    });
+    MapView.addMenuItem("copy-position", { label: "Copy position", run(lat, lon) {
+      const txt = ChartRead.fmtLatLon(lat, lon);
+      try { navigator.clipboard.writeText(txt); } catch (e) { /* no clipboard: the readout shows it */ }
+      pointer({ lat, lng: lon });
+    } });
   }
 
   function setWide(wide) {
@@ -154,10 +305,18 @@ const Shell = (function () {
     route();
   }
 
-  function start() { loadRaces(); }
+  function start() {
+    loadRaces();
+    // the Monitor redraws its map every 30 s: pick up the new one for the readout and scale
+    const chart = $("chart");
+    if (chart) chart.addEventListener("pointermove", () => { const m = activeMap(); if (m) bindMap(m); }, { passive: true });
+    setInterval(() => { if (!document.hidden && S.show === "monMap") { bindMap(activeMap()); paintScale(); } }, 3000);
+    // Gameplan's course picker changes which course the chart shows before a route
+    document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
+  }
 
   return { MODES, modeOf, tabsOf, tabFor, chartFor, paneWide, onSection, syncChart, toggleWide,
-    pickRace, raceChanged, loadRaces, start };
+    pickRace, raceChanged, loadRaces, setFrame, start };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Shell;
