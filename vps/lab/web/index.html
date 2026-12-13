@@ -30,28 +30,65 @@
     </form>
   </div>
 
+  <!-- chart-first shell (redesign U2, #372; shell.js): top bar, the chart, and a pane on the right.
+       Each old tab lives in one of four modes and shows in the pane; the hash still picks the tab. -->
   <header class="topbar">
     <div class="brand"><span class="mark">C4</span><span class="wl">Performance&nbsp;Lab</span></div>
-    <nav class="tabs" id="tabs">
-      <a href="#races" data-phase="prep">Races</a>
-      <a href="#venue" data-phase="prep">Venue study</a>
-      <a href="#course" data-phase="prep">Course &amp; Marks</a>
-      <a href="#rules" data-phase="prep">Rules &amp; Checklist</a>
-      <a href="#fleet" data-phase="prep">Fleet</a>
-      <a href="#learnings" data-phase="prep">Learnings</a>
-      <a href="#sailchart" data-phase="prep">Sail chart</a>
-      <a href="#gameplan" data-phase="prep">Gameplan</a>
-      <a href="#deploy" data-phase="prep">Lock-in &amp; Deploy</a>
-      <a href="#monitor" data-phase="race">Monitor</a>
-      <a href="#debrief" data-phase="debrief">Debrief</a>
-      <a href="#polar" data-phase="debrief">Polar</a>
-      <a href="#router" data-phase="debrief">Router check</a>
+    <select id="shellRace" class="race-pick" aria-label="Race" hidden onchange="Shell.pickRace(this.value)"></select>
+    <nav class="modes" id="modes" aria-label="Mode">
+      <a href="#races" data-mode="prep">Prep</a>
+      <a href="#gameplan" data-mode="route">Route</a>
+      <a href="#monitor" data-mode="live">Live</a>
+      <a href="#debrief" data-mode="debrief">Debrief</a>
     </nav>
+    <div id="topTime" class="toptime" hidden>
+      <label for="topRange">Forecast</label>
+      <input type="range" id="topRange" min="0" max="0" step="1" value="0" oninput="Shell.setFrame(this.value)">
+      <b id="topTimeLbl" class="toptime-lbl"></b>
+    </div>
+    <div class="topbar-gap"></div>
+    <div id="modelAges" class="ages" aria-label="Weather used" hidden></div>
     <button id="themeBtn" class="ghost" type="button">Dusk</button>
     <button class="ghost" onclick="logout()">Sign out</button>
   </header>
 
-  <main id="view"><div class="loading">Loading…</div></main>
+  <div class="shell">
+    <section id="chart" class="chart" aria-label="Chart">
+      <div class="chart-stage">
+        <div id="chartEmpty" class="chart-empty">No race yet. Add one in Prep.</div>
+        <div id="baseMap" class="chart-map routemap"></div>
+        <div id="optMap" class="chart-map routemap"></div>
+        <div id="monMap" class="chart-map routemap"></div>
+      </div>
+      <div id="chartRead" class="chart-read" hidden>
+        <span id="chartScale" class="chart-scale" hidden><i></i><span></span></span>
+        <span class="muted">Pointer</span>
+        <span id="chartPtr" class="chart-ptr" aria-live="off"></span>
+      </div>
+      <div id="chartStrip" class="chart-strip" hidden></div>
+    </section>
+    <aside id="pane" class="pane">
+      <div class="pane-head">
+        <nav class="tabs" id="tabs">
+          <a href="#races" data-phase="prep" data-mode="prep">Races</a>
+          <a href="#venue" data-phase="prep" data-mode="prep">Venue study</a>
+          <a href="#course" data-phase="prep" data-mode="prep">Course &amp; Marks</a>
+          <a href="#rules" data-phase="prep" data-mode="prep">Rules &amp; Checklist</a>
+          <a href="#fleet" data-phase="prep" data-mode="prep">Fleet</a>
+          <a href="#learnings" data-phase="prep" data-mode="prep">Learnings</a>
+          <a href="#sailchart" data-phase="prep" data-mode="prep">Sail chart</a>
+          <a href="#gameplan" data-phase="prep" data-mode="route">Gameplan</a>
+          <a href="#deploy" data-phase="prep" data-mode="route">Lock-in &amp; Deploy</a>
+          <a href="#monitor" data-phase="race" data-mode="live">Monitor</a>
+          <a href="#debrief" data-phase="debrief" data-mode="debrief">Debrief</a>
+          <a href="#polar" data-phase="debrief" data-mode="debrief">Polar</a>
+          <a href="#router" data-phase="debrief" data-mode="debrief">Router check</a>
+        </nav>
+        <button id="paneWide" class="ghost mini" type="button" aria-controls="pane" onclick="Shell.toggleWide()">Wider</button>
+      </div>
+      <main id="view"><div class="loading">Loading…</div></main>
+    </aside>
+  </div>
 
   <!-- a new Lab build is out (#325, app.js checkWebVersion): one tap reloads -->
   <button id="verbar" class="verbar" hidden onclick="location.reload()">New version. Reload</button>
@@ -76,6 +113,8 @@
   <script src="/plume.js"></script>
   <script src="/monitor-geo.js"></script>
   <script src="/app.js"></script>
+  <script src="/chartread.js"></script>
+  <script src="/shell.js"></script>
   <script src="/safetychecks.js"></script>
   <script src="/modelcorr.js"></script>
   <script src="/venuestudy.js"></script>

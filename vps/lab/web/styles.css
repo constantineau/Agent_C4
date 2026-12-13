@@ -734,3 +734,116 @@ table.rs-table tr.rs-row td { height: var(--tap); }
 table.rs-table th { position: sticky; top: 0; background: var(--panel2); }
 table.rs-table tr.on td { background: var(--panel2); font-weight: 600; }
 .rs-meteo { display: block; margin: var(--sp-4) 0; }
+/* ---------- chart-first shell (redesign U2, #372; shell.js) ----------
+   Top bar (race, mode) · the chart, full bleed · a pane on the right that holds the tab. Wide
+   screens: one screen, the pane scrolls on its own. Narrow (iPad upright): chart on top, pane under. */
+.race-pick { flex: 0 1 auto; max-width: 340px; min-width: 140px; height: 40px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font: 600 var(--fs-body) var(--font-body); }
+.modes { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.modes a { display: flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 8px;
+  color: var(--muted); text-decoration: none; font-weight: 500; white-space: nowrap; }
+.modes a:hover { color: var(--ink); }
+.modes a.active { background: var(--panel2); color: var(--ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); }
+.topbar-gap { flex: 1; }
+.chart { position: relative; background: var(--bg); overflow: hidden; }
+.chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 24px; text-align: center; color: var(--muted); }
+.chart .chart-map { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border: 0; border-radius: 0;
+  visibility: hidden; z-index: 1; }
+.chart .chart-map.on { visibility: visible; z-index: 2; }
+.chart .chart-map:not(.leaflet-container) { background: transparent; }
+.pane { background: var(--bg); min-width: 0; }
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 14px; background: var(--panel);
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.pane-head .tabs { order: 0; flex-basis: auto; }
+.pane-head .tabs a[data-phase="race"], .pane-head .tabs a[data-phase="debrief"] {
+  margin-left: 0; padding-left: 11px; border-left: 0; }
+.pane-head .tabs.one a.active { box-shadow: none; }
+.pane-head .ghost { flex: none; white-space: nowrap; }
+.pane main { max-width: none; margin: 0; padding: 14px 14px 72px; }
+.pane .opt-cockpit { grid-template-columns: minmax(0, 1fr); }
+.pane .cockpit-rail { max-height: none; overflow: visible; }
+@media (min-width: 900px) {
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  .topbar { flex: none; flex-wrap: nowrap; }
+  .shell { flex: 1; min-height: 0; display: flex; }
+  .chart { flex: 1; min-width: 0; }
+  .pane { flex: none; width: 460px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); }
+  .pane.wide { width: max(460px, calc(100% - 380px)); }
+}
+@media (max-width: 899px) {
+  .topbar { gap: 10px; }
+  .brand .wl { display: none; }
+  .race-pick { flex: 1 1 140px; }
+  #paneWide { display: none; }
+}
+/* part b: forecast slider + model ages (top bar), scale, pointer and the number strip (under the chart) */
+.toptime { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 220px; max-width: 520px; }
+.toptime label { color: var(--muted); }
+.toptime input[type=range] { flex: 1; min-width: 80px; accent-color: var(--accent); height: 28px; }
+.toptime-lbl { min-width: 84px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.toptime[hidden], .ages[hidden] { display: none; }
+.ages { display: flex; gap: 6px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
+.ages .age { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 14px;
+  background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+.ages .age i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.ages .age.old i { background: var(--watch); }
+.chart { display: flex; flex-direction: column; }
+.chart-stage { position: relative; flex: 1; min-height: 0; }
+.chart-read { flex: none; display: flex; align-items: center; gap: 14px; min-height: 36px; padding: 4px 14px;
+  background: var(--panel); border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow: hidden; }
+.chart-scale { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.chart-scale[hidden], .chart-read[hidden] { display: none; }
+.chart-scale i { display: inline-block; height: 8px; border: 2px solid var(--ink); border-top: 0; }
+.chart-ptr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-strip { flex: none; display: flex; overflow-x: auto; background: var(--panel); border-top: 1px solid var(--line);
+  scrollbar-width: thin; }
+.chart-strip[hidden] { display: none; }
+.cs-cell { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 6px 14px;
+  min-width: 92px; font-variant-numeric: tabular-nums; }
+.cs-cell span { color: var(--muted); white-space: nowrap; }
+.cs-cell b { font-size: 18px; font-weight: 600; white-space: nowrap; }
+.cs-cell:first-child { border-right: 1px solid var(--line); }
+@media (max-width: 1180px) { .ages .age:nth-child(n+3) { display: none; } }
+@media (max-width: 899px) {
+  .chart-stage { height: 45vh; min-height: 280px; flex: none; }
+  .toptime { order: 5; flex-basis: 100%; max-width: none; }
+  .ages { order: 6; }
+}
+@media (min-width: 900px) and (max-width: 1500px) {
+  .brand .wl { display: none; }
+  .race-pick { max-width: 280px; }
+  .ages .age:nth-child(n+2) { display: none; }
+}
+/* U2 review fixes (Gemini UI grill on the combined build) */
+.tabs a[hidden] { display: none !important; }                      /* touch rule .tabs a {display:inline-flex} beat [hidden] */
+.opt-controls label, .opt-group label { min-width: 0; max-width: 100%; }
+.opt-controls select, .opt-group select { max-width: 100%; }
+/* one race picker: the top bar's. Each tab's own picker hides inside the shell (Shell.pickRace calls its handler) */
+body.shell-picker .pane label:has(> select[onchange*="PickRace("]) { display: none; }   /* only once the top picker works */
+.pane { container: pane / inline-size; }
+@container pane (max-width: 760px) { .races { grid-template-columns: minmax(0, 1fr); } }
+.pane .dhead h2 .ein { min-width: 0; max-width: 100%; }
+.dep-row { flex-wrap: wrap; }
+.pill { white-space: nowrap; }
+table.mon-tbl td:not(:first-child) { white-space: nowrap; }
+.req-l1 textarea.ein { flex: 1; }
+/* Gameplan: Find route stays in reach while the narrow Route pane scrolls */
+.pane .opt-run { position: sticky; bottom: 0; z-index: 3; margin: 0 -12px; padding: 10px 12px;
+  background: var(--panel); border-top: 1px solid var(--line); }
+/* Course & Marks in a narrow pane: gate end, radius and source go on a second line per mark */
+@container pane (max-width: 900px) {
+  .marktable thead { display: none; }
+  .marktable tr { display: grid; grid-template-columns: 24px minmax(120px, 1fr) auto auto auto; gap: 4px 6px;
+    align-items: start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .marktable td { border: 0; padding: 0; }
+  .marktable td:nth-child(6) { grid-column: 2 / span 2; }
+  .marktable td:nth-child(6):not(:empty)::before { content: "Gate end 2"; display: block; color: var(--muted); font-size: var(--fs-sm); }
+  .marktable td:nth-child(7):not(:empty)::before { content: "Radius nm"; display: block; color: var(--muted); font-size: var(--fs-sm); }
+  .marktable td:nth-child(8):not(:empty)::before { content: "Source "; color: var(--muted); }
+}
+/* iPad upright: tabs that don't use the map get a shorter chart */
+@media (max-width: 899px) {
+  .chart-stage { height: 24vh; min-height: 180px; }
+  body:is([data-sec="gameplan"], [data-sec="deploy"], [data-sec="monitor"], [data-sec="course"], [data-sec="races"]) .chart-stage { height: 45vh; min-height: 280px; }
+}

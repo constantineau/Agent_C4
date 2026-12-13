@@ -108,6 +108,7 @@ const RACE_KEY = "c4lab.race";
 function rememberRace(id) {
   Lab.sel = id;
   try { if (id) localStorage.setItem(RACE_KEY, id); } catch (e) { /* private window: this visit only */ }
+  if (typeof Shell !== "undefined") Shell.raceChanged(id);   // the top bar's race picker
 }
 // The race a tab should show from `list`: the one picked anywhere, else the remembered one, else the
 // tab's own, else the first.
@@ -188,7 +189,10 @@ function watchWebVersion() {
 }
 
 /* ---------- router ---------- */
-function start() { window.addEventListener("hashchange", route); route(); }
+function start() {
+  if (typeof Shell !== "undefined") Shell.start();   // the chart shell's race list (shell.js)
+  window.addEventListener("hashchange", route); route();
+}
 // The section currently being viewed. Async renderers fetch then paint #view; if the user switched
 // tabs mid-fetch the late paint would land in the wrong tab — so each renderer checks stale() after
 // its awaits before writing.
@@ -216,6 +220,7 @@ async function route() {
   const sec = target.slice(1);
   activeSec = sec;
   syncDirty();   // the bar + markers belong to the tab being entered
+  if (typeof Shell !== "undefined") Shell.onSection(sec);   // mode, pane and chart (shell.js)
   document.querySelectorAll("#tabs a").forEach((a) =>
     a.classList.toggle("active", a.getAttribute("href") === "#" + sec));
   keepTabVisible(document.querySelector("#tabs a.active"));
@@ -264,6 +269,7 @@ const EDIT_SAVE = {
 // is in flight stays dirty; omitted = the editor as it is now (right after a load).
 function markClean(snap) {
   Lab.cleanDef = snap !== undefined ? withOverrides(snap) : (Lab.editDef ? JSON.stringify(Lab.editDef) : null);
+  if (typeof Shell !== "undefined") Shell.forgetDefs();   // a save or load: the chart re-reads the race
   syncDirty();
 }
 // Chart overrides are the server's (only its chart-override route changes them; every other save
@@ -1213,6 +1219,7 @@ async function refreshRaceList() {
     Lab.races = (await (await apiGet("/api/races")).json()).races || [];
     // Gameplan and Deploy keep their own copy of the library: a new race must reach them too
     Opt.races = null; Dep.races = null;
+    if (typeof Shell !== "undefined") Shell.loadRaces();   // and the top bar's race picker
     const el = document.getElementById("racelist");
     if (el) el.innerHTML = Lab.races.map(raceItem).join("");
   } catch (e) {}
@@ -1225,9 +1232,12 @@ async function renderCourse() {
   if (!Lab.sel) pickRace(Lab.races, null);
   if (!Lab.sel) { view.innerHTML = noRaceYet(); return; }
   view.innerHTML = '<div class="loading">Loading course…</div>';
-  try { Lab.editDef = await (await apiGet("/api/races/" + encodeURIComponent(Lab.sel))).json(); }
-  catch (e) { view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
-  if (stale("course")) return;
+  const rid = Lab.sel;            // picking A then B fast: only the race still picked may land
+  let d;
+  try { d = await (await apiGet("/api/races/" + encodeURIComponent(rid))).json(); }
+  catch (e) { if (!stale("course") && Lab.sel === rid) view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
+  if (stale("course") || Lab.sel !== rid) return;
+  Lab.editDef = d;
   paintCourse(); markClean();   // after the paint: courseEditCard fills in an empty start
 }
 /* Render the Course & Marks view from the in-memory Lab.editDef (no server refetch — so edits and
@@ -1243,6 +1253,7 @@ function paintCourse() {
     <button id="saveCourseBtn" onclick="saveCourse()">Save course</button>
     <button class="mini" onclick="saveAndGameplan()">Save and route →</button>`;
   (d.courses || []).forEach((c, i) => drawCourseMap("map" + i, c, stationPicks(d)));
+  if (typeof Shell !== "undefined") Shell.syncChart();   // the chart shows the course too (shell.js)
   syncDirty();
 }
 function courseEditCard(c, ci) {
@@ -1488,8 +1499,9 @@ function drawCourseMap(id, course, stations, fitStations) {
   // label goes right of its pin, else left, else is hidden until hovered/tapped. Re-run after every
   // zoom/pan so zooming in brings labels back.
   const declutter = () => {
-    const kept = [];
-    const hits = (r) => kept.some((k) => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2);
+    const kept = [], box = map.getContainer().getBoundingClientRect();
+    const hits = (r) => kept.some((k) => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2)
+      || r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom;   // off the map = clipped
     pins.slice().sort((a, b) => a._cmPrio - b._cmPrio).forEach((mk) => {
       const t = mk.getTooltip(), el = t && t.getElement();
       if (!el) return;
@@ -1506,7 +1518,7 @@ function drawCourseMap(id, course, stations, fitStations) {
     });
   };
   map.on("zoomend moveend resize", declutter);
-  if (pts.length) map.fitBounds(pts, { padding: [42, 42], maxZoom: 12 });
+  if (pts.length) map.fitBounds(pts, { paddingTopLeft: [42, 42], paddingBottomRight: [120, 42], maxZoom: 12 });   // labels sit right
   else { map.setView([20, 0], 2); L.popup().setLatLng([20, 0]).setContent("No positions yet. Fill in the marks below.").openOn(map); }   // no venue default (#312)
   setTimeout(() => { try { map.invalidateSize(); declutter(); } catch (e) {} }, 80);   // settle tiles after the innerHTML layout
 }
@@ -1634,7 +1646,7 @@ async function renderGameplan() {
               ${Opt.races.map((r) => `<option value="${esc(r.race_id)}" ${r.race_id === Opt.raceId ? "selected" : ""}>${esc(r.name)}</option>`).join("")}
             </select></label>
           <label>Course <select id="optCourse" onchange="Opt.courseId=this.value; if (typeof Study !== 'undefined') Study.mount('studyCard')">${optCourseOpts()}</select></label>
-          <label>Start (<span id="optStartTz">${esc(optStartZone())}</span>) <input type="datetime-local" id="optStart"
+          <label><span>Start (<span id="optStartTz">${esc(optStartZone())}</span>)</span> <input type="datetime-local" id="optStart"
             value="${esc(Opt.start || "")}" oninput="optStartInput(this.value)"></label>
           <span id="optStartNote" class="opt-start-note">${esc(optStartNote())}</span>
         </div>
@@ -2369,6 +2381,8 @@ async function runOptimize() {
     renderGameplan();
   } catch (e) {
     Opt.running = false; jobWebVersion(false);
+    Opt.result = null;                                      // the last route is gone from the pane: and from the chart
+    if (typeof Shell !== "undefined") Shell.syncChart();
     out.innerHTML = '<div class="card"><div class="placeholder">Routing failed: ' + esc(String(e)) + '</div></div>';
     const b = document.getElementById("optRun"); if (b) { b.disabled = false; b.textContent = "Find route →"; }
   }
@@ -2382,6 +2396,7 @@ function renderOptResult(r) {
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
       ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
       ${r.log ? `<div class="t-sm muted">${r.log.map(esc).join("<br>")}</div>` : ""}</div>`;
+    if (typeof Shell !== "undefined") Shell.syncChart();   // take the last good route off the chart
     return;
   }
   const conf = r.route_confidence;
@@ -2391,7 +2406,6 @@ function renderOptResult(r) {
   // Tier 3.2 — map-led "cockpit": the slippy map is the hero; the stats + collapsible result
   // sections (legs / briefing / wind field) live in a side rail beside it (stacks under on narrow).
   out.innerHTML = `<div class="opt-cockpit">
-    <section class="cockpit-map"><div id="optMap" class="routemap routemap-hero"></div></section>
     <aside class="cockpit-rail">
       ${fcEndBanner(r.warnings)}
       <div class="rail-stats opt-stats">
@@ -2435,7 +2449,8 @@ function renderOptResult(r) {
     </aside></div>`;
   // the race's picked weather stations, when the picked race is the one this result routed
   const stDef = Opt.def && (!r.race_id || Opt.def.race_id === r.race_id) ? Opt.def : null;
-  MapView.render("optMap", r, { stations: stationPicks(stDef) || [] });
+  MapView.render("optMap", r, { stations: stationPicks(stDef) || [] });   // #optMap is on the chart (shell.js)
+  if (typeof Shell !== "undefined") Shell.syncChart();
 }
 function optLegRow(l, i) {
   const w = l.wind || {};
@@ -3965,7 +3980,7 @@ function paintRules() {
   const reqBlock = (r, i) => `<div class="req-block ${r.critical ? "crit" : ""}">
     <div class="req-l1">
       <label class="req-chk"><input type="checkbox" ${checked[r.id] ? "checked" : ""} onchange="checkToggle('${attr(r.id)}',this.checked)"></label>
-      ${ein(`requirements.${i}.text`, r.text, "item")}
+      ${etxt(`requirements.${i}.text`, r.text, "item")}
       <button class="mini" onclick="reqRemove(${i})" title="remove">✕</button>
     </div>
     <div class="req-l2">
@@ -4147,7 +4162,6 @@ function paintMonitor() {
         <div class="dep-row"><b style="min-width:78px;display:inline-block">Fleet</b> ${flLine} <span class="muted">· ${esc(permNote)}</span></div>
       </div>
     </div>
-    <section class="cockpit-map"><div id="monMap" class="routemap routemap-hero"></div></section>
     ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="fw-400 muted">— from the ${esc(monSourceLabel(fl))}</span></h3>
       <div class="t-sm mb-4 muted">Tap a row to find that boat on the map. ★ us · ● nearest rivals · grey = position over ${fmtAge(staleAfter)} old.</div>
       <table class="fleet-tbl mon-tbl"><thead><tr><th>Boat</th><th>SOG</th><th>COG °T</th><th>DTF</th><th>Age</th></tr></thead><tbody>
@@ -4158,6 +4172,8 @@ function paintMonitor() {
       </tbody></table></div>` : ""}
   </div>`;
   initMonitorMap();
+  Mon.mapRace = Mon.map ? Mon.raceId : null;               // whose boats the chart's map shows
+  if (typeof Shell !== "undefined") Shell.syncChart();
 }
 
 // The map labels only what a shore watcher needs to find at a glance: our boat (live telemetry
