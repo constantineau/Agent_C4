@@ -496,14 +496,16 @@ def test_own_cases_route_blind_on_the_gun_forecast(tmp_store, monkeypatch):
                 "path": [{"lat": 45.0, "lon": -83.0}, {"lat": 45.0, "lon": -83.0}]}
     monkeypatch.setattr(routerun, "run_course", fake_run)
     _our_sessions(monkeypatch, [GUN - 600])
-    cases, skipped = valsuite.own_cases(boat={"name": "Us", "boat_id": "us"})
+    us_chart = {"version": 4, "sails": [{"name": "J1", "polygon": [[0, 0], [0, 40], [180, 40], [180, 0]]}]}
+    cases, skipped = valsuite.own_cases(boat={"name": "Us", "boat_id": "us", "sail_chart": us_chart})
     assert len(cases) == 1 and cases[0]["routed_h"] == 0.9 and cases[0]["source"] == "own"
     assert skipped and skipped[0]["note"] == "Didn't pass Top."       # stopped short of the mark
     # blind: routed from the gun on the gun-time forecast, nothing from the track goes in
     assert seen["start"] == GUN and seen["models"] == ["archived-gfs"]
     assert not any(isinstance(v, list) and v and isinstance(v[0], dict) and "t" in v[0]
                    for v in seen.values())
-    assert seen["boat"] == {"name": "Us", "boat_id": "us"} and seen["t_end"] > GUN
+    assert seen["boat"]["boat_id"] == "us" and seen["t_end"] > GUN
+    assert seen["sail_chart"] == us_chart            # #501: the boat's current chart, no lock
 
     # a route that stops short isn't compared
     monkeypatch.setattr(routerun, "run_course", lambda *a, **k: {

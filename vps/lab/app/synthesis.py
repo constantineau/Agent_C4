@@ -34,6 +34,8 @@ import time
 
 from shared import boat_polar as BPm
 from shared import sail_vocab
+from shared import chart_route as CR
+from shared import sail_chart as SC
 from shared import race_def
 from . import forecast_ref
 from . import jobs
@@ -258,16 +260,19 @@ def _sail_cfg(b):
                    if k in ("sail_families", "code0_sail")})
 
 
-def _boat_model(boat=None, boat_polar=None):
+def _boat_model(boat=None, boat_polar=None, sail_chart=None):
     """The reviewed boat sail/draft model frozen into the bundle — so the polars + sail crossovers
     the homework assumes travel onboard (the copilot/engine can surface the per-leg sail plan and the
     crew can review what was loaded). Boat-scoped: the boat's profile and ITS polar block (#303);
-    a boat with no crossover table freezes no sail zones, never another boat's."""
+    a boat with no crossover table freezes no sail zones, never another boat's.
+    With a `sail_chart` (the one the playbook routed on, #501) the sail zones and overlaps are the
+    chart's (shared/sail_chart.to_crossovers, on the polar's TWS rows), not the old crossover
+    table's, and `sail_zones_from` names the chart."""
     b = boat or {}
     xo = sailplan.of(boat_polar)
     sm = sailplan.model(xo)
     draft_m = b.get("draft_m")
-    return {
+    out = {
         "boat_id": b.get("boat_id"),
         "name": b.get("name"),
         "draft_m": draft_m,
@@ -290,6 +295,12 @@ def _boat_model(boat=None, boat_polar=None):
         "code0": b.get("code0") or {},
         "main_reefs": b.get("main_reefs") or {},
     }
+    chart = CR.routable(sail_chart, b.get("boat_id"))
+    if chart:
+        cx = SC.to_crossovers(chart, tws_buckets=(xo or {}).get("tws_buckets") or None)
+        out.update(crossovers=cx["crossovers"], overlaps=cx["overlaps"],
+                   sail_zones_from=SC.chart_label(chart))
+    return out
 
 
 _PROBE_FRESH_H = 3.0        # a candidate must have reported wind this recently to be frozen
@@ -644,16 +655,52 @@ _POS_TWA = {"beat": 45.0, "upwind": 45.0, "reach": 100.0, "reaching": 100.0,
             "run": 150.0, "downwind": 150.0}
 
 
-def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar=None):
+def _sailable_twa(SP, twa):
+    """`twa` (folded 0-180) held inside the span the boat's sail curves are rated for (a leg
+    whose rhumb line is a dead beat is sailed at the beat angle). As is with no curves."""
+    a = SC.fold(twa)
+    if not SP:
+        return a
+    from . import optimizer
+    dom = optimizer._sail_domains(SP)
+    return min(max(a, min(d[0] for d in dom.values())), max(d[1] for d in dom.values()))
+
+
+def _chart_call(chart, SP, tws, twa, sail_config=None):
+    """The sail chart's call at (tws, twa), by the router's rule (shared/chart_route.choose,
+    #501): the fastest charted sail by the polar, chart order on a tie; where no shape covers,
+    the polar's fastest sail. None when neither names one. Speeds are the router's
+    (optimizer._sail_speed): a sail outside its rated TWA span can't be sailed there."""
+    from . import optimizer
+    dom = optimizer._sail_domains(SP) if SP else {}
+
+    def speed(s):           # the router's own pricing: 0 outside a sail's rated TWA (Codex #540)
+        return optimizer._sail_speed(SP, dom, s, tws, twa, sail_config) if SP else None
+    pbest = CR.fastest(SP, speed)[0] if SP else None
+    return CR.choose(SC.sails_at(chart, tws, twa), pbest, speed, prefer_polar=False)[0]
+
+
+def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar=None,
+                         sail_chart=None):
     """Phase-C SAIL GUIDANCE plays (no route — a pre-authored call): for each nominal leg's sail,
     where is the crossover if the breeze runs above/below forecast, and what does the change buy?
-    Grounded in the frozen boat model (crossovers + per-sail polars) — never invented."""
+    Grounded in the frozen boat model (crossovers + per-sail polars) — never invented.
+    With a `sail_chart` (the one the playbook routed on, #501) the calls are the chart's, by the
+    router's rule, never the old crossover table's."""
     from . import polars as POLm
     from . import sailplan
     SP = POLm.sail_polars(boat_polar)           # the boat's own curves (#303); none → no gains
     xo = sailplan.of(boat_polar)
-    if not xo:
+    chart = CR.routable(sail_chart)
+    if not xo and not chart:
         return []                               # no crossover table → no sail calls to author
+
+    def call(tws, twa):
+        if chart:
+            return _chart_call(chart, SP, tws, twa, sail_config)
+        return sailplan.optimal_sail(tws, twa, jib_crossovers, sail_config, xo=xo)
+    source = (f"From the sail chart ({SC.chart_label(chart)})" if chart
+              else "From the frozen boat model")
     seen, out = set(), []
     for i, leg in enumerate((consensus or {}).get("legs") or []):
         sail = leg.get("sail")
@@ -661,13 +708,17 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
         if not sail or not isinstance(w, (int, float)):
             continue
         twa = _POS_TWA.get(leg.get("point_of_sail") or "reaching", 100.0)
+        if chart and isinstance(leg.get("twa"), (int, float)):
+            # #540: the leg's own angle, not a representative one (a 95° leg isn't a 100° one),
+            # held inside the sails' rated span as the router's leg sail is (a dead beat or run)
+            twa = _sailable_twa(SP, leg["twa"])
         for step, direction in ((1, "over"), (-1, "under")):
             s2, thr = None, None
             for dw in range(1, 8):          # scan for the crossover boundary from the leg's TWS
                 w2 = w + step * dw
                 if w2 < 3:
                     break
-                cand = sailplan.optimal_sail(w2, twa, jib_crossovers, sail_config, xo=xo)
+                cand = call(w2, twa)
                 if cand and cand != sail:
                     s2, thr = cand, round(w2, 1)
                     break
@@ -694,7 +745,7 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
                                       else "")),
                 "divergence": {"delta_eta_min": 0, "xte_mean_nm": None},
                 "guidance": (f"Change to the {s2} once ~{thr} kn is sustained{gain}. "
-                             "From the frozen boat model — confirm against the crew's own bands."),
+                             f"{source} — confirm against the crew's own bands."),
                 "favored_side": None,
             })
     return out
@@ -762,7 +813,7 @@ def _build_plays(playbook, definition, course_id, venue_stats=None, jib_crossove
     v2 = playbook.get("v2") or {}
     entries = list(v2.get("scenario_routes") or [])
     entries += _sail_guidance_plays(playbook.get("consensus"), jib_crossovers, sail_config,
-                                    boat_polar)
+                                    boat_polar, sail_chart=_frozen_sail_chart())
     entries += _reef_guidance_plays(playbook.get("consensus"), sail_config)
     if not entries:
         return [], v2, None
@@ -863,15 +914,17 @@ def synthesize(definition, course_id, start_epoch, models, ensemble_members=0, t
     if boat_polar is None:              # the boat's OWN polar (#303), never a default
         from . import boats
         boat_polar = boats.polar_for(boat)
-    boat_model = _boat_model(boat, boat_polar)
     from . import boats as _boats, optimizer as _optm
     # the boat's own tack cost (#305) and sail-change cost (#483)
     # ...and its wind + wave limits (#474; the race's override is laid on per route)
-    # ...and the sail chart this race locked for it (#501): the same copy the bundle freezes
+    # ...and the sail chart (#501): the race's lock, else the boat's current chart, read ONCE so
+    # the routes and the copy the bundle freezes are the same chart
+    sail_chart = _playbook_sail_chart(definition, boat)
+    boat_model = _boat_model(boat, boat_polar, sail_chart)
     with _optm.boat_costs(_boats.tack_cost_s(boat), _boats.peel_cost_s(boat),
                           _boats.peel_hold_tol(boat)), \
             _optm.boat_limits(_boats.route_limits(boat)), \
-            _optm.route_chart(_locked_sail_chart(definition, boat)):
+            _optm.route_chart(sail_chart):
         return _synthesize(definition, course_id, start_epoch, models, ensemble_members,
                            time_budget_s, jib_crossovers, sail_config, helm_factor, use_waves,
                            polar_adjustments, wave_coeffs, fan_depth, chart, boat_polar, boat,
@@ -885,10 +938,19 @@ def _maneuver_costs():
             "peel_hold_tol": _optm.peel_hold_tol()}
 
 
-def _locked_sail_chart(definition, boat):
-    """The race's locked sail chart when it was locked for `boat` (#501), else None."""
+def _playbook_sail_chart(definition, boat):
+    """The chart the playbook routes on and freezes (#501): the race's lock for `boat`, else the
+    boat's current chart stamped as frozen with this playbook (sailchart.playbook_chart), else
+    None."""
     from . import sailchart
-    return sailchart.race_lock(definition, (boat or {}).get("boat_id"))
+    return sailchart.playbook_chart(definition, boat)
+
+
+def _frozen_sail_chart():
+    """The chart this run routes on (set by `synthesize`), as the bundle freezes it."""
+    from . import optimizer as _optm
+    rule = _optm.run_chart()
+    return rule.chart if rule is not None else None
 
 
 def _route_limits(definition):
@@ -979,8 +1041,9 @@ def _synthesize(definition, course_id, start_epoch, models, ensemble_members, ti
         # #308: the current and wave sources every route above used, or "none: why", in words
         "data": _with_station_notes(playbook.get("data"), definition, course_id),
         "boat_model": boat_model,      # polars/sail crossovers + draft frozen into the homework
-        # the sail chart this race locked for this boat (#501), frozen as locked; Deploy carries it
-        "sail_chart": _locked_sail_chart(definition, boat),
+        # the sail chart every route above followed (#501): the race's lock, else the boat's
+        # current chart frozen with this playbook; Deploy carries it aboard
+        "sail_chart": _frozen_sail_chart(),
         # the speed-model inputs every route above was built with, so the debrief's best route can
         # be sailed by the same boat (#244) even after the boat's settings change
         "routing": {"helm_factor": helm_factor, "polar_adjustments": polar_adjustments or [],

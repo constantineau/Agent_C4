@@ -247,7 +247,7 @@ const Replay = (function () {
   function paint() {
     if (!node) return;
     const d = S.data;
-    const title = `<h3>Replay <span class="muted" style="font-weight:400">— ${esc(S.name || "recording")}${d && d.own ? " · " + esc(new Date(d.own.t0 * 1000).toISOString().slice(0, 10)) : ""}</span>
+    const title = `<h3>Replay <span class="fw-400 muted">— ${esc(S.name || "recording")}${d && d.own ? " · " + esc(new Date(d.own.t0 * 1000).toISOString().slice(0, 10)) : ""}</span>
       <button class="mini ghost" style="float:right" onclick="Replay.close()">Close</button></h3>`;
     node.querySelector(".rp-head").innerHTML = title + (S.msg ? `<div class="placeholder" style="padding:16px">${esc(S.msg)}</div>` : "");
     const ok = d && d.available;
@@ -270,9 +270,9 @@ const Replay = (function () {
       <span class="rp-time mono">${C.fmtClock(S.t)}</span>
       <span class="rp-now mono muted"></span>
       <label class="mv-chk"><input type="checkbox" ${S.follow ? "checked" : ""} onchange="Replay.set('follow', this.checked)"> Follow</label>
-      ${fleetN ? `<label class="mv-chk"><input type="checkbox" ${S.showFleet ? "checked" : ""} onchange="Replay.set('showFleet', this.checked)"> Fleet (${fleetN})</label>` : `<span class="muted" style="font-size:12px">${esc(d.fleet.note || "")}</span>`}
+      ${fleetN ? `<label class="mv-chk"><input type="checkbox" ${S.showFleet ? "checked" : ""} onchange="Replay.set('showFleet', this.checked)"> Fleet (${fleetN})</label>` : `<span class="t-sm muted">${esc(d.fleet.note || "")}</span>`}
       ${wind}
-      ${S.windMsg ? `<span class="muted" style="font-size:12px">${esc(S.windMsg)}</span>` : ""}`;
+      ${S.windMsg ? `<span class="t-sm muted">${esc(S.windMsg)}</span>` : ""}`;
     updateNow();
   }
 
@@ -285,7 +285,7 @@ const Replay = (function () {
       if (!S.chans.length) S.chans = DEFAULT_CH.filter((c) => have.includes(c));
       if (!S.chans.length) S.chans = have.slice(0, 3);
     } else if (!S.chans) S.chans = [];
-    const note = ch && ch.note ? `<span class="muted" style="font-size:12px">${esc(ch.note)}</span>` : "";
+    const note = ch && ch.note ? `<span class="t-sm muted">${esc(ch.note)}</span>` : "";
     node.querySelector(".rp-chans").innerHTML = S.chBusy && !ch ? '<span class="muted">Loading channels…</span>'
       : (ch && !ch.available ? `<span class="muted">${esc(ch.note || "No channels.")}</span>`
       : Object.keys(C.LABELS).filter((c) => have.includes(c)).map((c) =>
@@ -304,7 +304,7 @@ const Replay = (function () {
       <button class="mini ghost" ${S.markers.length ? "" : "disabled"} onclick="Replay.clearMarks()">Clear markers</button>
       <button class="mini ghost" ${w.A ? "" : "disabled"} onclick="Replay.zoom()">Zoom to markers</button>
       ${zoomed ? '<button class="mini ghost" onclick="Replay.unzoom()">Whole race</button>' : ""}
-      <span class="muted" style="font-size:12px">Tap the chart to move. Shift-tap or "Marker here" adds a marker. Drag a marker to move it.
+      <span class="t-sm muted">Tap the chart to move. Shift-tap or "Marker here" adds a marker. Drag a marker to move it.
       <span class="rp-swatch rp-a"></span> A = 1–2 <span class="rp-swatch rp-b"></span> B = 3–4${left}</span>`;
   }
 
@@ -335,15 +335,15 @@ const Replay = (function () {
       const dd = b ? C.diff(c, (a.stats[c] || {}).mean, (b.stats[c] || {}).mean) : null;
       return `<tr><td>${C.LABELS[c]} <span class="muted">${C.UNITS[c] || ""}</span></td><td>${cell(a, c)}</td>${b ? `<td>${cell(b, c)}</td><td>${dd == null ? "—" : (dd > 0 ? "+" : "") + (C.ANGLE.has(c) || c === "pct_polar" ? Math.round(dd) : dd.toFixed(2))}</td>` : ""}</tr>`;
     }).join("");
-    const head = (lbl, st) => `${lbl} <span class="muted" style="font-weight:400">${C.fmtClock(st.start)} · ${C.fmtDur(st.seconds)}${st.left_out ? ` · ${st.left_out} left out` : ""}</span>`;
+    const head = (lbl, st) => `${lbl} <span class="fw-400 muted">${C.fmtClock(st.start)} · ${C.fmtDur(st.seconds)}${st.left_out ? ` · ${st.left_out} left out` : ""}</span>`;
     const okLen = a.seconds >= TEST_MIN && a.seconds <= TEST_MAX;
     const coarse = a.coarse || (b && b.coarse)
-      ? `<div class="muted" style="font-size:12px">Few samples at ${S.ch.step_s} s each. Zoom to markers for finer data.</div>` : "";
+      ? `<div class="t-sm muted">Few samples at ${S.ch.step_s} s each. Zoom to markers for finer data.</div>` : "";
     el.innerHTML = `<table class="fleet-tbl rp-stbl"><thead><tr><th></th><th>${head("A", a)}</th>${b ? `<th>${head("B", b)}</th><th>B − A</th>` : ""}</tr></thead><tbody>${rows}</tbody></table>${coarse}
-      <div class="opt-controls" style="margin-top:6px">
+      <div class="mt-6 opt-controls">
         <input id="rpTestName" placeholder="Test name, e.g. port, new jib" style="width:240px" maxlength="80">
         <button class="mini" ${okLen ? "" : "disabled"} onclick="Replay.saveTest()">Save A as test</button>
-        <span class="muted" style="font-size:12px">${okLen ? "" : "A test is 2 to 5 minutes. A is " + C.fmtDur(a.seconds) + "."} ${esc(S.saveMsg)}</span>
+        <span class="t-sm muted">${okLen ? "" : "A test is 2 to 5 minutes. A is " + C.fmtDur(a.seconds) + "."} ${esc(S.saveMsg)}</span>
       </div>`;
   }
 
@@ -354,10 +354,10 @@ const Replay = (function () {
     if (!ts.length) { el.innerHTML = ""; return; }
     const v = (x, c) => x.stats && x.stats[c] ? fmtVal(c, x.stats[c].mean) : "—";
     el.innerHTML = `<h4>Saved tests</h4><table class="fleet-tbl"><thead><tr><th>Name</th><th>Start</th><th>Length</th><th>BSP</th><th>TWS</th><th>TWA</th><th>% polar</th><th></th></tr></thead><tbody>
-      ${ts.map((x) => `<tr><td><b>${esc(x.name)}</b>${x.left_out ? ` <span class="muted" style="font-size:11px">${x.left_out} left out</span>` : ""}</td>
+      ${ts.map((x) => `<tr><td><b>${esc(x.name)}</b>${x.left_out ? ` <span class="t-sm muted">${x.left_out} left out</span>` : ""}</td>
         <td class="mono">${C.fmtClock(x.start)}</td><td>${C.fmtDur(x.seconds)}</td>
         <td>${v(x, "bsp")}</td><td>${v(x, "tws")}</td><td>${v(x, "twa")}</td><td>${v(x, "pct_polar")}</td>
-        <td style="white-space:nowrap"><button class="mini" onclick="Replay.showTest('${attr(x.id)}')">Show</button>
+        <td class="nowrap"><button class="mini" onclick="Replay.showTest('${attr(x.id)}')">Show</button>
           <button class="mini ghost" onclick="Replay.delTest('${attr(x.id)}')">Delete</button></td></tr>`).join("")}</tbody></table>`;
   }
 
@@ -391,6 +391,7 @@ const Replay = (function () {
     if (rng && +rng.value !== Math.round(S.t)) rng.value = Math.round(S.t);
     const tl = node.querySelector(".rp-time");
     if (tl) tl.textContent = C.fmtClock(S.t);
+    if (typeof MapHooks !== "undefined") MapHooks.setTime(S.t, "replay");   // map time hook
     updateNow();
     queueDraw();
   }
@@ -467,7 +468,7 @@ const Replay = (function () {
       seek(d.own.fixes[bi][0]);
     });
     markGroup = L.layerGroup().addTo(map);
-    (d.marks || []).forEach((m) => L.circleMarker([m.lat, m.lon], { radius: 5, color: "#fff", weight: 1.5, fillColor: "#ed1c24", fillOpacity: 1 })
+    (d.marks || []).forEach((m) => L.circleMarker([m.lat, m.lon], { radius: 5, color: "#fff", weight: 1.5, fillColor: "#16202b", fillOpacity: 1 })
       .bindTooltip(esc(m.name || "mark")).addTo(markGroup));
     overlay = new Overlay().addTo(map);
     setTimeout(() => { if (map) { map.invalidateSize(); map.fitBounds(b, { padding: [24, 24] }); } }, 60);
@@ -494,7 +495,7 @@ const Replay = (function () {
         paintBoat(ctx, proj, bt.fixes, "#f5b13d", 1.4, 4, bt.name, FLEET_TAIL_S);
       }
     }
-    paintBoat(ctx, proj, d.own.fixes, "#ed1c24", 3, 7, null, null);
+    paintBoat(ctx, proj, d.own.fixes, replayTok("--accent", "#2a9d8f"), 3, 7, null, null);
   }
 
   function paintBoat(ctx, proj, fx, color, w, r, label, tail) {
@@ -586,8 +587,8 @@ const Replay = (function () {
     lanes.forEach((ch, li) => {
       const y0 = li * LANE_H, y1 = y0 + LANE_H - 6;
       const vals = samples.map((s) => s[ch]).filter((x) => x != null);
-      ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.beginPath(); ctx.moveTo(0, y0 + LANE_H - 3); ctx.lineTo(w, y0 + LANE_H - 3); ctx.stroke();
-      if (!vals.length) { ctx.fillStyle = "#9a9aa6"; ctx.fillText(C.LABELS[ch] + ": no data", 6, y0 + 14); return; }
+      ctx.strokeStyle = replayTok("--line", "rgba(255,255,255,.08)"); ctx.beginPath(); ctx.moveTo(0, y0 + LANE_H - 3); ctx.lineTo(w, y0 + LANE_H - 3); ctx.stroke();
+      if (!vals.length) { ctx.fillStyle = replayTok("--muted", "#9a9aa6"); ctx.fillText(C.LABELS[ch] + ": no data", 6, y0 + 14); return; }
       let lo = Math.min(...vals), hi = Math.max(...vals);
       if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
       const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
@@ -602,19 +603,19 @@ const Replay = (function () {
         // angles: don't draw a line across a wrap (359 → 1)
         const wrap = prev && C.ANGLE.has(ch) && Math.abs(val - prev.v) > 180;
         if (prev && !wrap) {
-          ctx.strokeStyle = bad ? "#6b6b75" : "#cdd2da";
+          ctx.strokeStyle = bad ? replayTok("--na", "#6b6b75") : replayTok("--text", "#cdd2da");
           ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
         }
         prev = { x, y, v: val };
       }
-      ctx.fillStyle = "#f3f4f6";
+      ctx.fillStyle = replayTok("--text", "#f3f4f6");
       ctx.fillText(`${C.LABELS[ch]} ${C.UNITS[ch] || ""}`, 6, y0 + 13);
-      ctx.fillStyle = "#9a9aa6";
+      ctx.fillStyle = replayTok("--muted", "#9a9aa6");
       ctx.fillText(fmtVal(ch, hi - pad), w - 44, y0 + 13);
       ctx.fillText(fmtVal(ch, lo + pad), w - 44, y1);
     });
     // time axis
-    ctx.fillStyle = "#9a9aa6";
+    ctx.fillStyle = replayTok("--muted", "#9a9aa6");
     const n = Math.max(2, Math.floor(w / 110));
     for (let i = 0; i <= n; i++) {
       const t = v[0] + (i / n) * (v[1] - v[0]);
@@ -630,7 +631,7 @@ const Replay = (function () {
     });
     // cursor
     const cx = xOf(S.t, w);
-    ctx.strokeStyle = "#ed1c24"; ctx.lineWidth = 2;
+    ctx.strokeStyle = replayTok("--accent", "#2a9d8f"); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h - AXIS_H); ctx.stroke();
   }
 
@@ -778,6 +779,13 @@ const Replay = (function () {
     document.head.appendChild(st);
   }
 
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("c4-theme", () => { try { drawChart(); drawMap(); } catch (e) { /* not open */ } });
   return { open, openRow, close, attach, toggle, seek, set, chan, mark, clearMarks, zoom, unzoom,
            saveTest, showTest, delTest, loadWind, _state: S, _loadChannels: loadChannels };
 })();
+
+// A colour from the Lab theme (tokens.css), so the strip chart reads on day, dusk and night (U1 #372).
+function replayTok(name, fallback) {
+  try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; }
+  catch (e) { return fallback; }
+}

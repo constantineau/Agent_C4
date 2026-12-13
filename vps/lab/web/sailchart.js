@@ -124,7 +124,7 @@ function scLogDots(scatter, names) {
 }
 
 /* ---------------------------------------------------------------------------------- the page */
-// #501 part 3: what the race's locked chart did to the route, and what it costs against the polar.
+// #501 part 3: what the sail chart did to the route, and what it costs against the polar.
 // `r.sail_chart` (the optimizer + routerun): {label, text, cost_min, forced: [{text}], notes}.
 function scRouteLines(sc) {
   if (!sc) return [];
@@ -135,9 +135,10 @@ function scRouteLines(sc) {
 function scRouteNote(r) {
   const sc = r && r.sail_chart;
   if (!sc) return "";
-  const head = `Sail chart${sc.version != null ? ` v${sc.version}` : ""}`;
+  // which chart the route used: "Locked for <race> (v3)" or "Unlocked chart v7" (#501)
+  const head = sc.label || `Sail chart${sc.version != null ? ` v${sc.version}` : ""}`;
   const lines = scRouteLines(sc);
-  return `<div class="muted sc-route-note" style="font-size:12px;margin:4px 0">${esc(head)}: ${lines.map(esc).join(" ") || "followed."}</div>`;
+  return `<div class="muted sc-route-note" style="font-size:var(--fs-sm);margin:4px 0">${esc(head)}: ${lines.map(esc).join(" ") || "followed."}</div>`;
 }
 // The side panel's "Chart vs polar" card: the chart against the boat's sail polars, cell by cell
 // (`POST .../sail-chart/vs-polar`), and what the race's locked chart cost on the last Gameplan route.
@@ -153,7 +154,7 @@ function scVsPolarHtml(vp, route) {
     (vp.uncovered || []).forEach((c) => rows.push(`<div>${esc(c.text)}</div>`));
     if (vp.cells) rows.push(`<div class="muted">Slower than the polar in ${vp.worse_cells} of ${vp.cells} cells. No sail in ${vp.uncovered_cells}.</div>`);
   }
-  return `<div class="card sc-vspolar"><h3>Chart vs polar</h3><div style="font-size:13px;line-height:1.6">${rows.join("")}</div></div>`;
+  return `<div class="card sc-vspolar"><h3>Chart vs polar</h3><div style="font-size:var(--fs-sm);line-height:1.6">${rows.join("")}</div></div>`;
 }
 const SCs = { bid: null, data: null, work: null, clean: null, sel: null, selPt: null, undo: [],
   ov: { targets: true, log: true }, log: null, logFor: null, raceId: null, races: null, msg: "",
@@ -181,11 +182,12 @@ async function renderSailChart() {
 }
 async function scLoad(bid) {
   SCs.bid = bid;
-  if (!bid) { document.getElementById("view").innerHTML = '<div class="placeholder">No boat. Add one in Gameplan.</div>'; return; }
+  const gen = SCs.loadGen = (SCs.loadGen || 0) + 1;   // a later load (another boat) wins
+  if (!bid) { document.getElementById("view").innerHTML = '<div class="placeholder">No boat. Add one in Boat > Profile &amp; limits.</div>'; return; }
   let d;
   try { d = await (await apiGet(`/api/boats/${encodeURIComponent(bid)}/sail-chart`)).json(); }
   catch (e) { d = { error: String(e) }; }
-  if (stale("sailchart")) return;
+  if (stale("sailchart") || gen !== SCs.loadGen) return;   // never an older boat's chart over the new one
   SCs.data = d;
   SCs.work = { sails: JSON.parse(JSON.stringify((d.chart && d.chart.sails) || [])) };
   SCs.clean = JSON.stringify(SCs.work);
@@ -215,12 +217,16 @@ async function scLoadVsPolar() {
 }
 async function scLoadLog() {
   if (SCs.logFor === SCs.bid) return;
-  SCs.logFor = SCs.bid; SCs.log = null;
+  const bid = SCs.bid;
+  SCs.logFor = bid; SCs.log = null;
+  let log;
   try {
     const art = await (await apiGet("/api/polar/observed")).json();
     // the observed polar is the active boat's own sailing (#320)
-    SCs.log = art.boat_id && art.boat_id !== SCs.bid ? [] : scLogDots(art.scatter, (SCs.data || {}).sails);
-  } catch (e) { SCs.log = []; }
+    log = art.boat_id && art.boat_id !== bid ? [] : scLogDots(art.scatter, (SCs.data || {}).sails);
+  } catch (e) { log = []; }
+  if (SCs.logFor !== bid || SCs.bid !== bid) return;      // switched boats meanwhile: not this boat's log
+  SCs.log = log;
   if (!stale("sailchart")) scPaintChart();
 }
 
@@ -266,7 +272,7 @@ function scPaint() {
           <button class="pill sc-chip ${SCs.ov.targets ? "on" : ""}" onclick="scToggle('targets')">Target angles</button>
           <button class="pill sc-chip ${SCs.ov.log ? "on" : ""}" onclick="scToggle('log')">Our sailing</button>
           <span class="sc-grow"></span>
-          <span class="muted" style="font-size:12px">Drag a point. Double-click an edge to add one.</span>
+          <span class="t-sm muted">Drag a point. Double-click an edge to add one.</span>
         </div>
         <div id="scChart"></div>
       </div>
@@ -289,15 +295,15 @@ function scSailList() {
       <span class="muted">${scFmt(r.twsMin)}–${scFmt(r.twsMax)} kn</span></div>`;
   }).join("");
   const free = names.filter((n) => !have.has(n));
-  return `<h3>Sails</h3>${rows || '<div class="muted" style="font-size:12px">No shapes yet. Build from polar or add a sail.</div>'}
+  return `<h3>Sails</h3>${rows || '<div class="t-sm muted">No shapes yet. Build from polar or add a sail.</div>'}
     ${free.length ? `<select class="sc-add" onchange="scAddSail(this.value)"><option value="">+ Add sail</option>${free.map((n) => `<option>${esc(n)}</option>`).join("")}</select>` : ""}
-    <div class="muted" style="font-size:12px;margin-top:6px">Names come from the boat's sail list.</div>`;
+    <div class="t-sm mt-6 muted">Names come from the boat's sail list.</div>`;
 }
 function scSidePanel() {
   const s = scSail();
   const d = SCs.data || {};
   const vers = `<div class="card"><h3>Versions</h3>
-    <div style="font-size:13px;line-height:1.8">${scSaved() == null ? "Not saved yet." : `<div><b>v${scSaved()}</b> saved${d.chart && d.chart.from ? ` · ${esc({ polar: "built from polar", edit: "edited", import: "imported" }[d.chart.from] || d.chart.from)}` : ""}</div>`}
+    <div style="font-size:var(--fs-sm);line-height:1.8">${scSaved() == null ? "Not saved yet." : `<div><b>v${scSaved()}</b> saved${d.chart && d.chart.from ? ` · ${esc({ polar: "built from polar", edit: "edited", import: "imported" }[d.chart.from] || d.chart.from)}` : ""}</div>`}
     ${(d.locks || []).map((l) => `<div><b>v${l.version}</b> locked: ${esc(l.race_name || l.race_id)}</div>`).join("")}</div></div>`;
   const lastRoute = (typeof Opt !== "undefined" && Opt.result && Opt.result.race_id === SCs.raceId)
     ? Opt.result.sail_chart : null;
@@ -313,13 +319,13 @@ function scSidePanel() {
         <input type="color" value="${esc(s.color)}" onchange="scSetColor(this.value)" title="Colour"></div>
       <div class="sc-grid2"><div><div class="muted">Wind</div><b>${scFmt(r.twsMin)}–${scFmt(r.twsMax)} kn</b></div>
         <div><div class="muted">Angle</div><b>${scFmt(r.twaMin)}–${scFmt(r.twaMax)}°</b></div></div>
-      <div style="margin-top:10px;font-size:13px">${ov.length ? `Overlaps ${esc(ov.join(", "))}. Either sail is fine there.` : "No overlaps."}</div>
+      <div class="mt-10 t-sm">${ov.length ? `Overlaps ${esc(ov.join(", "))}. Either sail is fine there.` : "No overlaps."}</div>
       <table class="legs sc-pts"><thead><tr><th>#</th><th>TWA°</th><th>kn</th></tr></thead><tbody>${pts}</tbody></table>
       <div class="sc-row">
         <button class="mini" onclick="scRemovePt()" ${SCs.selPt == null || s.polygon.length <= 3 ? "disabled" : ""}>Remove point</button>
         <button class="mini" onclick="scRemoveSail()">Remove sail</button>
       </div>
-      <div class="muted" style="font-size:12px;margin-top:6px">Points: ${s.polygon.length} (max ${scMax()}).</div>
+      <div class="t-sm mt-6 muted">Points: ${s.polygon.length} (max ${scMax()}).</div>
     </div>${vp}${vers}`;
 }
 function scImportPanel() {
@@ -346,7 +352,7 @@ function scPaintChart() {
   const order = SCs.work.sails.filter((s) => s.name !== SCs.sel).concat(SCs.work.sails.filter((s) => s.name === SCs.sel));
   const shapes = order.map((s) => {
     const sel = s.name === SCs.sel;
-    return `<polygon points="${scPts(s.polygon)}" fill="${esc(s.color)}" fill-opacity="${sel ? 0.55 : 0.28}" stroke="${esc(s.color)}" stroke-width="${sel ? 3 : 1.2}" stroke-linejoin="round" style="cursor:pointer" onmousedown="event.stopPropagation()" onclick="scSelect('${esc(s.name)}')"><title>${esc(s.name)}</title></polygon>`;
+    return `<polygon points="${scPts(s.polygon)}" fill="${esc(s.color)}" fill-opacity="${sel ? 0.55 : 0.28}" stroke="${esc(s.color)}" stroke-width="${sel ? 3 : 1.2}" stroke-linejoin="round" class="pointer" onmousedown="event.stopPropagation()" onclick="scSelect('${esc(s.name)}')"><title>${esc(s.name)}</title></polygon>`;
   }).join("");
   const labels = SCs.work.sails.map((s) => {
     const n = s.polygon.length, cx = s.polygon.reduce((m, p) => m + p[0], 0) / n, cy = s.polygon.reduce((m, p) => m + p[1], 0) / n;
@@ -367,7 +373,7 @@ function scPaintChart() {
     return `<line x1="${scX(p[0])}" y1="${scY(p[1])}" x2="${scX(q[0])}" y2="${scY(q[1])}" class="sc-edge" ondblclick="scEdgeDbl(event)"/>`;
   }).join("") : "";
   const handles = s ? s.polygon.map(([a, t], i) => `<circle cx="${scX(a)}" cy="${scY(t)}" r="${i === SCs.selPt ? 8 : 6}" class="sc-h ${i === SCs.selPt ? "sel" : ""}" onmousedown="scDragStart(event,${i})"/>`).join("") : "";
-  const logNote = SCs.ov.log && SCs.log && !SCs.log.length ? '<div class="muted" style="font-size:12px">No logged sailing for this boat yet.</div>' : "";
+  const logNote = SCs.ov.log && SCs.log && !SCs.log.length ? '<div class="t-sm muted">No logged sailing for this boat yet.</div>' : "";
   el.innerHTML = `<svg id="scSvg" class="sc-svg" viewBox="-40 -10 ${W + 56} ${H + 48}" preserveAspectRatio="xMidYMid meet">
       <rect x="0" y="0" width="${W}" height="${H}" class="sc-bg"/>${grid.join("")}
       ${shapes}${labels}${tgt}${learn}${dots}${edges}${handles}

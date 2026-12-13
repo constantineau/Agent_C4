@@ -455,9 +455,12 @@ def own_cases(route=True, say=None, boat=None):
         est = optimizer.estimate_hours(d, cid, polar=boats_mod.polar_for(boat))
         t_end = gun + max(2 * est, 1.25 * sailed) * 3600
         try:
+            from . import sailchart
             r = routerun.run_course(d, cid, gun, gun_sources(gun, context=f"valsuite:{rid}"),
                                     boat=boat, model_skill=False, briefing=False,
-                                    grids=False, t_end=t_end, on_progress=say)
+                                    grids=False, t_end=t_end, on_progress=say,
+                                    # #501: the sail chart, as Find route routes on it
+                                    sail_chart=sailchart.route_chart_for(d, boat))
         except Exception as exc:  # noqa: BLE001 — one bad race must not sink the suite
             r = {"available": False, "note": f"{type(exc).__name__}: {exc}"}
         why = optimizer.incomplete_reason(r, (marks[-1][2], marks[-1][3]))

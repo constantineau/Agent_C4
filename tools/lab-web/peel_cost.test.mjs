@@ -17,7 +17,7 @@ function lab() {
     Opt: { activeBoat: "b1" }, value: "",
     document: { getElementById: () => ({ value: ctx.value }) },
     apiPost: async (url, body) => { posted.push([url, body]); },
-    reloadBoats: async () => {}, renderGameplan: () => {},
+    reloadBoats: async () => {}, renderGameplan: () => {}, renderBoatFields: () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(src + "\nthis.__f = { pcParse, pcControlHtml, optSavePeel };", ctx);

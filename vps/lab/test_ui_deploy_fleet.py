@@ -89,7 +89,10 @@ check("typing updates the zone label", "optStartTz" in fn("optStartInput"))
 card = fn("boatModelCard")
 print("#101 G32 the toss-up marker leaves the sail labels clear:")
 check("no ≈ glyph drawn on the track", '">≈</div>' not in card)
-check("toss-up tracks get room for the strip", 'class="xo-track xo-tu"' in card)
+# #372 Lab menus: the card no longer draws the per-TWS sail bands (the Sail chart tab is the one
+# sail chart), so its toss-ups show there; the strip CSS below stays for any track that uses it.
+check("the card points to the Sail chart for which sail when",
+      'class="xo-track' not in card and 'href="#sailchart"' in card)
 ol = css_rule(".xo-ol")
 check("the strip sits on the bottom edge, thin", "bottom: 0" in ol and "height: 5px" in ol and "top: 0" not in ol)
 check("zones on those tracks stop above the strip", "calc(100% - 5px)" in css_rule(".xo-tu .xo-zone"))

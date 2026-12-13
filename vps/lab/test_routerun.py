@@ -180,6 +180,11 @@ def dump(r):
 
 
 print("1) the Lab's route is unchanged by the factoring")
+# the legacy body predates the sail chart: compare with no chart (the boat's seeded chart, #501,
+# routes the Lab by default and is tested in test_chart_route_501 / test_sailchart_single_source)
+from app import sailchart  # noqa: E402
+_route_chart_for = sailchart.route_chart_for
+sailchart.route_chart_for = lambda d, b: None
 for label, kw in (("no current/sea state", dict(use_waves=False, use_current=False)),
                   ("current + sea state on (both empty)", dict(use_waves=True, use_current=True)),
                   ("fast resolution", dict(resolution="fast", use_waves=False, use_current=False)),
@@ -189,9 +194,13 @@ for label, kw in (("no current/sea state", dict(use_waves=False, use_current=Fal
     a = legacy_run(COURSE, "x", T0, ["gfs", "rrfs"], 0, avoid=False, on_progress=seen_a.append, **kw)
     b = main._run_optimize(COURSE, "x", T0, ["gfs", "rrfs"], 0, avoid=False,
                            on_progress=seen_b.append, **kw)
-    # #303: the run now also names the polar it routed on (the boat's own); the rest is unchanged
+    # #303: the run now also names the polar it routed on (the boat's own), and #477 adds the
+    # per-step table (one row per path point); the rest is unchanged
     check(f"{label}: identical result", a.get("available")
-          and dump(a) == dump({k: v for k, v in b.items() if k != "polar"}))
+          and dump(a) == dump({k: v for k, v in b.items() if k not in ("polar", "steps")}))
+    check(f"{label}: one step per path point",
+          [(s["lat"], s["lon"], s["t"]) for s in b.get("steps") or []]
+          == [(p["lat"], p["lon"], p["t"]) for p in a["path"]])
     check(f"{label}: names sr33's own polar", (b.get("polar") or {}).get("boat_id") == "sr33")
     check(f"{label}: identical progress lines", seen_a == seen_b)
 SKILL["on"] = False
@@ -201,6 +210,8 @@ check("the boat overlays reached the optimizer (helm 0.95 in the result)",
 check("no mark positions → the same note",
       main._run_optimize({"courses": []}, None, T0, ["gfs"], 0) ==
       legacy_run({"courses": []}, None, T0, ["gfs"], 0))
+
+sailchart.route_chart_for = _route_chart_for
 
 print("2) per-boat helpers = the old active_* reads")
 check("safety depth", boats.safety_depth_m(BOAT) == boat_profile.safety_depth_m(BOAT)

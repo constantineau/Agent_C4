@@ -1,7 +1,7 @@
 /* Wind + wave limits (#474): where the router should not send the boat. The boat's own (profile
    `route_limits`) and this race's override (race `route_limits`: a number replaces the boat's,
-   "off" turns it off, blank keeps the boat's). Blank everywhere = no limits. Shown in Gameplan
-   "Boat & charts"; the route says which limit shaped it (rlResultNote). */
+   "off" turns it off, blank keeps the boat's). Blank everywhere = no limits. Shown in Boat >
+   Profile & limits; the route says which limit shaped it (rlResultNote). */
 const RL_ROWS = [   // [label, key, max allowed]
   ["Upwind min (kn)", "min_tws_up_kn", 80], ["Upwind max (kn)", "max_tws_up_kn", 80],
   ["Downwind min (kn)", "min_tws_down_kn", 80], ["Downwind max (kn)", "max_tws_down_kn", 80],
@@ -32,8 +32,8 @@ function rlControlHtml(ab, def) {
       <td><input type="text" id="rlR_${key}" value="${rlShow(r[key])}" placeholder="boat's" style="width:58px" onchange="rlSaveRace()"${def && def.race_id ? "" : " disabled"}></td></tr>`).join("");
   return `<details class="rl-limits" style="display:inline-block;vertical-align:top"><summary title="Wind and waves the route keeps the boat out of. Blank = no limit.">Wind limits${n ? ` (${n})` : ""}</summary>
     <table class="legs" style="width:auto;margin-top:4px"><thead><tr><th></th><th>Boat</th><th>This race</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted" style="font-size:11px">Upwind = wind forward of the beam. This race: a number, "off", or blank for the boat's. Gusts are not checked yet (no gust data).</div>
-    <div class="muted" id="rlMsg" style="font-size:11px"></div></details>`;
+    <div class="t-sm muted">Upwind = wind forward of the beam. This race: a number, "off", or blank for the boat's. Gusts are not checked yet (no gust data).</div>
+    <div class="t-sm muted" id="rlMsg"></div></details>`;
 }
 
 // the column's limits → {key: value}, or null when one is out of range (then nothing is saved)
@@ -65,7 +65,7 @@ async function rlSaveBoat() {
   const lim = rlCollect("rlB_", false);
   if (!lim) { rlSay("Out of range. Not saved."); return; }
   if (!(await rlPost("/api/boats/" + encodeURIComponent(Opt.activeBoat) + "/route-limits", lim))) return;
-  await reloadBoats(); renderGameplan();
+  await reloadBoats(); renderBoatFields();
 }
 
 async function rlSaveRace() {
@@ -75,7 +75,7 @@ async function rlSaveRace() {
   if (!(await rlPost("/api/races/" + encodeURIComponent(Opt.def.race_id) + "/route-limits", lim))) return;
   // the race held in memory takes them too (the server keeps its own on other saves)
   if (Object.keys(lim).length) Opt.def.route_limits = lim; else delete Opt.def.route_limits;
-  renderGameplan();
+  renderBoatFields();
 }
 
 // Under the route: what the limits did, in a line (a broken one is already in the notes above)
@@ -85,5 +85,5 @@ function rlResultNote(r) {
   const warned = new Set(r.warnings || []);
   const lines = lim.notes.filter((t) => !warned.has(t));
   if (!lines.length) return "";
-  return `<div class="muted rl-note" style="font-size:12px;margin:4px 0">Limits: ${lines.map(esc).join(" ")}</div>`;
+  return `<div class="muted rl-note" style="font-size:var(--fs-sm);margin:4px 0">Limits: ${lines.map(esc).join(" ")}</div>`;
 }

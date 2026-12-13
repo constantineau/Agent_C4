@@ -31,7 +31,7 @@ function lab(unit = "ft") {
     depthUnit: () => unit,
     apiGet: async (u) => { got.push(u); return { json: async () => ({ boat: {} }) }; },
     apiPost: async (url, body) => { posted.push([url, JSON.parse(JSON.stringify(body))]); },
-    reloadBoats: async () => {}, renderGameplan: () => {},
+    reloadBoats: async () => {}, renderGameplan: () => {}, renderBoatFields: () => {},
   };
   vm.createContext(ctx);
   vm.runInContext([fn("optSaveBoatFields"), fn("optSaveDraft"), fn("optSaveHelm")].join("\n")

@@ -86,7 +86,7 @@ test("Fleet line: names the active boat with a Use it here button; nothing when 
   const ctx = { esc, Opt: { boats: BOATS, activeBoat: "hooligan" } };
   const f = run(["sameOwnBoat", "ownMismatch", "fleetBoatLine"], ctx);
   const h = f.fleetBoatLine({ boat: "Old", sail: "USA 1" });
-  assert.ok(h.includes("Gameplan uses <b>Hooligan</b>.") && h.includes("Use it here"));
+  assert.ok(h.includes("The Boat page has <b>Hooligan</b>.") && h.includes("Use it here"));
   assert.equal(f.fleetBoatLine({ boat: "Hooligan", sail: "USA 52521" }), "");
   ctx.Opt.boats = [{ ...BOATS[0], name: "<i>x</i>" }];
   assert.ok(f.fleetBoatLine({}).includes("&lt;i&gt;x"));

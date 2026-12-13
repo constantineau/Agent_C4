@@ -135,8 +135,9 @@ def build(definition, course_id, now=None, bundle=None):
         problems.append(POLAR_CHANGED)
         polar = None
     if boat is not None:
-        # the sail chart aboard is the one this race locked (#501), never the Lab's working draft;
-        # none locked: the boat gets none (its crossover table rules, as before)
+        # the sail chart aboard is the one the playbook froze (#501: the race's lock, else the
+        # boat's chart as it was then), or without a playbook the race's lock; never the Lab's
+        # working draft as it is now
         from . import sailchart
         locked, why = sailchart.carried_chart(bundle, definition, bid)
         boat = {k: v for k, v in boat.items() if k != "sail_chart"}

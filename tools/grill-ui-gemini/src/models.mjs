@@ -1,17 +1,19 @@
 // The reviewer: Gemini through the official SDK (@google/genai, Interactions API), or a canned
 // fake for dry runs. Plus the price list and the cost meter that enforces the cap.
 // Copied from Tramp's tools/playtest-gemini/src/models.mjs; one call per screen, several images.
-import { FINDINGS_SCHEMA } from "./findings.mjs";
+import { FINDINGS_SCHEMA, STEP_SCHEMA } from "./findings.mjs";
 
 // USD per 1M tokens, paid Standard tier, from https://ai.google.dev/gemini-api/docs/pricing
-// as read on 2026-10-16. Output includes thinking. Some prices double on 2026-12-01
-// (gemini-4-argon) and 2027-01-01 (3.8/3.6 flash): update this table then.
+// as read on 2026-12-13 (argon doubled on 2026-12-01; it is deprecated and routes to
+// gemini-4-carbon at the same rates after 2026-12-15). Output includes thinking. 3.8 flash
+// doubles on 2027-01-01: update this table then.
 export const PRICES = {
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5 },
   "gemini-3-flash-preview": { input: 0.5, output: 3.0 },
   "gemini-3.8-flash": { input: 0.75, output: 3.75 },
-  "gemini-4-argon": { input: 2.0, output: 10.0 },
+  "gemini-4-argon": { input: 4.0, output: 20.0 },
+  "gemini-4-carbon": { input: 4.0, output: 20.0 },
   "gemini-3.1-pro-preview": { input: 2.0, output: 12.0 },
   fake: { input: 0.3, output: 2.5 }, // priced like the default so dry runs show a realistic estimate
 };
@@ -41,7 +43,10 @@ export const IMAGE_TOKENS = { low: 280, medium: 560, high: 1120, ultra_high: 224
 /** Rough token count for text: ~4 characters a token. */
 export const textTokens = (s) => Math.ceil((s?.length ?? 0) / 4);
 
-/** Adds up what a run spends and says whether the next call still fits under the cap. */
+/**
+ * Adds up what a run spends and says whether the next call still fits under the cap. Each call
+ * is priced by its own model (the walkthroughs may use a cheaper tier than the review).
+ */
 export class CostMeter {
   constructor(model, capUsd) {
     this.model = model;
@@ -49,18 +54,28 @@ export class CostMeter {
     this.inputTokens = 0;
     this.outputTokens = 0;
     this.calls = 0;
+    this.spent = 0;
+    this.byModel = {};
   }
-  add(usage) {
-    this.inputTokens += usage.input ?? 0;
-    this.outputTokens += usage.output ?? 0;
+  add(usage, model = this.model) {
+    const i = usage.input ?? 0;
+    const o = usage.output ?? 0;
+    this.inputTokens += i;
+    this.outputTokens += o;
     this.calls += 1;
+    this.spent += costUsd(model, i, o);
+    const m = (this.byModel[model] ??= { calls: 0, input_tokens: 0, output_tokens: 0, usd: 0 });
+    m.calls += 1;
+    m.input_tokens += i;
+    m.output_tokens += o;
+    m.usd = Number((m.usd + costUsd(model, i, o)).toFixed(4));
   }
   get usd() {
-    return costUsd(this.model, this.inputTokens, this.outputTokens);
+    return this.spent;
   }
   /** Would a call of about this size push the run over the cap? */
-  fits(estInput, estOutput) {
-    return this.usd + costUsd(this.model, estInput, estOutput) <= this.capUsd;
+  fits(estInput, estOutput, model = this.model) {
+    return this.usd + costUsd(model, estInput, estOutput) <= this.capUsd;
   }
   /**
    * Most output tokens (thinking included) a call with about `estInput` input tokens may
@@ -68,20 +83,22 @@ export class CostMeter {
    * `headroom` multiplies the input: 1.25 for a ~4-characters-a-token guess, less for a
    * count from the API.
    */
-  outputAllowance(estInput, { minOut = 1, maxOut = Infinity, reserveUsd = 0, headroom = 1.25 } = {}) {
-    const p = PRICES[this.model] ?? PRICES["gemini-4-argon"];
+  outputAllowance(estInput, { minOut = 1, maxOut = Infinity, reserveUsd = 0, headroom = 1.25, model = this.model } = {}) {
+    const p = PRICES[model] ?? PRICES["gemini-4-argon"];
     const left = this.capUsd - this.usd - reserveUsd - (estInput * headroom * p.input) / 1e6;
     const n = Math.floor((left * 1e6) / p.output);
     return n >= minOut ? Math.min(n, maxOut) : 0;
   }
   summary() {
+    const models = Object.keys(this.byModel);
     return {
-      model: this.model,
+      model: models.length > 1 ? models.join(" + ") : models[0] ?? this.model,
       calls: this.calls,
       input_tokens: this.inputTokens,
       output_tokens: this.outputTokens,
       usd: Number(this.usd.toFixed(4)),
       cap_usd: this.capUsd,
+      by_model: this.byModel,
     };
   }
 }
@@ -105,7 +122,8 @@ export async function budgetedCall(meter, model, kind, args, { estInput, minOut,
       return null;
     }
   }
-  const maxOutputTokens = meter.outputAllowance(input, { minOut, maxOut, reserveUsd, headroom });
+  const priced = model.model ?? meter.model;
+  const maxOutputTokens = meter.outputAllowance(input, { minOut, maxOut, reserveUsd, headroom, model: priced });
   if (!maxOutputTokens) return null;
   let res;
   try {
@@ -113,10 +131,10 @@ export async function budgetedCall(meter, model, kind, args, { estInput, minOut,
   } catch (e) {
     // The call may have been billed with its reply lost: count it at its most, so the report
     // that follows still fits the cap.
-    meter.add({ input, output: maxOutputTokens });
+    meter.add({ input, output: maxOutputTokens }, priced);
     throw e;
   }
-  meter.add(res.usage);
+  meter.add(res.usage, priced);
   return res;
 }
 
@@ -153,9 +171,9 @@ export class GeminiModel {
    * The request's input tokens, counted by the API (models.countTokens, free). The Developer
    * API won't take a system instruction there, so it is counted as text, the schema too.
    */
-  async countInput({ system, text, images = [] }) {
+  async countInput({ system, text, images = [], schema = FINDINGS_SCHEMA }) {
     const ai = await this.client();
-    const parts = [{ text: system }, { text }, { text: JSON.stringify(FINDINGS_SCHEMA) }];
+    const parts = [{ text: system }, { text }, { text: JSON.stringify(schema) }];
     for (const img of images) {
       if (img.caption) parts.push({ text: img.caption });
       parts.push({ inlineData: { data: img.b64, mimeType: "image/png" }, mediaResolution: mediaLevel(this.resolution) });
@@ -164,7 +182,15 @@ export class GeminiModel {
     if (!Number.isFinite(res?.totalTokens)) throw new Error("no token count");
     return res.totalTokens;
   }
-  async grill({ system, text, images = [], maxOutputTokens }) {
+  /** One screen's review: findings JSON. */
+  grill(args) {
+    return this.call({ ...args, schema: FINDINGS_SCHEMA });
+  }
+  /** One walkthrough step: the next action JSON. */
+  walk(args) {
+    return this.call({ ...args, schema: STEP_SCHEMA });
+  }
+  async call({ system, text, images = [], maxOutputTokens, schema }) {
     const ai = await this.client();
     const input = [{ type: "text", text }];
     for (const img of images) {
@@ -183,7 +209,7 @@ export class GeminiModel {
         // Thinking counts towards it: the API stops there, so the cost cap holds.
         ...(maxOutputTokens ? { max_output_tokens: maxOutputTokens } : {}),
       },
-      response_format: { type: "text", mime_type: "application/json", schema: FINDINGS_SCHEMA },
+      response_format: { type: "text", mime_type: "application/json", schema },
     };
     let last;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -220,7 +246,7 @@ export class FakeModel {
   async countInput({ text, images = [] }) {
     return this.usage(text, images, "").input;
   }
-  async grill({ text, images = [], screen }) {
+  async grill({ text, images = [], screen, persona }) {
     const first = images[0] ?? {};
     const findings = [
       {
@@ -234,12 +260,50 @@ export class FakeModel {
         security: false,
         file: screen?.sources?.[0]?.file ?? "",
         line: 0,
+        persona: persona?.id ?? "",
+        heuristic: "C4-14PX",
       },
     ];
     if (this.calls++ === 0) {
       findings.push({ ...findings[0], title: "(dry run) security-flagged example", severity: "major", security: true });
     }
     const out = JSON.stringify({ findings });
+    return { text: out, usage: this.usage(text, images, out) };
+  }
+}
+
+/**
+ * Canned fake walker for --dry-run: taps the visible control whose label shares the most words
+ * with the task's goal (never the same one twice), reports one problem on its first step, and
+ * says done after `doneAfter` steps. No key, no cost; usage is estimated like a real call.
+ */
+export class FakeWalker {
+  constructor({ resolution = "high", doneAfter = 3 } = {}) {
+    this.model = "fake";
+    this.resolution = resolution;
+    this.doneAfter = doneAfter;
+  }
+  usage(text, images, out) {
+    return { input: textTokens(text) + images.length * IMAGE_TOKENS[this.resolution] + 800, output: textTokens(out) };
+  }
+  async countInput({ text, images = [] }) {
+    return this.usage(text, images, "").input;
+  }
+  async walk({ text, images = [], task, elements = [], history = [] }) {
+    const step = history.length + 1;
+    let reply;
+    if (step > this.doneAfter) reply = { thought: "(dry run) I think I have it", action: "done", answer: "(dry run) canned answer" };
+    else {
+      const goal = new Set(String(task?.goal ?? "").toLowerCase().split(/\W+/).filter((w) => w.length > 2));
+      const used = new Set(history.map((h) => h.target_label));
+      const score = (e) => String(e.label).toLowerCase().split(/\W+/).filter((w) => goal.has(w)).length;
+      const pick = elements.filter((e) => !used.has(e.label) && !e.disabled && e.role !== "textbox" && !/sign out|log ?out/i.test(e.label)).sort((a, b) => score(b) - score(a))[0];
+      reply = pick
+        ? { thought: `(dry run) tap "${pick.label}"`, hesitation: step === 2 ? "(dry run) not sure this is the right place" : "", action: "click", target: pick.id }
+        : { thought: "(dry run) nothing to tap", action: "give_up", answer: "(dry run) no controls" };
+    }
+    if (step === 1) reply.problems = [{ title: "(dry run) label too small to read", severity: "minor", evidence: "fake problem on the first screenshot", suggested_fix: "none: dry run", heuristic: "C4-14PX", security: false }];
+    const out = JSON.stringify(reply);
     return { text: out, usage: this.usage(text, images, out) };
   }
 }

@@ -1,0 +1,72 @@
+/* C4 design tokens: ONE file for the iPad race console and the shore Lab (redesign U1, #372).
+   The console serves it from here (/dashboard/tokens.css); the Lab image copies it to /tokens.css
+   (vps/lab/Dockerfile), the same way it takes plume.js. Change a value here, both get it.
+
+   Rules the values keep:
+   - Red means "act" and nothing else. Accent (buttons, the selected tab, links) is teal.
+     Night is red-on-black for night vision, so there red cannot mean act: ACT goes near-white
+     (bright = attention) and shape + label carry status.
+   - Status: ok = blue, watch = amber, act = red (near-white at night), na = grey. Okabe-Ito
+     family, so the set reads for colour-blind crew; colour is never the only channel.
+   - Text is 14 px or more (--fs-sm is the floor). Touch targets are 44 px (--tap).
+   Themes: day (default: direct sun, white), dusk (the Lab's dark slate), night (red on black).
+   The console uses day + night; the Lab all three (vps/lab/web/theme.js). */
+
+:root {
+  /* type */
+  --font-ui: "Inter", -apple-system, system-ui, "SF Pro", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --fs-sm: 14px;    /* the floor: small print, labels, table cells */
+  --fs-body: 15px;
+  --fs-md: 16px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-2xl: 22px;
+  --fs-3xl: 26px;
+  /* spacing (px-named so a rule reads as what it does) */
+  --sp-2: 2px; --sp-4: 4px; --sp-6: 6px; --sp-8: 8px; --sp-10: 10px; --sp-12: 12px;
+  --sp-14: 14px; --sp-16: 16px; --sp-20: 20px; --sp-24: 24px;
+  /* radius */
+  --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 14px; --r-pill: 999px;
+  /* touch */
+  --tap: 44px;
+}
+
+/* ---------- day: direct sunlight, white ---------- */
+:root, :root[data-theme="day"] {
+  color-scheme: light;
+  --bg: #ffffff; --panel: #f3f5f7; --panel2: #e8ecf0; --line: #c7d1da;
+  --text: #0c1116; --muted: #4b5c6b;
+  --accent: #1c7a82; --on-accent: #ffffff; --link: #1c7a82; --focus: #1c7a82;
+  --ok: #1f6fae; --watch: #a86f00; --act: #c04018; --na: #8794a1;
+  --ok-fill: rgba(31,111,174,.12); --watch-fill: rgba(168,111,0,.14); --act-fill: rgba(192,64,24,.16);
+  --own: #8a5a00;   /* our boat on lists + map labels */
+  --shadow: 0 2px 10px rgba(25,45,65,.16);
+  --scrim: rgba(12,17,22,.45);
+}
+
+/* ---------- dusk: dark slate (the Lab's default) ---------- */
+:root[data-theme="dusk"] {
+  color-scheme: dark;
+  --bg: #161d24; --panel: #1b232c; --panel2: #1f2b36; --line: #2c3845;
+  --text: #e6edf3; --muted: #9aa8b6;
+  --accent: #2a9d8f; --on-accent: #0e1a1f; --link: #9fd8d2; --focus: #9fd8d2;
+  --ok: #5aa9e6; --watch: #f4b740; --act: #ff5a4a; --na: #6b7f8f;
+  --ok-fill: rgba(90,169,230,.14); --watch-fill: rgba(244,183,64,.14); --act-fill: rgba(255,90,74,.16);
+  --own: #f4b740;
+  --shadow: 0 1px 2px rgba(0,0,0,.25);
+  --scrim: rgba(0,0,0,.6);
+}
+
+/* ---------- night: red on black, for night vision ---------- */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --bg: #000000; --panel: #0c0000; --panel2: #150000; --line: #3a0000;
+  --text: #ff6a6a; --muted: #8a2a2a;
+  --accent: #ff7a3a; --on-accent: #1a0000; --link: #ff9a6a; --focus: #ff9a6a;
+  --ok: #9e4040; --watch: #ff9a3a; --act: #ffe7dd; --na: #5a2a2a;
+  --ok-fill: rgba(158,64,64,.18); --watch-fill: rgba(255,154,58,.22); --act-fill: rgba(255,231,221,.16);
+  --own: #ffb38a;
+  --shadow: none;
+  --scrim: rgba(0,0,0,.7);
+}

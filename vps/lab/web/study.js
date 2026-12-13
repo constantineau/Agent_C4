@@ -183,8 +183,8 @@ const Study = (function () {
       const out = document.getElementById("optOut"); if (out) out.innerHTML = "";
     }
     el.innerHTML = `<div class="card st">
-      <h3>Study <span class="muted" style="font-weight:400">— route it many ways</span></h3>
-      <div class="muted" style="font-size:12px;margin-bottom:6px">Routes the course again with one thing changed each time. Uses the race, models and settings above.
+      <h3>Study <span class="fw-400 muted">— route it many ways</span></h3>
+      <div class="t-sm mb-6 muted">Routes the course again with one thing changed each time. Uses the race, models and settings above.
         ${qhelp("Each run changes one thing from the baseline. Models alone shows where they disagree; the blend can hide that. Leave a box empty to skip it.")}</div>
       <div class="st-axes">
         <label class="optchk"><input type="checkbox" ${S.models ? "checked" : ""} onchange="Study.set('models', this.checked)"> Each model alone</label>
@@ -198,7 +198,7 @@ const Study = (function () {
       </div>
       <div class="opt-run"><button id="stRun" onclick="Study.run()">${S.running ? "Studying…" : "Run study →"}</button>
         <span id="stPlan" class="st-plan muted"></span></div>
-      <div id="stProg" class="muted" style="font-size:12px"></div>
+      <div id="stProg" class="t-sm muted"></div>
       <div id="stOut">${S.err ? `<div class="placeholder">${esc(S.err)}</div>` : resultsHtml(S.result, esc, optTz())}</div>
     </div>`;
     paintPlan();

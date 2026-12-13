@@ -106,7 +106,7 @@ async function manLoad(tg, key) {
 }
 
 function manShell(inner) {
-  return `<h3>Tacks and gybes <span class="muted" style="font-weight:400">— time lost per turn</span></h3>${inner}`;
+  return `<h3>Tacks and gybes <span class="fw-400 muted">— time lost per turn</span></h3>${inner}`;
 }
 
 const manF = (v, nd) => (v == null ? "—" : Number(v).toFixed(nd == null ? 0 : nd));
@@ -133,8 +133,8 @@ function manBody(d) {
   const ms = d.maneuvers || [];
   const s = d.summary || {};
   const warn = d.basis === "gps" || d.basis === "mixed" || (d.trust_checked === false && d.basis !== "none")
-    ? `<div class="banner warn" style="font-size:12px;margin-bottom:6px">${esc(d.note || "Wind guessed from the track. Losses are rough.")}</div>`
-    : (d.note ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${esc(d.note)}</div>` : "");
+    ? `<div class="t-sm mb-6 banner warn">${esc(d.note || "Wind guessed from the track. Losses are rough.")}</div>`
+    : (d.note ? `<div class="t-sm mb-6 muted">${esc(d.note)}</div>` : "");
   if (!ms.length) return manShell(warn || `<div class="placeholder">No tacks or gybes found.</div>`);
   const plural = { tack: "Tacks", gybe: "Gybes" };
   const avg = [];
@@ -156,14 +156,14 @@ function manBody(d) {
       <td><b>${manF(m.loss_s)}</b></td><td>${manF(m.loss_m)}</td>
       <td>${manF(m.entry_kn, 1)} / ${manF(m.min_kn, 1)} / ${manF(m.exit_kn, 1)}</td>
       <td>${manF(m.recover_s)}</td><td>${esc(m.config || "")}</td>
-      <td style="font-size:11px">${esc((m.flags || []).join("; "))}</td></tr>`).join("");
+      <td class="t-sm">${esc((m.flags || []).join("; "))}</td></tr>`).join("");
   return manShell(`${warn}
     ${avg.length ? `<table class="fleet-tbl"><thead><tr><th></th><th>Count</th><th>Lost (s)</th><th>Lost (m)</th><th>Back to speed (s)</th><th>Speed in / low / out (kts)</th></tr></thead><tbody>${avg.join("")}</tbody></table>`
       : `<div class="placeholder">${esc(manNoneWhy(ms))}</div>`}
-    ${left > 0 ? `<div class="muted" style="font-size:11px;margin-top:4px">${left} of ${s.found} not in the averages. See the notes below.</div>` : ""}
-    <details style="margin-top:8px"><summary>All ${ms.length} turns</summary>
+    ${left > 0 ? `<div class="t-sm mt-4 muted">${left} of ${s.found} not in the averages. See the notes below.</div>` : ""}
+    <details class="mt-8"><summary>All ${ms.length} turns</summary>
       <table class="fleet-tbl"><thead><tr><th>Time</th><th>Type</th><th>Side</th><th>Lost (s)</th><th>Lost (m)</th><th>Speed in / low / out</th><th>Back to speed (s)</th><th>Sails</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table>
     </details>
-    <div class="muted" style="font-size:11px;margin-top:6px">Lost = distance to windward (or downwind) vs the steady speed before and after.
+    <div class="t-sm mt-6 muted">Lost = distance to windward (or downwind) vs the steady speed before and after.
       ${qhelp("We compare the distance made toward the wind (away from it on a run) over about a minute around each turn with what the boat made sailing steady just before and just after. Lost (s) is how long it takes to sail that distance back. Back to speed: seconds from head to wind (or the gybe) until the boat is at 90% of its speed before the turn. Side: P→S is a tack or gybe from port onto starboard.")}</div>`);
 }

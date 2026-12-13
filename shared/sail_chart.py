@@ -748,12 +748,30 @@ def locked_copy(chart, race_id, race_name=None, at=None, boat_id=None):
     return out
 
 
+def frozen_copy(chart, race_id, race_name=None, at=None, boat_id=None):
+    """The boat's current (unlocked) chart as a playbook freezes it when the race locked none:
+    stamped like a lock (so the Deploy push carries it and the boat routes and advises on it),
+    with `locked.unlocked` saying no one locked it. Its label stays "Unlocked chart vN"."""
+    out = locked_copy(chart, race_id, race_name, at, boat_id)
+    out["locked"]["unlocked"] = True
+    return out
+
+
 def lock_label(chart):
-    """'Locked for <race> (vN)' — or None for an unlocked chart."""
+    """'Locked for <race> (vN)' — or None for an unlocked chart (see `chart_label`)."""
     lk = (chart or {}).get("locked")
     if not lk:
         return None
+    if lk.get("unlocked"):
+        return f"Unlocked chart v{chart.get('version')}"
     return f"Locked for {lk.get('race_name') or lk.get('race_id')} (v{chart.get('version')})"
+
+
+def chart_label(chart):
+    """Which chart a route used, in words: 'Locked for <race> (vN)' or 'Unlocked chart vN'."""
+    if not isinstance(chart, dict):
+        return None
+    return lock_label(chart) or f"Unlocked chart v{chart.get('version')}"
 
 
 # ------------------------------------------------------------------------------- live advice

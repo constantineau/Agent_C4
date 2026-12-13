@@ -1,15 +1,18 @@
-"""The router's side of a race-locked sail chart (#501 part 3).
+"""The router's side of the sail chart (#501 part 3; single source, part 1).
 
-Cole's decision: the router follows the LOCKED chart and shows what that costs against the polar.
-A step may only fly a sail whose chart shape holds that step's TWS/TWA; inside an overlap the
-faster polar sail of the allowed ones; a cell no shape covers falls back to the polar's best sail
-and is said ("Chart has no sail at 25 kn / 170°"). Without a locked chart nothing here runs and the
-route is exactly what it was.
+Cole's decisions: the sail chart is the ONE sail chart. The router follows the race's LOCKED
+chart; with no lock, the boat's CURRENT chart ("Unlocked chart v7"). A step may only fly a sail
+whose chart shape holds that step's TWS/TWA; inside an overlap the fastest sail by the polar
+(chart order breaks a tie); a cell no shape covers flies the polar's fastest sail and is said
+("Chart has no sail at 25 kn / 170°"). Never the old crossover table where a chart applies.
+Without any chart nothing here runs and the route is exactly what it was.
 
 One module for every reader of the rule (the Lab optimizer, the Orin re-route through the same
 code, the debrief's best route, the Lab's "Chart vs polar" card):
 
-  * `locked`        the chart only when it carries a race lock (a draft is never routed on)
+  * `locked`        the chart only when it carries a race lock (what the boat routes on aboard)
+  * `routable`      a chart the Lab may route on: locked or the boat's current one
+  * `effective`     the race's lock, else the boat's current chart
   * `Rule`          which sails the chart allows at a TWS/TWA, memoised for the router's hot loop
   * `fastest`       the fastest allowed sail by a speed function (chart order breaks a tie)
   * `Tally`         what the chart did along a route: where it forced a slower sail, where it
@@ -36,9 +39,9 @@ MIN_SPEED = 0.3    # below this a sail can't be sailed (the router's own floor)
 
 
 def locked(chart, boat_id=None):
-    """`chart` when it is a valid chart with a race lock on it, else None. Only a locked chart
-    routes: the boat's working draft in the Lab never does. With `boat_id`, a chart locked for
-    another boat (its lock names one) is None too."""
+    """`chart` when it is a valid chart with a race lock on it (or frozen with a playbook, which
+    stamps one), else None: what the boat routes and advises on aboard. With `boat_id`, a chart
+    locked for another boat (its lock names one) is None too. The Lab routes on `effective`."""
     if not isinstance(chart, dict) or not chart.get("locked") or SC.errors(chart):
         return None
     if not chart.get("sails"):
@@ -47,6 +50,24 @@ def locked(chart, boat_id=None):
     if boat_id is not None and lk_boat is not None and lk_boat != boat_id:
         return None
     return chart
+
+
+def routable(chart, boat_id=None):
+    """`chart` when it is a valid chart with sails, locked or not (the Lab routes on the boat's
+    current chart when the race locked none), else None. With `boat_id`, a chart locked for
+    another boat is None."""
+    if not isinstance(chart, dict) or SC.errors(chart) or not chart.get("sails"):
+        return None
+    lk_boat = (chart.get("locked") or {}).get("boat_id")
+    if boat_id is not None and lk_boat is not None and lk_boat != boat_id:
+        return None
+    return chart
+
+
+def effective(lock, current, boat_id=None):
+    """The chart to route on: the race's `lock` when it is one for this boat, else the boat's
+    `current` chart (unlocked), else None. A lock always wins."""
+    return locked(lock, boat_id) or routable(current, boat_id)
 
 
 def _key(name):
@@ -66,7 +87,8 @@ class Rule:
     def __init__(self, chart):
         self.chart = chart
         self.version = chart.get("version")
-        self.label = SC.lock_label(chart)
+        self.label = SC.chart_label(chart)
+        self.locked = bool(chart.get("locked")) and not (chart.get("locked") or {}).get("unlocked")
         self.names = [s["name"] for s in chart.get("sails") or []]
         self._segs = []                  # every edge's bounding box (twa lo, hi, tws lo, hi)
         for s in chart.get("sails") or []:
@@ -106,11 +128,14 @@ class Rule:
         return not here or _key(sail) in {_key(n) for n in here}
 
 
-def choose(here, polar_sail, speed_of):
+def choose(here, polar_sail, speed_of, prefer_polar=True):
     """The chart's call at one wind → (sail, speed, kind). One rule for the router and the advice:
 
       uncovered   no shape here: the polar's sail (speed None: the caller's own)
-      polar       the chart allows the polar's sail: it (it is the fastest)
+      polar       the chart allows the polar's sail: it (it is the fastest). With
+                  `prefer_polar=False` (the router) the fastest allowed sail is taken as below
+                  and only named "polar" when it is the polar's sail: a tie (two sails on one
+                  curve, a jib change-down) goes to chart order, never to the polar's label
       chart       the fastest allowed sail by `speed_of` (chart order breaks a tie)
       unsailable  the chart draws sails here but the polar has no speed for any of them (a
                   drawing mistake, e.g. a kite on a beat): the polar's sail, and say so
@@ -120,7 +145,7 @@ def choose(here, polar_sail, speed_of):
     sailable, and the first allowed one is the chart's call)."""
     if not here:
         return polar_sail, None, "uncovered"
-    if polar_sail is not None and _key(polar_sail) in {_key(n) for n in here}:
+    if prefer_polar and polar_sail is not None and _key(polar_sail) in {_key(n) for n in here}:
         return polar_sail, speed_of(polar_sail), "polar"
     best, bv = None, -1.0
     for s in here:
@@ -131,6 +156,8 @@ def choose(here, polar_sail, speed_of):
             best, bv = s, v
     if best is None or bv < MIN_SPEED:
         return polar_sail, None, "unsailable"
+    if polar_sail is not None and _key(best) == _key(polar_sail):
+        return best, bv, "polar"
     return best, bv, "chart"
 
 

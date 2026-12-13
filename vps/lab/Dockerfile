@@ -23,6 +23,8 @@ COPY vps/lab/app/ ./app/
 COPY vps/lab/web/ ./web/
 # the forecast-plume chart is the console's own drawing code — one copy, two surfaces
 COPY pi/console/dashboard/plume.js ./web/plume.js
+# design tokens (colour, type, spacing): one file for the console and the Lab (redesign U1, #372)
+COPY pi/console/dashboard/tokens.css ./web/tokens.css
 COPY vps/lab/races/ ./races/
 COPY vps/lab/boats/ ./boats/
 # Boat data: each boat profile names its OWN polar files (`polar_files`, #303) and they are looked

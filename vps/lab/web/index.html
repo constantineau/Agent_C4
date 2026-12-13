@@ -6,9 +6,11 @@
   <title>C4 Performance Lab</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700;800&family=Saira:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
 </head>
 <body>
   <!-- shared team login -->
@@ -28,27 +30,76 @@
     </form>
   </div>
 
+  <!-- chart-first shell (redesign U2, #372; shell.js): top bar, the chart, and a pane on the right.
+       Plan · Route · Race · Review are the race's work; Boat is the boat's own pages; All races opens
+       from the race picker. Each tab shows in the pane; the hash still picks the tab (#372 Lab menus). -->
   <header class="topbar">
     <div class="brand"><span class="mark">C4</span><span class="wl">Performance&nbsp;Lab</span></div>
-    <nav class="tabs" id="tabs">
-      <a href="#races" data-phase="prep">Races</a>
-      <a href="#venue" data-phase="prep">Venue study</a>
-      <a href="#course" data-phase="prep">Course &amp; Marks</a>
-      <a href="#rules" data-phase="prep">Rules &amp; Checklist</a>
-      <a href="#fleet" data-phase="prep">Fleet</a>
-      <a href="#learnings" data-phase="prep">Learnings</a>
-      <a href="#sailchart" data-phase="prep">Sail chart</a>
-      <a href="#gameplan" data-phase="prep">Gameplan</a>
-      <a href="#deploy" data-phase="prep">Lock-in &amp; Deploy</a>
-      <a href="#monitor" data-phase="race">Monitor</a>
-      <a href="#debrief" data-phase="debrief">Debrief</a>
-      <a href="#polar" data-phase="debrief">Polar</a>
-      <a href="#router" data-phase="debrief">Router check</a>
+    <select id="shellRace" class="race-pick" aria-label="Race" hidden onchange="Shell.pickRace(this.value)"></select>
+    <nav class="modes" id="modes" aria-label="Race work">
+      <a href="#course" data-mode="plan">Plan</a>
+      <a href="#gameplan" data-mode="route">Route</a>
+      <a href="#monitor" data-mode="race">Race</a>
+      <a href="#debrief" data-mode="review">Review</a>
     </nav>
-    <button class="ghost" onclick="logout()">Sign out</button>
+    <div class="boat-pick">
+      <a id="boatLink" href="#boat">Boat</a>
+      <select id="shellBoat" aria-label="Boat" hidden onchange="Shell.pickBoatTop(this.value)"></select>
+    </div>
+    <div id="topTime" class="toptime" hidden>
+      <label for="topRange">Forecast</label>
+      <input type="range" id="topRange" min="0" max="0" step="1" value="0" oninput="Shell.setFrame(this.value)">
+      <b id="topTimeLbl" class="toptime-lbl"></b>
+    </div>
+    <div class="topbar-gap"></div>
+    <div id="modelAges" class="ages" aria-label="Weather used" hidden></div>
+    <details class="gear" id="gear">
+      <summary aria-label="Settings" title="Settings">⚙</summary>
+      <div class="gear-menu">
+        <label class="gear-row">Theme <button id="themeBtn" class="ghost" type="button">Dusk</button></label>
+        <button class="ghost" onclick="logout()">Sign out</button>
+      </div>
+    </details>
   </header>
 
-  <main id="view"><div class="loading">Loading…</div></main>
+  <div class="shell">
+    <section id="chart" class="chart" aria-label="Chart">
+      <div class="chart-stage">
+        <div id="chartEmpty" class="chart-empty">No race yet. Add one from the race picker.</div>
+        <div id="baseMap" class="chart-map routemap"></div>
+        <div id="optMap" class="chart-map routemap"></div>
+        <div id="monMap" class="chart-map routemap"></div>
+      </div>
+      <div id="chartRead" class="chart-read" hidden>
+        <span id="chartScale" class="chart-scale" hidden><i></i><span></span></span>
+        <span class="muted">Pointer</span>
+        <span id="chartPtr" class="chart-ptr" aria-live="off"></span>
+      </div>
+      <div id="chartStrip" class="chart-strip" hidden></div>
+    </section>
+    <aside id="pane" class="pane">
+      <div class="pane-head">
+        <nav class="tabs" id="tabs">
+          <a href="#course" data-mode="plan">Course &amp; marks</a>
+          <a href="#rules" data-mode="plan">Rules &amp; checklist</a>
+          <a href="#fleet" data-mode="plan">Fleet</a>
+          <a href="#venue" data-mode="plan">Venue &amp; weather</a>
+          <a href="#gameplan" data-mode="route">Find route</a>
+          <a href="#deploy" data-mode="route">Lock in &amp; send to boat</a>
+          <a href="#monitor" data-mode="race">Monitor</a>
+          <a href="#debrief" data-mode="review">Debrief</a>
+          <a href="#router" data-mode="review">Router check</a>
+          <a href="#boat" data-mode="boat">Profile &amp; limits</a>
+          <a href="#polar" data-mode="boat">Polar</a>
+          <a href="#sailchart" data-mode="boat">Sail chart</a>
+          <a href="#learnings" data-mode="boat">Sail settings</a>
+          <a href="#races" data-mode="races">All races</a>
+        </nav>
+        <button id="paneWide" class="ghost mini" type="button" aria-controls="pane" onclick="Shell.toggleWide()">Wider</button>
+      </div>
+      <main id="view"><div class="loading">Loading…</div></main>
+    </aside>
+  </div>
 
   <!-- a new Lab build is out (#325, app.js checkWebVersion): one tap reloads -->
   <button id="verbar" class="verbar" hidden onclick="location.reload()">New version. Reload</button>
@@ -64,11 +115,17 @@
   </div>
 
   <script src="/vendor/leaflet.js"></script>
+  <script src="/maphooks.js"></script>
   <script src="/mapview.js"></script>
   <script src="/criticality.js"></script>
+  <script src="/reverselines.js"></script>
+  <script src="/routestyle.js"></script>
+  <script src="/routeline.js"></script>
   <script src="/plume.js"></script>
   <script src="/monitor-geo.js"></script>
   <script src="/app.js"></script>
+  <script src="/chartread.js"></script>
+  <script src="/shell.js"></script>
   <script src="/safetychecks.js"></script>
   <script src="/modelcorr.js"></script>
   <script src="/venuestudy.js"></script>
@@ -82,6 +139,9 @@
   <script src="/mastheight.js"></script>
   <script src="/peelcost.js"></script>
   <script src="/routelimits.js"></script>
+  <script src="/routehistory.js"></script>
+  <script src="/routesteps.js"></script>
+  <script src="/boatpage.js"></script>
   <script src="/sailchart.js"></script>
   <script src="/sailchart_learn.js"></script>
   <script>window.FEEDBACK_CFG = { endpoint: "/api/feedback", source: "lab" };</script>

@@ -56,13 +56,40 @@ def save(c, bid, sails, base=None, **kw):
 
 
 # ---- save + versions ----------------------------------------------------------------------------
-def test_get_with_no_chart(lab):
+def test_get_with_no_chart_seeds_one_from_the_polar(lab):
+    """#501 single source: a boat that never had a chart gets one built from its polar, saved
+    as v1, the first time it is read. A boat with no sail polars gets none."""
     c, _ = lab
     r = c.get("/api/boats/sr33/sail-chart").json()
-    assert r["chart"] is None and r["locks"] == []
+    assert r["chart"]["version"] == 1 and r["chart"]["from"] == "polar" and r["locks"] == []
+    assert stored("sr33")["sail_chart"]["version"] == 1 and stored("sr33")["sail_chart_rev"] == 1
+    assert {"J1", "A3"} <= {s["name"] for s in r["chart"]["sails"]}
     assert "J1" in r["sails"] and r["has_sail_polars"]
     assert r["targets"]["up"] and r["targets"]["down"]
+    assert c.get("/api/boats/sr33/sail-chart").json()["chart"] == r["chart"]   # read again: same
+    assert c.get("/api/boats/bravo/sail-chart").json()["chart"] is None        # no sail polars
     assert c.get("/api/boats/nobody/sail-chart").status_code == 404
+
+
+def test_seeding_never_overwrites_and_is_safe_to_rerun(lab):
+    c, _ = lab
+    save(c, "sr33", [J1, A3])                                                 # the owner's v1
+    assert sailchart.seed_chart("sr33")[0]["sails"] == [J1, A3]
+    out = dict((b, (v, n)) for b, v, n in sailchart.seed_all(say=lambda *_: None))
+    assert out["sr33"] == (1, None) and out["bravo"][0] is None
+    assert stored("sr33")["sail_chart"]["sails"] == [J1, A3]
+    # a chart deleted on purpose stays deleted
+    assert c.post("/api/boats/sr33/sail-chart",
+                  json={"chart": None, "base_version": 1}).status_code == 200
+    ch, note = sailchart.seed_chart("sr33")
+    assert ch is None and "deleted" in note and "sail_chart" not in stored("sr33")
+
+
+def test_seed_all_seeds_every_boat_without_a_chart(lab):
+    out = dict((b, v) for b, v, _n in sailchart.seed_all(say=lambda *_: None))
+    assert out["sr33"] == 1 and out["bravo"] is None
+    assert stored("sr33")["sail_chart"]["from"] == "polar"
+    assert dict((b, v) for b, v, _n in sailchart.seed_all(say=lambda *_: None)) == out
 
 
 def test_save_bumps_the_version_only_on_a_change(lab):
@@ -187,22 +214,51 @@ def test_playbook_freezes_the_race_lock(monkeypatch):
     seen = {}
 
     def fake(definition, *a, **k):
-        seen["chart"] = synthesis._locked_sail_chart(definition, k.get("boat") or a[15])
+        seen["chart"] = synthesis._frozen_sail_chart()
+        seen["model"] = a[-2]
         return {}
 
     monkeypatch.setattr(synthesis, "_synthesize", fake)
-    boat = {"boat_id": "sr33", "draft_m": 2.0}
-    synthesis.synthesize({"courses": [], "sail_chart": lock_of()}, "c", 0, [], boat=boat,
-                         boat_polar={"x": 1})
-    assert seen["chart"]["version"] == 3
+    boat = {"boat_id": "nochart", "draft_m": 2.0}
+    synthesis.synthesize({"courses": [], "sail_chart": lock_of(boat="nochart")}, "c", 0, [],
+                         boat=boat, boat_polar={"x": 1})
+    assert seen["chart"]["version"] == 3 and not seen["chart"]["locked"].get("unlocked")
+    assert seen["model"]["sail_zones_from"] == "Locked for Race 1 (v3)"
     synthesis.synthesize({"courses": [], "sail_chart": lock_of(boat="other")}, "c", 0, [],
                          boat=boat, boat_polar={"x": 1})
-    assert seen["chart"] is None                    # locked for another boat: not this one's
+    assert seen["chart"] is None                    # locked for another boat, and no chart
     synthesis.synthesize({"courses": []}, "c", 0, [], boat=boat, boat_polar={"x": 1})
-    assert seen["chart"] is None
-    # and the bundle carries it under `sail_chart`
+    assert seen["chart"] is None and "sail_zones_from" not in seen["model"]
+    # and the bundle carries the chart the routes followed under `sail_chart`
     import inspect
-    assert '"sail_chart": _locked_sail_chart(definition, boat)' in inspect.getsource(synthesis)
+    assert '"sail_chart": _frozen_sail_chart(),' in inspect.getsource(synthesis)
+
+
+def test_playbook_freezes_the_current_chart_when_nothing_is_locked(monkeypatch):
+    """#501 single source: no lock → the boat's current chart routes the playbook and is frozen
+    with it, stamped so the Deploy push carries it (labelled as unlocked); a lock still wins."""
+    from app import synthesis
+    seen = {}
+    monkeypatch.setattr(synthesis, "_synthesize",
+                        lambda *a, **k: seen.update(chart=synthesis._frozen_sail_chart()) or {})
+    boat = {"boat_id": "sr33", "draft_m": 2.0, "sail_chart": {"version": 7, "sails": [J1, A3]}}
+    synthesis.synthesize({"race_id": "r1", "name": "Race 1", "courses": []}, "c", 0, [],
+                         boat=boat, boat_polar={"x": 1})
+    fz = seen["chart"]
+    assert fz["version"] == 7 and fz["sails"] == [J1, A3]
+    assert fz["locked"]["unlocked"] is True and fz["locked"]["boat_id"] == "sr33"
+    from shared import sail_chart as SC
+    assert SC.lock_label(fz) == "Unlocked chart v7" == SC.chart_label(fz)
+    # Deploy carries it, and the boat's own reader takes it (aboard_chart: locked() only)
+    from shared import chart_route as CR
+    ch, why = sailchart.carried_chart({"sail_chart": fz}, {"race_id": "r1"}, "sr33")
+    assert ch == fz and why is None and CR.locked(ch, "sr33") is ch
+    # the race locks one later: the signed playbook still goes, and it says the lock changed
+    ch, why = sailchart.carried_chart({"sail_chart": fz}, {"sail_chart": lock_of(3)}, "sr33")
+    assert ch == fz and why == sailchart.LOCK_CHANGED
+    synthesis.synthesize({"courses": [], "sail_chart": lock_of(3)}, "c", 0, [], boat=boat,
+                         boat_polar={"x": 1})
+    assert seen["chart"]["version"] == 3 and "unlocked" not in seen["chart"]["locked"]
 
 
 def test_carried_chart_rules():

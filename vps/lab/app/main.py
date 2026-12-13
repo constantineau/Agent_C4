@@ -37,6 +37,8 @@ from . import sailchart as _sailchart  # noqa: E402 — the sail crossover chart
 app.include_router(_sailchart.router)
 from . import sailchart_learn as _sailchart_learn  # noqa: E402 — the chart from our sailing (#501)
 app.include_router(_sailchart_learn.router)
+from . import routehistory as _routehistory  # noqa: E402 — every route run, kept + compared (#478)
+app.include_router(_routehistory.router)
 
 from .optimizer import CourseTooWide  # noqa: E402
 
@@ -455,8 +457,9 @@ def _run_optimize(definition, course_id, start_epoch, model_names, ensemble_memb
                             on_progress=on_progress, boat=boat,
                             chart_source=chart_source(), corrections=corrections,
                             criticality=criticality,
-                            # #501: the race's locked sail chart for this boat, and its cost
-                            sail_chart=sailchart.race_lock(definition, (boat or {}).get("boat_id")),
+                            # #501: the race's locked sail chart for this boat, else the boat's
+                            # current one, and its cost
+                            sail_chart=sailchart.route_chart_for(definition, boat),
                             chart_compare=True)
     return _no_route_if_nothing_routed(r)
 
@@ -515,7 +518,17 @@ async def optimize(body: dict):
     from .wind import corrections as wind_corr
     corrections = wind_corr.normalize(body.get("corrections"))      # #384 manual per-model fix
     criticality = bool(body.get("criticality"))          # #379: time-loss band (opt-in, slower)
+    if body.get("reverse_lines"):                         # #479: reverse isochrone lines (opt-in)
+        criticality = "both" if criticality else "lines"
+    settings = {"models": model_names, "ensemble_members": ens, "avoid_land": avoid,     # #478
+                "per_model": per_model, "resolution": resolution, "use_waves": use_waves,
+                "use_current": use_current, "corrections": corrections, "criticality": criticality,
+                "start_epoch": start_epoch, "start_source": start.get("source")}
     from . import jobs
+
+    boat = boats.active_boat() or {}           # #478: the boat version the run is kept with
+    settings.update(boat_id=boat.get("boat_id"),
+                    boat_version=boat_profile.version(boat) if boat else None)
 
     def _work(progress):
         r = _run_optimize(d, course_id, start_epoch, model_names, ens, avoid, per_model,
@@ -523,6 +536,7 @@ async def optimize(body: dict):
                           corrections=corrections, criticality=criticality)
         if isinstance(r, dict):
             r["start"] = start                   # which start it routed from, and why (UI says it)
+            r["run_id"] = _routehistory.record(d, course_id, r, settings)     # #478: kept
         return r
 
     return jobs.start("optimize", _work, meta={"race_id": rid})
@@ -562,9 +576,11 @@ async def study_start(body: dict):
           "use_waves": body.get("use_waves", True), "use_current": body.get("use_current", True)}
 
     def _work(progress):
+        from . import sailchart
+        boat = boats.active_boat()
         r = study.run(d, body.get("course_id"), start["epoch"], names, axes,
-                      boat=boats.active_boat(), chart_source=chart_source(),
-                      on_progress=progress, **kw)
+                      boat=boat, chart_source=chart_source(), on_progress=progress,
+                      sail_chart=sailchart.route_chart_for(d, boat), **kw)
         r["start"] = start
         r["race_id"] = d.get("race_id")
         return r
