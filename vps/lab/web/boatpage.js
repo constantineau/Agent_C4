@@ -7,9 +7,12 @@
    a save repaints whichever page shows them (renderBoatFields). */
 "use strict";
 
-// The page that shows the boat's fields now: this one, else Find route (its summary line).
+// Repaint the page open now if it shows the boat's fields: this one, or Find route (its summary
+// line). Any other page is left as it is (a boat made or picked from the top bar on Course, say).
 function renderBoatFields() {
-  return activeSec === "boat" ? renderBoatProfile() : renderGameplan();
+  if (activeSec === "boat") return renderBoatProfile();
+  if (activeSec === "gameplan") return renderGameplan();
+  return undefined;
 }
 
 // Find route's one line: the boat the route uses, and where to change it.

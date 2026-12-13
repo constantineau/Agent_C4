@@ -453,9 +453,9 @@ const Shell = (function () {
     if (!id) return;
     if (modeOf(S.sec) === "boat") {
       if (id === Opt.activeBoat) return;
-      await pickBoat(id);
+      const switched = await pickBoat(id);                  // false: Stay (unsaved edits), or overtaken
       paintBoats();
-      if (S.sec !== "boat" && typeof route === "function") route();   // its other tabs re-read the boat
+      if (switched && S.sec !== "boat" && typeof route === "function") route();   // its other tabs re-read the boat
       return;
     }
     S.pendingBoat = id === Opt.activeBoat ? null : id;

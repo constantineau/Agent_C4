@@ -1901,12 +1901,13 @@ async function fillOwnFromBoat(id, t) {
     Lab.fleetMsg = j.note || ""; Lab.fleetMsgErr = !!j.note;
   } catch (e) { if (fillCurrent(t)) { Lab.fleetMsg = String(e.message || e); Lab.fleetMsgErr = true; } }
 }
+// → true when the Lab's boat is now `id`; false when it stayed (Stay, a later pick, a failed save).
 async function pickBoat(id) {
   const t = fillToken();                         // once, up front: a later pick or typing wins
   const later = () => t.gen !== Lab.ownFillGen;  // a later pick owns the rest (fill + repaint)
   const here = () => activeSec === t.sec;          // repaint only the tab the pick was made on
-  if (!(await boatGuard())) return later() || !here() ? undefined : repaintBoatPage();   // Stay → repaint puts the picker back
-  if (later()) return;
+  if (!(await boatGuard())) { if (!later() && here()) repaintBoatPage(); return false; }   // Stay → repaint puts the picker back
+  if (later()) return false;
   Opt.activeBoat = id;
   // the old boat's speeds card can't be edited while the new boat loads: it reloads below
   // (a hidden card just drops it; opening the card loads the new boat's)
@@ -1916,7 +1917,7 @@ async function pickBoat(id) {
   boatWrite = post.catch(() => {});
   let saved = null;
   try { saved = await post; } catch (e) { saved = { ok: false }; }
-  if (later()) return;
+  if (later()) return false;
   if (!saved || !saved.ok) {                     // the server kept the old boat: say so, fill nothing
     await reloadBoats(() => !later());
     if (hadModel && !later()) {                  // the card goes back to the boat still active
@@ -1924,24 +1925,26 @@ async function pickBoat(id) {
       catch (e) { if (!later()) bmLoaded({ error: String(e) }); }
     }
     if (!later() && here()) { repaintBoatPage(); alert("Couldn't switch the boat. Try again."); }
-    return;
+    return false;
   }
   await reloadBoats(() => !later());            // a later pick's list and active boat stand
-  if (later()) return;
+  if (later()) return false;
   if (hadModel) {   // the card shows the new boat's model, not the old one's
     let bm;
     try { bm = await (await apiGet("/api/crossovers")).json(); } catch (e) { bm = { error: String(e) }; }
-    if (later()) return;                         // never over a later pick's model
+    if (later()) return false;                   // never over a later pick's model
     bmLoaded(bm);
   }
   // Fleet: fill the open race now (unless typed over since). Gameplan: Fleet fills when it next opens.
   if (t.sec === "fleet") {
-    if (!here()) return;                         // left Fleet: no race edit behind the leave check
+    if (!here()) return true;                    // left Fleet: no race edit behind the leave check
     Lab.ownFill = null; await fillOwnFromBoat(id, t);
-    if (later() || !here()) return;
+    if (later()) return false;
+    if (!here()) return true;
     syncDirty();
   } else Lab.ownFill = id;
   if (here()) repaintBoatPage();
+  return true;
 }
 // Fleet, "Our boat" is another boat than the Lab's active one → one line to fill it from there.
 function fleetBoatLine(own) {

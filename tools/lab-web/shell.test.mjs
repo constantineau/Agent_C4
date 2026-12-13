@@ -187,6 +187,60 @@ test("the Boat picker: the boats and New boat; a pick opens Profile & limits", a
   assert.equal(p.ctx.location.hash, "#boat");
 });
 
+test("Boat area: a top-bar pick that is turned down (Stay) leaves the open tab alone", async () => {
+  const p = page([], [{ boat_id: "b1", name: "One" }, { boat_id: "b2", name: "Two" }]);
+  let routed = 0, ok = false;
+  p.ctx.route = () => { routed++; };
+  p.ctx.pickBoat = async () => ok;
+  Object.assign(p.ctx.document, { createElement: () => ({}), head: { appendChild() {} } });   // the chart's course css
+  p.S.onSection("sailchart");                              // Sail chart, with edits on it
+  await p.S.pickBoatTop("b2");
+  assert.equal(routed, 0, "Stay: no reload over the chart's edits");
+  ok = true;
+  await p.S.pickBoatTop("b2");
+  assert.equal(routed, 1, "switched: the tab re-reads the boat");
+});
+
+// pull one top-level function out of a source file by name
+function fnOf(src, name) {
+  const m = src.match(new RegExp(`^(async )?function ${name}\\(`, "m"));
+  assert.ok(m, name);
+  let depth = 0;
+  for (let j = src.indexOf("{", m.index); j < src.length; j++) {
+    if (src[j] === "{") depth++;
+    else if (src[j] === "}" && --depth === 0) return src.slice(m.index, j + 1);
+  }
+  throw new Error("unbalanced " + name);
+}
+
+test("pickBoat says whether it switched: Stay is false, a saved switch is true", async () => {
+  const run = async (guard, post) => {
+    const ctx = { Lab: {}, Opt: { activeBoat: "b1" }, activeSec: "sailchart", boatWrite: Promise.resolve(),
+      boatGuard: async () => guard, repaintBoatPage: () => {}, reloadBoats: async () => {}, syncDirty: () => {},
+      apiPost: async () => post, apiGet: async () => ({ json: async () => ({}) }), bmLoaded: () => {}, alert: () => {} };
+    vm.createContext(ctx);
+    vm.runInContext([fnOf(app, "fillToken"), fnOf(app, "pickBoat")].join("\n") + "\nthis.f = pickBoat;", ctx);
+    return { r: await ctx.f("b2"), ctx };
+  };
+  const stay = await run(false, { ok: true });
+  assert.equal(stay.r, false); assert.equal(stay.ctx.Opt.activeBoat, "b1");
+  assert.equal((await run(true, { ok: false })).r, false, "the server kept the old boat");
+  const done = await run(true, { ok: true });
+  assert.equal(done.r, true); assert.equal(done.ctx.Opt.activeBoat, "b2");
+});
+
+test("a boat change repaints only a page that shows the boat (not Course before Find route loaded)", () => {
+  const calls = [];
+  const ctx = { renderGameplan: () => calls.push("gameplan"), renderBoatProfile: () => calls.push("boat") };
+  vm.createContext(ctx);
+  vm.runInContext(fnOf(read("boatpage.js"), "renderBoatFields") + "\nthis.f = renderBoatFields;", ctx);
+  for (const sec of ["course", "sailchart", "monitor", "races"]) { ctx.activeSec = sec; ctx.f(); }
+  assert.deepEqual(calls, [], "other pages untouched");
+  ctx.activeSec = "boat"; ctx.f(); ctx.activeSec = "gameplan"; ctx.f();
+  assert.deepEqual(calls, ["boat", "gameplan"]);
+  assert.match(app, /const repaintBoatPage = \(\) => \(activeSec === "fleet" \? [^\n]*: renderBoatFields\(\)\);/);
+});
+
 test("Find route keeps one boat line; the boat's fields are on Profile & limits", () => {
   const gp = app.slice(app.indexOf("async function renderGameplan()"), app.indexOf("updateEnsembleControl();", app.indexOf("async function renderGameplan()")));
   assert.ok(gp.includes("${optBoatSummary()}") && !gp.includes("optBoatControls()"), "summary, not the controls");
