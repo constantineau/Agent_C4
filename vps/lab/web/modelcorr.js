@@ -116,7 +116,7 @@ function mcRepaint() {
 function mcControls() { return `<div id="mcBox" class="mc">${mcControlsInner()}</div>`; }
 function mcControlsInner() {
   const head = `<button type="button" class="mini" onclick="mcToggle()">${Mc.open ? "Hide" : "Correct"} models</button>
-    <span id="mcCount" class="muted" style="font-size:12px">${esc(mcCountLabel())}</span>`;
+    <span id="mcCount" class="t-sm muted">${esc(mcCountLabel())}</span>`;
   if (!Mc.open) return head;
   const corr = mcFor(Opt.raceId);
   const val = (c, k) => esc(c && c[k] != null ? c[k] : "");
@@ -131,7 +131,7 @@ function mcControlsInner() {
   return head + qhelp("Fix a forecast you think is off. Turn: degrees, + = wind shifted right. Speed: % of the forecast. Later: hours the weather comes after the forecast. Fade: back to the plain forecast over that many minutes, from the time given (blank = start). Applies to the next route.") +
     `<table class="mc-table"><thead><tr><th>Model</th><th>Turn °</th><th>Speed %</th><th>Later h</th><th>Fade min</th><th>From</th></tr></thead>
      <tbody>${rows || `<tr><td colspan="6" class="muted">Pick a model first.</td></tr>`}</tbody></table>
-     <div id="mcNote" class="muted" style="font-size:12px" aria-live="polite"></div>
+     <div id="mcNote" class="t-sm muted" aria-live="polite"></div>
      <button type="button" class="mini ghost" onclick="mcClear()">Clear all</button>`;
 }
 
@@ -142,10 +142,10 @@ function mcResultNote(r) {
   if (!c || !c.items) return "";
   const used = c.applied ? `<div class="pill warn">Corrected forecast: ${(c.text || []).map(esc).join("; ")}.</div>` : "";
   const unused = c.items.filter((i) => i.unused).map((i) => `${esc(String(i.model).toUpperCase())} gave no wind, so its correction wasn't used.`);
-  return used + (unused.length ? `<div class="muted" style="font-size:12px">${unused.join(" ")}</div>` : "");
+  return used + (unused.length ? `<div class="t-sm muted">${unused.join(" ")}</div>` : "");
 }
 // plume: its lines are the raw forecasts — say so when this race routes with corrections
 function mcPlumeNote(raceId) {
   const lines = mcLines(mcFor(raceId));
-  return lines.length ? `<div class="muted" style="font-size:12px">Raw forecasts, without your corrections (${lines.map(esc).join("; ")}).</div>` : "";
+  return lines.length ? `<div class="t-sm muted">Raw forecasts, without your corrections (${lines.map(esc).join("; ")}).</div>` : "";
 }
