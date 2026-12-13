@@ -123,9 +123,13 @@ The sail-selection boundary chart: which sail wins at a given TWS/TWA.
 **Sail chart**:
 The boat's ONE sail-selection chart (#501): one drawn shape per sail over TWA x TWS. Every boat
 with sail polars has one (built from its polar as v1 if it never had one). The router follows the
-race's **locked** copy, else the boat's **current** (unlocked) chart; overlaps fly the fastest
-sail by the polar (chart order on a tie), uncovered cells the polar's fastest sail. The old
-crossover table (+ jib change-downs, Code 0 band) no longer picks a sail where a chart applies.
+race's **locked** copy, else the boat's **current** (unlocked) chart. The CALL at a wind: in an
+overlap the fastest allowed sail, each on its own polar curve (chart order on a tie); in a cell no
+shape covers, the polar's fastest sail. The sail FLOWN: the sail up is held while the chart
+allows it (anything is allowed in an uncovered cell) and it is within the boat's hold tolerance
+of the call (#483 hysteresis: no change for a smaller gain, no flapping across an edge); past
+that, or outside the allowed set, it changes to the call and pays the peel cost. The old crossover
+table (+ jib change-downs, Code 0 band) no longer picks a sail where a chart applies.
 
 **Oracle re-route**:
 The hindsight-optimal route computed for the conditions that actually occurred; the

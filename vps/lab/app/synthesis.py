@@ -655,6 +655,17 @@ _POS_TWA = {"beat": 45.0, "upwind": 45.0, "reach": 100.0, "reaching": 100.0,
             "run": 150.0, "downwind": 150.0}
 
 
+def _sailable_twa(SP, twa):
+    """`twa` (folded 0-180) held inside the span the boat's sail curves are rated for (a leg
+    whose rhumb line is a dead beat is sailed at the beat angle). As is with no curves."""
+    a = SC.fold(twa)
+    if not SP:
+        return a
+    from . import optimizer
+    dom = optimizer._sail_domains(SP)
+    return min(max(a, min(d[0] for d in dom.values())), max(d[1] for d in dom.values()))
+
+
 def _chart_call(chart, SP, tws, twa, sail_config=None):
     """The sail chart's call at (tws, twa), by the router's rule (shared/chart_route.choose,
     #501): the fastest charted sail by the polar, chart order on a tie; where no shape covers,
@@ -697,6 +708,10 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
         if not sail or not isinstance(w, (int, float)):
             continue
         twa = _POS_TWA.get(leg.get("point_of_sail") or "reaching", 100.0)
+        if chart and isinstance(leg.get("twa"), (int, float)):
+            # #540: the leg's own angle, not a representative one (a 95° leg isn't a 100° one),
+            # held inside the sails' rated span as the router's leg sail is (a dead beat or run)
+            twa = _sailable_twa(SP, leg["twa"])
         for step, direction in ((1, "over"), (-1, "under")):
             s2, thr = None, None
             for dw in range(1, 8):          # scan for the crossover boundary from the leg's TWS

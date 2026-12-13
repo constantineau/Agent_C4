@@ -188,3 +188,55 @@ def test_chart_calls_never_pick_a_sail_outside_its_rated_angles():
     assert synthesis._chart_call(both, SP, 12.0, 150.0) == "S1"
     assert synthesis._chart_call(chart(("J1", sq(0, 60, 0, 40))), SP, 12.0, 150.0) == "S1"  # gap
     assert synthesis._chart_call(both, SP, 12.0, 60.0) == "J1"
+
+
+# ---- Codex round 2 on #540 ---------------------------------------------------------------------
+ENV6 = [(t, a, 6.0) for t in (4, 8, 12, 16, 20, 25) for a in range(30, 181, 10)]
+CURVES = {"J1": [(t, a, 6.0) for t in (4, 12, 25) for a in (30, 60, 90)],
+          "A3": [(t, a, 8.0) for t in (4, 12, 25) for a in (90, 135, 180)],
+          "S1": [(t, a, 7.0) for t in (4, 12, 25) for a in (90, 135, 180)]}
+RUN = (SLAT - 10.0 / 60.0, SLON)
+
+
+def test_an_overlap_compares_sails_on_their_own_curves_not_the_envelope():
+    """Envelope 6 kn, A3's curve 8, S1's 7, both allowed: the A3, whatever the chart order (the
+    polar's sail used to be priced at the envelope's 6 and lose to the S1's 7)."""
+    for order in (("S1", "A3"), ("A3", "S1")):
+        c = chart(("J1", sq(0, 90, 0, 40)), *((n, sq(90, 180, 0, 40)) for n in order))
+        with OPT.route_chart(c):
+            r = OPT.route_leg(Const(), ENV6, SLAT, SLON, 0.0, *RUN, sail_polars=CURVES,
+                              start_sail="A3")
+        assert r["sail_end"] == "A3" and {s["sail"] for s in r["sail_track"]} == {"A3"}, order
+
+
+def test_the_hold_keeps_a_slower_allowed_sail_only_within_the_tolerance():
+    """#483's hold is deliberate hysteresis (no flapping, peel cost): a slower sail the chart
+    ALLOWS is held while it is within the tolerance of the chart's fastest; past it, a change.
+    A sail the chart doesn't allow is never held, whatever the tolerance."""
+    both = chart(("J1", sq(0, 90, 0, 40)), ("A3", sq(90, 180, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    only_a3 = chart(("J1", sq(0, 90, 0, 40)), ("A3", sq(90, 180, 0, 40)))
+
+    def end(c, tol):
+        with OPT.route_chart(c), OPT.boat_costs(peel_tol=tol):
+            return OPT.route_leg(Const(), ENV6, SLAT, SLON, 0.0, *RUN, sail_polars=CURVES,
+                                 start_sail="S1")["sail_end"]
+    assert end(both, 0.2) == "S1"            # 7 kn is within 20% of 8: held
+    assert end(both, 0.05) == "A3"           # not within 5%: changed
+    assert end(only_a3, 0.5) == "A3"         # not allowed: changed, whatever the tolerance
+
+
+def test_guidance_plays_scan_the_legs_own_angle():
+    """A J1 reach at 80° in a chart whose J1 runs to 90°: no 'change to A3' play (the fixed
+    100° 'reach' angle used to find one). An older bundle without the leg's angle keeps it."""
+    pol = polar_fixture.sr33()
+    c = chart(("J1", sq(0, 90, 0, 40)), ("A3", sq(90, 180, 0, 40)))
+    at80 = dict(leg("J1", 12.0, "reach"), twa=80.0)
+    assert synthesis._sail_guidance_plays({"legs": [at80]}, None, None, pol, sail_chart=c) == []
+    old = synthesis._sail_guidance_plays({"legs": [leg("J1", 12.0, "reach")]}, None, None, pol,
+                                         sail_chart=c)
+    assert old and all(p["params"]["change_to"] == "A3" for p in old)
+
+
+def test_route_legs_carry_their_rhumb_twa():
+    r = opt(REACH, sail_chart=chart(("J1", sq(0, 180, 0, 40))))
+    assert abs(r["legs"][0]["twa"] - 100.0) < 1.5

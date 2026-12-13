@@ -872,34 +872,39 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         """#501: the locked chart's call here (shared/chart_route.choose) → (sail, speed,
         allowed, kind). kind "uncovered" (no shape here) and "unsailable" (none of the charted
         sails has a polar speed here) fly the polar's sail; "polar" / "chart" fly the chart's.
-        A sail sharing the polar sail's curve (a jib change-down) is priced at the envelope
-        speed, the rest on their own curves. No per-sail curves: every sail at the envelope speed
-        (nothing to price them with), so the chart's first sail."""
+        Every allowed sail is COMPARED on its own curve (a jib change-down on its headsail's), so
+        the envelope never decides between them (Codex on #540). The chosen sail then SAILS at the
+        envelope speed when it is on the polar's fastest curve (the route the polar alone would
+        sail, to the second), else at its own curve's speed. No per-sail curves: every sail at
+        the envelope speed (nothing to price them with), so the chart's first sail."""
         here = rule.allowed(tws, twa)
         up = {str(n).upper() for n in here}
         if not sail_aware:
             def speed(s):
                 return sp_env
         else:
-            okey = _sail_polar_key(opt, rated, sail_config) if opt is not None else None
-
             def speed(s):
-                if okey is not None and _sail_polar_key(s, rated, sail_config) == okey:
-                    return sp_env
                 return _sail_speed(SP, dom, s, tws, twa, sail_config)
         sail, v, kind = CR.choose(here, opt, speed, prefer_polar=False)
+        if sail_aware and kind in ("polar", "chart") and opt is not None and \
+                _sail_polar_key(sail, rated, sail_config) == _sail_polar_key(opt, rated, sail_config):
+            v = sp_env
         return (sail, v, up, kind, here)
 
     def chart_step(cur_sail, tws, twa, best, v_best, up):
         """`sail_step` on the chart: hold the sail up while the chart allows it and it is within
         the hold tolerance of the chart's best, else change to the chart's best (#483's peel
-        cost and hold rule, the chart's sails only)."""
+        cost and hold rule, the chart's sails only). Deliberate hysteresis: a sail is never
+        changed for a gain smaller than the tolerance (no flapping across an edge, no peel cost
+        for nothing), and never held where the chart doesn't allow it."""
         if not sail_aware or cur_sail is None or (_sail_polar_key(cur_sail, rated, sail_config)
                                                   == _sail_polar_key(best, rated, sail_config)):
             return (best, v_best, False)
         if str(cur_sail).upper() in up:
             hold = _sail_speed(SP, dom, cur_sail, tws, twa, sail_config)
-            if hold > 0.3 and hold >= v_best * (1.0 - PEEL_HOLD_TOL):
+            # curve against curve (the best's sailing speed may be the envelope's, Codex on #540)
+            ref = max(v_best, _sail_speed(SP, dom, best, tws, twa, sail_config))
+            if hold > 0.3 and hold >= ref * (1.0 - PEEL_HOLD_TOL):
                 return (cur_sail, hold, False)
         return (best, v_best, True)
     dt_h = min(dt_cap, max(0.15, direct / 40.0))       # fixed per-leg step (equal-time isochrone)
@@ -2537,6 +2542,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "first_heading": leg["first_heading"],
             "blocked_steps": leg.get("blocked_steps", 0),
             "point_of_sail": pos,
+            "twa": round(twa, 1) if twa is not None else None,   # rhumb-line TWA (#540)
             "sail": _sail,
             "reef": (_reef or {}).get("reef"),
             "reef_why": (_reef or {}).get("why"),
