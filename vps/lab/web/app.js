@@ -4072,10 +4072,12 @@ async function monFetch() {
 }
 
 async function monPickRace(id) { Mon.raceId = id; rememberRace(id); renderMonitor(); }
-async function monToggleDemo(on) { Mon.demo = on; await monFetch(); paintMonitor(); }
+async function monToggleDemo(on) { Mon.demo = on; await monFetch(); if (!stale("monitor")) paintMonitor(); }
 async function monRefresh() {
   if ((location.hash || "").slice(1) !== "monitor") { if (Mon.timer) { clearInterval(Mon.timer); Mon.timer = null; } return; }
-  await monFetch(); paintMonitor();
+  await monFetch();
+  if (stale("monitor")) return;    // left the Monitor while the refresh was in flight
+  paintMonitor();
 }
 function monToggleAuto(on) {
   Mon.auto = on;

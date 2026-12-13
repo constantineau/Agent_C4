@@ -614,7 +614,7 @@ const MapView = (function () {
   }
   function mountHooks(pane) { for (const h of MapHooks.layerList(pane)) mountHook(h); }
   // after the map is up: a layer registered late goes on top; one removed comes off now
-  function addLayer(id, spec) { const h = MapHooks.addLayer(id, spec); if (map) mountHook(h); }
+  function addLayer(id, spec) { unmountHook(id); const h = MapHooks.addLayer(id, spec); if (map) mountHook(h); }   // old spec's clear() runs first
   function removeLayer(id) { unmountHook(id); MapHooks.removeLayer(id); }
 
   // ---- the map menu: right-click, or press and hold on touch. No items = no menu. ----
@@ -651,6 +651,8 @@ const MapView = (function () {
   }
   function bindMenu() {
     const box = map.getContainer();
+    if (box._mvMenuBound) return;   // the same element can host many renders: bind its listeners once
+    box._mvMenuBound = true;
     const rel = (cx, cy) => { const r = box.getBoundingClientRect(); return [cx - r.left, cy - r.top]; };
     box.addEventListener("contextmenu", (e) => {
       if (!MapHooks.menuItems(R).length) return;              // nothing registered: browser menu
@@ -669,7 +671,6 @@ const MapView = (function () {
     box.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (t) { const [x, y] = rel(t.clientX, t.clientY); lp.move(x, y); } }, { passive: true });
     box.addEventListener("touchend", lp.end, { passive: true });
     box.addEventListener("touchcancel", lp.end, { passive: true });
-    map.on("movestart zoomstart", closeMenu);
   }
 
   function resultBounds() {
@@ -718,6 +719,7 @@ const MapView = (function () {
     updateBoatMarker();
     addControls();
     bindMenu();
+    map.on("movestart zoomstart", closeMenu);
     MapHooks.setTime(routeTime(), "route");
 
     setTimeout(() => {                              // container just appeared → recalc size + fit
