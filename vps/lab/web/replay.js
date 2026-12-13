@@ -391,6 +391,7 @@ const Replay = (function () {
     if (rng && +rng.value !== Math.round(S.t)) rng.value = Math.round(S.t);
     const tl = node.querySelector(".rp-time");
     if (tl) tl.textContent = C.fmtClock(S.t);
+    if (typeof MapHooks !== "undefined") MapHooks.setTime(S.t, "replay");   // map time hook
     updateNow();
     queueDraw();
   }
