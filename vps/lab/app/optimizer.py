@@ -730,7 +730,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
               obstacles=None, capture=False, hstep=HSTEP, dt_cap=1.0, cur=None,
               sail_polars=None, jib_crossovers=None, start_sail=None,
               waves=None, helm_factor=1.0, wave_coeffs=None, wave_uniform_hs=None,
-              maneuver_prune_mult=1.0, sail_config=None, xo=None, limits_relaxed=False):
+              maneuver_prune_mult=1.0, sail_config=None, xo=None, limits_relaxed=False,
+              exclude_sails=None):
     """Isochrone-optimal path from (slat,slon)@t0 to (dlat,dlon). Returns dict with path/eta.
 
     `obstacles` (an ObstacleField) makes the fan reject any heading whose step would cut across land,
@@ -770,6 +771,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
     # be >1.0 (boat rated soft / sails above the cert), so trigger on any departure from 1.0, not just <1.
     realized_on = (abs(helm_factor - 1.0) > 1e-3) or (waves is not None and getattr(waves, "loaded", False))
     rule = run_chart()                 # #501: the locked sail chart, None = none (as before)
+    # a gear-loss play's sails out of service (#540): the chart's call never names one
+    gone = {str(x).upper() for x in (exclude_sails or ())}
     lim = run_limits()                 # #474: {} = none, and nothing below changes the route
     lim_hits, lim_blocked = {}, [0]    # steps each limit turned away; this node's blocked steps
     lim_waves = "max_hs_m" in lim and waves is not None and getattr(waves, "loaded", False)
@@ -844,6 +847,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
             got = chart_choice(tws, twa, opt, sp_env)
             if got[3] in ("polar", "chart"):
                 return chart_step(cur_sail, tws, twa, *got[:3])
+            if opt is not None:        # no shape here (or none sailable): every sail allowed,
+                return chart_step(cur_sail, tws, twa, opt, sp_env, None)    # the same hold rule
         if not sail_aware or opt is None:
             return (opt or cur_sail, sp_env, False)          # sail-aware off → envelope speed, no peel
         if (cur_sail is None or _sail_polar_key(cur_sail, rated, sail_config)
@@ -878,6 +883,8 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         sail, to the second), else at its own curve's speed. No per-sail curves: every sail at
         the envelope speed (nothing to price them with), so the chart's first sail."""
         here = rule.allowed(tws, twa)
+        if gone:
+            here = tuple(n for n in here if str(n).upper() not in gone)
         up = {str(n).upper() for n in here}
         if not sail_aware:
             def speed(s):
@@ -899,11 +906,13 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         no peel cost for nothing), and never held where the chart doesn't allow it. A sail on the
         best's own curve (a jib change-down) is held at the best's speed; any change of sail the
         chart forces, a change-down on one curve included, pays the peel cost (Codex on #540)."""
-        if not sail_aware or cur_sail is None:
+        if cur_sail is None or str(cur_sail).upper() == str(best).upper():
             return (best, v_best, False)                     # the first sail set: no change
-        if str(cur_sail).upper() == str(best).upper():
-            return (best, v_best, False)
-        if str(cur_sail).upper() in up:
+        allowed = (up is None or str(cur_sail).upper() in up) and \
+            str(cur_sail).upper() not in gone                # up None: no shape, all allowed
+        if not sail_aware:             # envelope only: every sail sails the same speed
+            return (cur_sail, v_best, False) if allowed else (best, v_best, True)
+        if allowed:
             same = (_sail_polar_key(cur_sail, rated, sail_config)
                     == _sail_polar_key(best, rated, sail_config))
             if same:
@@ -2426,7 +2435,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
                 return _sail_speed(SP, dom, k, tws, a, sail_config)    # headsail's)
             s = CR.fastest(SP, speed)[0]
             if s is not None:
-                return CR.choose(_rule.allowed(tws, a), s, speed, prefer_polar=False)[0]
+                here = tuple(n for n in _rule.allowed(tws, a) if str(n).upper() not in _gone)
+                return CR.choose(here, s, speed, prefer_polar=False)[0]
         s = sailplan.optimal_sail(tws, twa, jib_crossovers, sail_config, xo=xo)
         if s and _gone and _sail_polar_key(s, _rated, sail_config).upper() in _gone and SP:
             s = max(SP, key=lambda k: _sail_speed(SP, _dom, k, tws, twa, sail_config), default=s)
@@ -2510,7 +2520,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
                         sail_polars=SP, jib_crossovers=jib_crossovers, start_sail=cur_sail,
                         waves=waves, helm_factor=helm_factor, wave_coeffs=wave_coeffs,
                         wave_uniform_hs=wave_uniform_hs, maneuver_prune_mult=maneuver_prune_mult,
-                        sail_config=sail_config, xo=xo)
+                        sail_config=sail_config, xo=xo, exclude_sails=exclude_sails)
         if criticality and leg.get("reached", True):     # #379: up to the mark approach (no rounding)
             crit_legs.append({"to": name, "slat": slat, "slon": slon, "t0": t, "dlat": rlat,
                               "dlon": rlon, "eta": leg["eta"], "obstacles": leg_obs})

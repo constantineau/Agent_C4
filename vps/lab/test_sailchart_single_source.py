@@ -272,3 +272,44 @@ def test_a_curve_mate_up_is_kept_and_a_forced_change_down_pays_the_peel():
     forced, cheap = route_up(only_j1, "J2", 300), route_up(only_j1, "J2", 0)
     assert forced["sail_end"] == "J1" and forced["peels"] >= 1
     assert forced["eta"] - cheap["eta"] == pytest.approx(300.0 * forced["peels"], abs=1.0)
+
+
+# ---- Codex round 4 on #540 ---------------------------------------------------------------------
+def test_a_cell_no_shape_covers_uses_the_same_hold_rule():
+    """No shape downwind: every sail is allowed, and the S1 up (7.5) is held within 10% of the
+    polar's A3 (8) although the envelope says 10 (the legacy rule compared with the envelope)."""
+    env10 = [(t, a, 10.0) for t, a, _v in ENV6]
+    curves = dict(CURVES, S1=[(t, a, 7.5) for t, a, _v in CURVES["S1"]])
+    with OPT.route_chart(chart(("J1", sq(0, 90, 0, 40)))), OPT.boat_costs(peel_tol=0.1):
+        r = OPT.route_leg(Const(), env10, SLAT, SLON, 0.0, *RUN, sail_polars=curves,
+                          start_sail="S1")
+    assert r["sail_end"] == "S1" and r["peels"] == 0
+
+
+def test_a_gear_loss_never_flies_the_excluded_sail_the_chart_calls():
+    """J2 out of service: a chart that calls only the J2 upwind can't fly it (it would be priced
+    on the J1's curve); the polar's remaining sail goes, on the route and the leg's sail."""
+    c = chart(("J2", sq(0, 90, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    assert flown(opt(UP, sail_chart=c)) == {"J2"}
+    r = opt(UP, sail_chart=c, exclude_sails=["J2"])
+    assert r["complete"] and "J2" not in flown(r)
+    assert all(lg["sail"] != "J2" for lg in r["legs"])
+    with OPT.route_chart(c):
+        held = OPT.route_leg(Const(), ENV6, SLAT, SLON, 0.0, *UP, sail_polars=CURVES,
+                             start_sail="J2", exclude_sails=["J2"])
+    assert held["sail_end"] != "J2" and held["peels"] >= 1
+
+
+def test_an_envelope_only_boat_pays_for_a_change_the_chart_forces():
+    """No per-sail curves: J1 up, the chart allows only the S1 downwind. Changing is a sail
+    change (peel cost), not a free first set; a sail the chart allows is kept."""
+    only_s1 = chart(("J1", sq(0, 90, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+
+    def run(start, peel_s):
+        with OPT.route_chart(only_s1), OPT.boat_costs(peel_s=peel_s):
+            return OPT.route_leg(Const(), ENV6, SLAT, SLON, 0.0, *RUN, start_sail=start)
+    dear, cheap = run("J1", 300), run("J1", 0)
+    assert dear["sail_end"] == "S1" and dear["peels"] >= 1
+    assert dear["eta"] - cheap["eta"] == pytest.approx(300.0 * dear["peels"], abs=1.0)
+    kept = run("S1", 300)
+    assert kept["sail_end"] == "S1" and kept["peels"] == 0
