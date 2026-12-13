@@ -479,7 +479,9 @@ const Shell = (function () {
 
   function start() {
     loadRaces();
-    if (typeof reloadBoats === "function") reloadBoats().catch(() => {});
+    // guarded like Profile & limits: a startup read that lands after a boat switch is dropped
+    if (typeof reloadBoatsSettled === "function") reloadBoatsSettled().catch(() => {});
+    else if (typeof reloadBoats === "function") reloadBoats().catch(() => {});
     // the Monitor redraws its map every 30 s: pick up the new one for the readout and scale
     const chart = $("chart");
     if (chart) chart.addEventListener("pointermove", () => { const m = activeMap(); if (m) bindMap(m); }, { passive: true });
