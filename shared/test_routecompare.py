@@ -74,6 +74,17 @@ def test_split_mid_leg():
     assert "Splits on the leg to M1." in c["text"]
 
 
+def test_old_detour_the_new_route_cuts():
+    """The new line lies on the old one all the way (it cuts a detour the old route sailed):
+    measured new -> old they never part, but the old one leaves at M1."""
+    old = run([("M1", [M1]), ("M2", [(45.8, 0.0), M1, M2])], finish_min=340)
+    c = RC.compare(old, OLD)
+    assert c["split"] is not None and c["split"]["at"] == "M1" and c["split"]["to"] == "M2"
+    assert c["widest"]["nm"] == pytest.approx(18.0, abs=0.5)
+    assert c["text"] == "ETA 40 min earlier. Splits at M1. Up to 17.9 nm apart."
+    assert not c["same"]
+
+
 def test_course_changed_and_no_finish():
     new = run([("M1", [M1]), ("M2", [M2])], complete=False, course_hash="c2")
     c = RC.compare(OLD, new)

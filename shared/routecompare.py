@@ -187,6 +187,29 @@ def _latlon(proj, x, y):
     return round(lat, 5), round(lon, 5)
 
 
+def _parting(samples, dists, xy, ends, run, lim):
+    """Where `run` (sampled along its own line) first leaves the other line, or None: the
+    first sample past `lim`, walked back to where it starts to part, named by leg and mark."""
+    first = next((i for i, d in enumerate(dists) if d > lim), None)
+    if first is None:
+        return None
+    i = first
+    while i > 0 and dists[i - 1] > PART_FRAC * lim:      # a slow parting is placed where it starts
+        i -= 1
+    s = samples[i]
+    k = s[3]
+    cum_end = [_length(xy[:e + 1]) for e in ends]
+    leg_start = cum_end[k - 1] if k and k - 1 < len(cum_end) else 0.0
+    leg_end = cum_end[k] if k is not None and k < len(cum_end) else None
+    at, to = None, _leg_name(run, k)
+    if s[2] - leg_start <= 2 * lim:                       # parted right where the leg starts
+        at = _from_name(run, k) if k else "the start"
+    elif leg_end is not None and leg_end - s[2] <= 2 * lim and _leg_name(run, k + 1):
+        at, to = _leg_name(run, k), _leg_name(run, k + 1)    # ...or at the mark it ends on
+        k += 1
+    return {"leg": k, "to": to, "at": at, "along_nm": round(s[2], 2), "x": s[0], "y": s[1]}
+
+
 def compare(old, new):
     """How run `new` differs from run `old` (see the module doc)."""
     old, new = old or {}, new or {}
@@ -208,27 +231,15 @@ def compare(old, new):
         da = [_dist_to_line((s[0], s[1]), line_b) for s in sa]
         sb = _samples(xb, ends_b)
         db = [_dist_to_line((s[0], s[1]), line_a) for s in sb]
-        first = next((i for i, d in enumerate(da) if d > lim), None)
-        if first is not None:
-            # where they part: back from the first sample past the limit to the last one still
-            # (nearly) on the old line, so a slow parting is placed where it starts
-            i = first
-            while i > 0 and da[i - 1] > PART_FRAC * lim:
-                i -= 1
-            s = sa[i]
-            k = s[3]
-            lat, lon = _latlon(proj, s[0], s[1])
-            cum_end = [_length(xa[:e + 1]) for e in ends_a]
-            leg_start = cum_end[k - 1] if k and k - 1 < len(cum_end) else 0.0
-            leg_end = cum_end[k] if k is not None and k < len(cum_end) else None
-            at, to = None, _leg_name(new, k)
-            if s[2] - leg_start <= 2 * lim:               # parted right where the leg starts
-                at = _from_name(new, k) if k else "the start"
-            elif leg_end is not None and leg_end - s[2] <= 2 * lim and _leg_name(new, k + 1):
-                at, to = _leg_name(new, k), _leg_name(new, k + 1)    # ...or at the mark it ends on
-                k += 1
-            out["split"] = {"leg": k, "to": to, "at": at,
-                            "along_nm": round(s[2], 2), "lat": lat, "lon": lon}
+        # either line can leave the other: a new route that cuts a detour the old one sailed is
+        # on the old line all the way, but the old one is not on it. The split is the earlier
+        # of the two partings, named on the route that leaves.
+        parts = [p for p in (_parting(sa, da, xa, ends_a, new, lim),
+                             _parting(sb, db, xb, ends_b, old, lim)) if p]
+        if parts:
+            sp = min(parts, key=lambda p: p["along_nm"])
+            sp["lat"], sp["lon"] = _latlon(proj, sp.pop("x"), sp.pop("y"))
+            out["split"] = sp
         wa = max(range(len(da)), key=lambda i: da[i]) if da else None
         wb = max(range(len(db)), key=lambda i: db[i]) if db else None
         best = None

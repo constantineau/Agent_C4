@@ -116,6 +116,27 @@ def test_concurrent_saves_lose_nothing(store_dir, monkeypatch):
     assert not [f for f in os.listdir(store_dir) if f.endswith(".tmp")]
 
 
+def test_an_unreadable_file_is_never_written_over(store_dir):
+    """A run file that can't be read is kept as it is: no save or pin replaces it (it holds the
+    pins); the route still returns, the list says so."""
+    a = RH.record(RACE, "c1", fake_result())
+    path = RH._path("rh1")
+    with open(path) as f:
+        good = f.read()
+    for bad in (good[: len(good) // 2], "[]", '{"runs": 3}'):
+        with open(path, "w") as f:
+            f.write(bad)
+        assert RH.record(RACE, "c1", fake_result()) is None
+        with pytest.raises(RH.Unreadable):
+            RH.set_pinned("rh1", a, True)
+        with open(path) as f:
+            assert f.read() == bad
+        assert RH.runs("rh1") == [] and RH.unreadable("rh1")
+    # a missing file is just no runs yet
+    os.remove(path)
+    assert not RH.unreadable("rh1") and RH.record(RACE, "c1", fake_result())
+
+
 def test_a_failed_save_never_costs_the_route(store_dir, monkeypatch):
     def boom(*a, **k):
         raise OSError("disk full")
@@ -149,6 +170,19 @@ def test_endpoints_list_get_pin_compare(lab, monkeypatch):
     assert cmp["eta_min"] == 25 and cmp["side"]["new"] == "right"
     assert cmp["text"].startswith("ETA 25 min later. Now goes right of the direct line to M1.")
     assert c.get(f"/api/races/rh1/route-runs/compare?a={a}&b=nope").status_code == 404
+
+
+def test_unreadable_file_through_the_endpoints(lab):
+    c, main = lab
+    a = RH.record(RACE, "c1", fake_result())
+    with open(RH._path("rh1"), "w") as f:
+        f.write("{not json")
+    lst = c.get("/api/races/rh1/route-runs?course_id=c1").json()
+    assert lst["runs"] == [] and lst["note"] == RH.UNREADABLE
+    r = c.post(f"/api/races/rh1/route-runs/{a}/pin", json={"pinned": True})
+    assert r.status_code == 409 and r.json()["detail"] == RH.UNREADABLE
+    with open(RH._path("rh1")) as f:
+        assert f.read() == "{not json"
 
 
 def test_course_changed_label(lab, monkeypatch):

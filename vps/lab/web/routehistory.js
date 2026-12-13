@@ -78,7 +78,7 @@ async function rhLoad(force) {
     const q = RH.courseId ? "?course_id=" + encodeURIComponent(RH.courseId) : "";
     const res = await (await apiGet("/api/races/" + encodeURIComponent(RH.raceId) + "/route-runs" + q)).json();
     if (want !== RH.raceId + "|" + RH.courseId) return;      // the race changed meanwhile
-    RH.runs = res.runs || []; RH.err = null;
+    RH.runs = res.runs || []; RH.err = (!RH.runs.length && res.note) || null;
     // open on the run just before this one, so "did it move?" is answered without a tap
     if (!RH.pick && RH.current) { const prev = rhEarlier()[0]; if (prev) { rhRedraw(); return rhPick(prev.run_id); } }
   } catch (e) { RH.err = "Couldn't load earlier runs."; }

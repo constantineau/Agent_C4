@@ -51,13 +51,32 @@ def _path(race_id):
     return os.path.join(RUNS_DIR, f"{_rid(race_id)}.json")
 
 
-def _read(race_id):
+class Unreadable(Exception):
+    """The race's run file is there but can't be read: never written over (it holds pins)."""
+    plain = True
+
+
+UNREADABLE = "Earlier runs for this race can't be read. Nothing was changed."
+
+
+def _read(race_id, strict=False):
+    """The race's runs. Only a missing file is empty. Any other read or parse error: `strict`
+    (a writer) raises Unreadable, so a save never replaces runs and pins it couldn't read;
+    a reader logs it and sees none."""
     try:
         with open(_path(race_id)) as f:
             d = json.load(f)
-        return d if isinstance(d, dict) and isinstance(d.get("runs"), list) else {"runs": []}
-    except (OSError, ValueError):
+        if not (isinstance(d, dict) and isinstance(d.get("runs"), list)):
+            raise ValueError("not a run file")
+        return d
+    except FileNotFoundError:
         return {"runs": []}
+    except (OSError, ValueError) as exc:
+        print(f"[routehistory] {_path(race_id)} unreadable: {type(exc).__name__}: {exc}",
+              flush=True)
+        if strict:
+            raise Unreadable(UNREADABLE) from exc
+        return {"runs": [], "unreadable": True}
 
 
 @contextlib.contextmanager
@@ -172,7 +191,7 @@ def record(definition, course_id, result, settings=None):
         run = snapshot(definition, course_id, result, settings)
         rid = run["race_id"]
         with _locked(rid):
-            d = _read(rid)
+            d = _read(rid, strict=True)
             d["race_id"] = rid
             d["runs"] = prune([run] + d["runs"])
             atomicio.write_json(_path(rid), d, separators=(",", ":"))
@@ -180,6 +199,10 @@ def record(definition, course_id, result, settings=None):
     except Exception as exc:  # noqa: BLE001
         print(f"[routehistory] save failed: {type(exc).__name__}: {exc}", flush=True)
         return None
+
+
+def unreadable(race_id):
+    return bool(_read(race_id).get("unreadable"))
 
 
 def runs(race_id, course_id=None):
@@ -194,7 +217,7 @@ def get(race_id, run_id):
 def set_pinned(race_id, run_id, pinned):
     """Pin or unpin a run; an unpinned run beyond the newest KEEP goes at once. → the run or None."""
     with _locked(race_id):
-        d = _read(race_id)
+        d = _read(race_id, strict=True)
         hit = next((r for r in d["runs"] if r.get("run_id") == run_id), None)
         if not hit:
             return None
@@ -231,7 +254,10 @@ def list_runs(rid: str, course_id: str = ""):
         if c not in hashes:
             hashes[c] = _current_hash(rid, c)
         out.append(summary(r, hashes[c]))
-    return {"race_id": rid, "keep": KEEP, "runs": out}
+    res = {"race_id": rid, "keep": KEEP, "runs": out}
+    if not out and unreadable(rid):
+        res["note"] = UNREADABLE
+    return res
 
 
 @router.get("/api/races/{rid}/route-runs/compare")
@@ -253,7 +279,10 @@ def get_run(rid: str, run_id: str):
 
 @router.post("/api/races/{rid}/route-runs/{run_id}/pin")
 def pin_run(rid: str, run_id: str, body: dict = None):
-    r = set_pinned(rid, run_id, (body or {}).get("pinned", True))
+    try:
+        r = set_pinned(rid, run_id, (body or {}).get("pinned", True))
+    except Unreadable as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
     if not r:
         return JSONResponse({"detail": NOT_FOUND}, status_code=404)
     return summary(r, _current_hash(rid, r.get("course_id")))
