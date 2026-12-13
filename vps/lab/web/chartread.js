@@ -102,6 +102,21 @@ const ChartRead = (function () {
     return d + distNm(prev, p1);
   }
 
+  // The route step being sailed at t: the last step row at or before t (rows are the step LEAVING
+  // their point; the last row is the finish and has no heading).
+  function stepAt(steps, t) {
+    if (!Array.isArray(steps) || !steps.length || t == null) return null;
+    let best = null;
+    for (const r of steps) { if (r && r.t != null && r.t <= t + 1) best = r; else if (r && r.t > t + 1) break; }
+    return best;
+  }
+  // The sail at t: the latest sail-plan change at or before t (mid-leg peels), else the leg's sail.
+  function sailAt(R, t, leg) {
+    let sail = null;
+    for (const s of (R && R.sail_plan) || []) { if (s && s.t != null && s.sail && s.t <= t + 1) sail = s.sail; }
+    return sail || (leg && leg.sail) || null;
+  }
+
   // The boat on the route at time t: the number strip.
   function stripAt(R, t) {
     const path = R && R.path;
@@ -111,22 +126,25 @@ const ChartRead = (function () {
     const pos = posAt(path, t);
     const dt = b.t - a.t;
     const sog = dt > 0 ? distNm(a, b) / (dt / 3600) : null;
-    const hdg = distNm(a, b) > 1e-6 ? bearing(a, b) : null;
+    const cog = distNm(a, b) > 1e-6 ? bearing(a, b) : null;   // over the ground
     const w = windAt(R.wind_grid, t, pos.lat, pos.lon);
+    // TWA and VMG come from the router's own through-water heading and speed (#477 route steps),
+    // never from the ground track: in current those differ. No steps: shown as "–".
+    const st = stepAt(R.steps, t);
     let twa = null, side = null, vmg = null;
-    if (w && hdg != null) {
-      const off = wrap360(w.twd - hdg);                       // wind from the right of the bow = starboard
-      twa = off > 180 ? 360 - off : off;
-      side = off > 0 && off < 180 ? "stbd" : off > 180 ? "port" : null;
-      if (sog != null) vmg = Math.abs(sog * Math.cos(rad(twa)));
+    if (st && st.twa != null) {
+      twa = st.twa;
+      side = st.tack === "stbd" || st.tack === "port" ? st.tack : null;
+      if (st.bsp != null) vmg = Math.abs(st.bsp * Math.cos(rad(twa)));
     }
     const li = legAt(R, t);
     const leg = li >= 0 ? R.legs[li] : null;
+    const sail = sailAt(R, t, leg);
     const eta = leg && leg.eta_epoch != null ? leg.eta_epoch : null;
     return {
-      t, lat: pos.lat, lon: pos.lon, sog, hdg,
+      t, lat: pos.lat, lon: pos.lon, sog, cog,
       tws: w ? w.tws : null, twd: w ? w.twd : null, twa, side, vmg,
-      sail: leg && leg.sail ? leg.sail + (leg.reef ? " +" + leg.reef : "") : null,
+      sail: sail ? sail + (leg && leg.reef ? " +" + leg.reef : "") : null,
       mark: leg ? leg.to || null : null,
       toMarkNm: eta != null ? pathNm(path, t, eta) : null,
       eta,
@@ -164,7 +182,7 @@ const ChartRead = (function () {
     return Math.round(h / 24) + " days old";
   }
 
-  return { wrapLon, dLon, distNm, bearing, fmtLatLon, fmtDeg, segAt, posAt, windAt, frameAt, legAt, pathNm, stripAt,
+  return { wrapLon, dLon, distNm, bearing, fmtLatLon, fmtDeg, segAt, posAt, windAt, frameAt, legAt, pathNm, stripAt, stepAt, sailAt,
     scaleBar, cycleEpoch, modelAges, fmtAge };
 })();
 

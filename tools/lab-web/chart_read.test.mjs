@@ -53,20 +53,48 @@ test("forecast wind at a point: nearest grid point of the frame at or before t",
   assert.equal(C.windAt(null, T0, 45, -83), null);
 });
 
+// #477 route steps: the router's own heading and speed through the water per step
+const STEPS = [{ t: T0, hdg: 0, bsp: 6, twa: 45, tack: "stbd" }, { t: T0 + 3600, hdg: 0, bsp: 6, twa: 45, tack: "port" },
+  { t: T0 + 7200, hdg: null, bsp: null, twa: null, tack: null }];
+
 test("the number strip: speed, wind, TWA side, sail, next mark", () => {
   const C = cr();
-  const s = C.stripAt(R, T0 + 1800);
+  const RS = { ...R, steps: STEPS };
+  const s = C.stripAt(RS, T0 + 1800);
   near(s.sog, 6, 0.01, "speed");
-  near(s.hdg, 0, 0.01, "heading north");
+  near(s.cog, 0, 0.01, "course over the ground north");
   assert.equal(s.tws, 12); assert.equal(s.twd, 45);
   near(s.twa, 45, 0.01, "TWA"); assert.equal(s.side, "stbd");
   near(s.vmg, 6 * Math.cos(Math.PI / 4), 0.01, "VMG");
   assert.equal(s.sail, "J2"); assert.equal(s.mark, "Mark A"); assert.equal(s.eta, T0 + 3600);
   near(s.toMarkNm, 3, 0.01, "3 nm to the mark");
-  const s2 = C.stripAt(R, T0 + 5400);                 // second leg, wind from 315: port
+  const s2 = C.stripAt(RS, T0 + 5400);
   assert.equal(s2.side, "port"); near(s2.twa, 45, 0.01, "TWA on port");
   assert.equal(s2.sail, "A2 +1"); assert.equal(s2.mark, "Finish");
   assert.equal(C.stripAt({ path: [] }, T0), null, "no route, no strip");
+});
+
+test("TWA and VMG come from the router's through-water heading, never the ground track", () => {
+  const C = cr();
+  // in current: the ground track runs north, but the boat heads 030 through the water at 5 kn
+  const RS = { ...R, steps: [{ t: T0, hdg: 30, bsp: 5, twa: 15, tack: "stbd" }, ...STEPS.slice(1)] };
+  const s = C.stripAt(RS, T0 + 1800);
+  assert.equal(s.twa, 15, "the step's TWA, not 45 from the ground track");
+  near(s.vmg, 5 * Math.cos(15 * Math.PI / 180), 0.01, "VMG from speed through the water");
+  const none = C.stripAt(R, T0 + 1800);                // a route without steps
+  assert.equal(none.twa, null, "no steps: TWA shown as a dash");
+  assert.equal(none.vmg, null, "and VMG");
+  assert.equal(none.side, null);
+  assert.equal(none.tws, 12, "the forecast wind still shows");
+});
+
+test("the sail follows mid-leg peels in the sail plan, else the leg's sail", () => {
+  const C = cr();
+  const RS = { ...R, sail_plan: [{ t: T0, sail: "J1" }, { t: T0 + 2400, sail: "J3" }] };
+  assert.equal(C.stripAt(RS, T0 + 1800).sail, "J1", "before the peel");
+  assert.equal(C.stripAt(RS, T0 + 3000).sail, "J3", "after the mid-leg peel");
+  assert.equal(C.stripAt(RS, T0 + 5400).sail, "J3 +1", "until the next change; the leg's reef");
+  assert.equal(C.stripAt({ ...R, sail_plan: [] }, T0 + 1800).sail, "J2", "no plan: the leg's sail");
 });
 
 test("scale bar: a round distance no wider than asked", () => {
@@ -166,7 +194,7 @@ test("dateline: a segment from 179°E to 179°W goes the short way, not through 
   near(C.posAt(path, T + 2700).lon, -179.5, 1e-9, "three quarters, normalised to the west");
   const s = C.stripAt({ path, legs: [{ to: "X", eta_epoch: T + 3600 }] }, T + 1800);
   near(s.sog, C.distNm(path[0], path[1]), 0.01, "about 118 nm in an hour, not half the world");
-  near(s.hdg, 90, 0.5, "heading east");
+  near(s.cog, 90, 0.5, "course east");
   near(s.toMarkNm, C.distNm(path[0], path[1]) / 2, 0.01, "half the short way to go");
   const grid = { step_deg: 0.5, times: [T], frames: [[{ lat: 10, lon: -179.9, tws: 9, twd: 90 }]] };
   assert.equal(C.windAt(grid, T, 10, 179.9).tws, 9, "the grid point across the dateline is the nearest");
