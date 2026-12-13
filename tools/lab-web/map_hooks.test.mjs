@@ -280,5 +280,7 @@ test("the page loads maphooks.js before mapview.js and criticality.js", () => {
 test("Monitor auto refresh is on by default and restarts when the tab paints", () => {
   const app = read("app.js");
   assert.match(app, /const Mon = \{[^}]*auto: true/);
-  assert.match(app, /paintMonitor\(\);\n\s*monToggleAuto\(Mon\.auto\);/);
+  // started before the fetch, so a newer request winning can't leave it off
+  const body = app.slice(app.indexOf("async function renderMonitor"), app.indexOf("async function monFetch"));
+  assert.ok(body.indexOf("monToggleAuto(Mon.auto)") > 0 && body.indexOf("monToggleAuto(Mon.auto)") < body.indexOf("await monFetch()"));
 });
