@@ -1,0 +1,85 @@
+// Reverse isochrone lines (#479 part 1): web/reverselines.js helpers and its wiring.
+// Run: node --test tools/lab-web/reverse_lines.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const web = path.join(here, "..", "..", "vps", "lab", "web");
+const require = createRequire(import.meta.url);
+const RL = require(path.join(web, "reverselines.js"));
+
+const R = { reverse_lines: { step_min: 30, legs: [{ leg: 0, to: "Top",
+  lines: [{ min: 90, path: [[44, -82], [44.1, -82], [44.2, -82], [44.3, -82]] },
+          { min: 60, path: [[44, -81], [44.1, -81]] }] }] } };
+
+test("has lines only when a leg has some", () => {
+  assert.equal(RL.has(R), true);
+  assert.equal(RL.has({}), false);
+  assert.equal(RL.has({ reverse_lines: null }), false);
+  assert.equal(RL.has({ reverse_lines: { legs: [{ lines: [] }] } }), false);
+});
+
+test("labels are short", () => {
+  assert.equal(RL.label(45), "45 min");
+  assert.equal(RL.label(60), "1h");
+  assert.equal(RL.label(90), "1h30");
+  assert.equal(RL.label(125), "2h05");
+});
+
+test("the checkbox asks for lines only when ticked", () => {
+  const doc = (checked) => ({ getElementById: (id) => (id === "optRevLines" ? { checked } : null) });
+  assert.deepEqual(RL.addToBody({}, doc(false)), {});
+  assert.deepEqual(RL.addToBody({ a: 1 }, doc(true)), { a: 1, reverse_lines: true });
+  assert.match(RL.optionHtml(), /id="optRevLines"/);
+});
+
+test("draws every line, labels the long ones", () => {
+  const calls = [];
+  const ctx = new Proxy({}, { get: (_t, k) => (typeof k === "string" && /^[a-z]/.test(k) &&
+    !["strokeStyle", "lineWidth", "globalAlpha", "font", "textAlign", "textBaseline", "fillStyle"].includes(k)
+    ? (...a) => calls.push([k, ...a]) : undefined), set: () => true });
+  RL.draw(ctx, (la, lo) => ({ x: lo, y: la }), R);
+  assert.equal(calls.filter((c) => c[0] === "moveTo").length, 2);
+  assert.equal(calls.filter((c) => c[0] === "lineTo").length, 4);
+  const texts = calls.filter((c) => c[0] === "fillText").map((c) => c[1]);
+  assert.deepEqual(texts, ["1h30"]);
+  RL.draw(ctx, () => ({ x: 0, y: 0 }), {});        // nothing to draw: no throw
+});
+
+test("rides the band's draw once", () => {
+  const seen = [];
+  const C = { draw: () => seen.push("band") };
+  RL.hook(C);
+  RL.hook(C);
+  const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
+  C.draw(ctx, () => ({ x: 0, y: 0 }), R);
+  assert.deepEqual(seen, ["band"]);
+});
+
+test("registers on the map's layer hook when there is one", () => {
+  assert.equal(RL.register(null), false);
+  assert.equal(RL.register({}), false);
+  const got = {};
+  assert.equal(RL.register({ addLayer: (id, spec) => { got[id] = spec; } }), true);
+  const h = got["reverse-lines"];
+  assert.ok(h && h.label && h.pane === "under");
+  assert.equal(h.when(R), true);
+  assert.equal(h.when({}), false);
+  assert.match(h.legend(R), /time to finish, every 30 min/);
+  assert.equal(typeof h.draw, "function");
+});
+
+test("wired into the Lab", () => {
+  const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
+  assert.ok(html.indexOf("/criticality.js") < html.indexOf("/reverselines.js"),
+    "loads after criticality.js (it wraps its draw)");
+  const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
+  assert.match(app, /ReverseLines\.optionHtml\(\)/);
+  assert.match(app, /ReverseLines\.addToBody\(body\)/);
+  const main = fs.readFileSync(path.join(web, "..", "app", "main.py"), "utf8");
+  assert.match(main, /body\.get\("reverse_lines"\)/);
+});
