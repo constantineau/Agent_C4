@@ -120,14 +120,15 @@ const Shell = (function () {
   // Gameplan's loaded copy is the last resort, when the server can't be reached.
   async function raceDef(id) {
     if (typeof Lab !== "undefined" && Lab.editDef && Lab.editDef.race_id === id) return Lab.editDef;
-    S.defs = S.defs || {};
-    if (!S.defs[id]) {
-      try { S.defs[id] = await (await apiGet("/api/races/" + encodeURIComponent(id))).json(); }
-      catch (e) {
-        return typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.def : null;
-      }
+    const cache = S.defs = S.defs || {};          // this generation's cache: forgetDefs() swaps in a new one
+    if (cache[id]) return cache[id];
+    let d;
+    try { d = await (await apiGet("/api/races/" + encodeURIComponent(id))).json(); }
+    catch (e) {
+      return typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.def : null;
     }
-    return S.defs[id];
+    if (S.defs === cache) cache[id] = d;          // forgotten meanwhile (a save): don't keep it, still draw it
+    return d;
   }
   function forgetDefs() { S.defs = null; }
   function hasPositions(c) {

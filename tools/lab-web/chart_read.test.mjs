@@ -138,3 +138,21 @@ test("stale data: the chart's race definition is re-read after a save, tab or ra
   assert.match(sh, /forgetDefs\(\);\s+\/\/ the chart's course: fresh per tab/);
   assert.match(app, /function markClean\(snap\) \{[\s\S]{0,200}Shell\.forgetDefs\(\);/);
 });
+
+test("stale data: forgetting the cache while a fetch is pending neither throws nor keeps the old copy", async () => {
+  let release, calls = 0;
+  const ctx = { Lab: { editDef: null }, Opt: { def: null },
+    apiGet: async () => { calls += 1; const n = calls;
+      if (n === 1) await new Promise((r) => { release = r; });
+      return { json: async () => ({ race_id: "r1", courses: ["v" + n] }) }; } };
+  vm.createContext(ctx);
+  vm.runInContext(read("shell.js") + "\nthis.S = Shell;", ctx);
+  const S = ctx.S;
+  const pending = S.raceDef("r1");
+  await new Promise((r) => setImmediate(r));
+  S.forgetDefs();                                           // a tab change or save mid-fetch
+  release();
+  assert.equal((await pending).courses[0], "v1", "the pending call still returns its race");
+  assert.equal((await S.raceDef("r1")).courses[0], "v2", "and the forgotten copy wasn't cached");
+  assert.equal((await S.raceDef("r1")).courses[0], "v2", "the new one is");
+});
