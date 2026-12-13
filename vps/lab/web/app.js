@@ -1639,7 +1639,7 @@ async function renderGameplan() {
               ${Opt.races.map((r) => `<option value="${esc(r.race_id)}" ${r.race_id === Opt.raceId ? "selected" : ""}>${esc(r.name)}</option>`).join("")}
             </select></label>
           <label>Course <select id="optCourse" onchange="Opt.courseId=this.value; if (typeof Study !== 'undefined') Study.mount('studyCard')">${optCourseOpts()}</select></label>
-          <label>Start (<span id="optStartTz">${esc(optStartZone())}</span>) <input type="datetime-local" id="optStart"
+          <label><span>Start (<span id="optStartTz">${esc(optStartZone())}</span>)</span> <input type="datetime-local" id="optStart"
             value="${esc(Opt.start || "")}" oninput="optStartInput(this.value)"></label>
           <span id="optStartNote" class="opt-start-note">${esc(optStartNote())}</span>
         </div>
@@ -3967,7 +3967,7 @@ function paintRules() {
   const reqBlock = (r, i) => `<div class="req-block ${r.critical ? "crit" : ""}">
     <div class="req-l1">
       <label class="req-chk"><input type="checkbox" ${checked[r.id] ? "checked" : ""} onchange="checkToggle('${attr(r.id)}',this.checked)"></label>
-      ${ein(`requirements.${i}.text`, r.text, "item")}
+      ${etxt(`requirements.${i}.text`, r.text, "item")}
       <button class="mini" onclick="reqRemove(${i})" title="remove">✕</button>
     </div>
     <div class="req-l2">

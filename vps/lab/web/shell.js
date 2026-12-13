@@ -65,6 +65,7 @@ const Shell = (function () {
     S.sec = sec;
     const last = load(MODE_KEY); last[mode] = sec; save(MODE_KEY, last);
     document.body.dataset.mode = mode;
+    document.body.dataset.sec = sec;
     document.querySelectorAll("#modes a").forEach((a) => {
       const m = a.dataset.mode, on = m === mode;
       a.classList.toggle("active", on);
@@ -92,8 +93,20 @@ const Shell = (function () {
     let show = chartFor(mode);
     if (show === "optMap" && !routeShown()) show = null;
     document.querySelectorAll("#chart .chart-map").forEach((el) => el.classList.toggle("on", el.id === show));
+    paintEmpty();
+  }
+
+  // One message on an empty chart, with a link to where to fix it.
+  function paintEmpty(html) {
     const empty = $("chartEmpty");
-    if (empty) empty.textContent = mode === "live" ? "No live picture yet." : "No route yet. Run one in Route.";
+    if (!empty) return;
+    const mode = document.body.dataset.mode;
+    if (html == null) {
+      if (S.races && !S.races.length) html = 'No race yet. <a href="#races">Add one in Races</a>.';
+      else if (mode === "live") html = "No live picture yet.";
+      else html = 'No route yet. <a href="#gameplan">Find one in Gameplan</a>.';
+    }
+    empty.innerHTML = html;
   }
 
   function setWide(wide) {
@@ -120,6 +133,7 @@ const Shell = (function () {
       catch (e) { /* keep the last list */ }
       S.loading = null;
       paintRaces();
+      if (typeof document !== "undefined" && document.body && document.body.dataset.mode) syncChart();
     })();
     return S.loading;
   }
