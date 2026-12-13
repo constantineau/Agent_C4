@@ -194,6 +194,7 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
     if briefing:
         result["briefing"] = optimizer.briefing(result, definition.get("name", ""))
     result["boat"] = boat_profile.summary(boat) if boat else None
+    result["boat_version"] = boat_profile.version(boat) if boat else None    # #478 run history
     from shared import boat_polar as BP
     result["polar"] = BP.summary(binputs["boat_polar"])       # which polar this route sailed on
     if grids:
