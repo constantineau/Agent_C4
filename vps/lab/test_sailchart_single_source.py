@@ -175,3 +175,16 @@ def test_sail_guidance_plays_downwind_follow_the_chart():
     plays = synthesis._sail_guidance_plays(cons, None, None, pol, sail_chart=two)
     assert [(p["params"]["change_to"], p["params"]["tws_threshold"]) for p in plays
             if p["params"]["direction"] == "over"] == [("S1", 15.0)]
+
+
+def test_chart_calls_never_pick_a_sail_outside_its_rated_angles():
+    """Codex on #540: a J1 rated only to 90° must not 'beat' a valid S1 at 150° in the playbook's
+    chart call (the plain polar lookup held the J1's last speed past its span; the router
+    prices it 0 there)."""
+    pol = {"sail_polars": {"J1": [(t, a, 9.0) for t in (6, 12, 20) for a in (40, 60, 90)],
+                           "S1": [(t, a, 6.0) for t in (6, 12, 20) for a in (100, 150, 180)]}}
+    both = chart(("J1", sq(0, 180, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    SP = {k: [tuple(p) for p in v] for k, v in pol["sail_polars"].items()}
+    assert synthesis._chart_call(both, SP, 12.0, 150.0) == "S1"
+    assert synthesis._chart_call(chart(("J1", sq(0, 60, 0, 40))), SP, 12.0, 150.0) == "S1"  # gap
+    assert synthesis._chart_call(both, SP, 12.0, 60.0) == "J1"

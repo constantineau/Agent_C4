@@ -658,9 +658,13 @@ _POS_TWA = {"beat": 45.0, "upwind": 45.0, "reach": 100.0, "reaching": 100.0,
 def _chart_call(chart, SP, tws, twa, sail_config=None):
     """The sail chart's call at (tws, twa), by the router's rule (shared/chart_route.choose,
     #501): the fastest charted sail by the polar, chart order on a tie; where no shape covers,
-    the polar's fastest sail. None when neither names one."""
-    def speed(s):
-        return (_sail_speed(SP, s, tws, twa, sail_config) or 0.0) if SP else None
+    the polar's fastest sail. None when neither names one. Speeds are the router's
+    (optimizer._sail_speed): a sail outside its rated TWA span can't be sailed there."""
+    from . import optimizer
+    dom = optimizer._sail_domains(SP) if SP else {}
+
+    def speed(s):           # the router's own pricing: 0 outside a sail's rated TWA (Codex #540)
+        return optimizer._sail_speed(SP, dom, s, tws, twa, sail_config) if SP else None
     pbest = CR.fastest(SP, speed)[0] if SP else None
     return CR.choose(SC.sails_at(chart, tws, twa), pbest, speed, prefer_polar=False)[0]
 

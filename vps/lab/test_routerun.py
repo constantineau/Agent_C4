@@ -194,9 +194,13 @@ for label, kw in (("no current/sea state", dict(use_waves=False, use_current=Fal
     a = legacy_run(COURSE, "x", T0, ["gfs", "rrfs"], 0, avoid=False, on_progress=seen_a.append, **kw)
     b = main._run_optimize(COURSE, "x", T0, ["gfs", "rrfs"], 0, avoid=False,
                            on_progress=seen_b.append, **kw)
-    # #303: the run now also names the polar it routed on (the boat's own); the rest is unchanged
+    # #303: the run now also names the polar it routed on (the boat's own), and #477 adds the
+    # per-step table (one row per path point); the rest is unchanged
     check(f"{label}: identical result", a.get("available")
-          and dump(a) == dump({k: v for k, v in b.items() if k != "polar"}))
+          and dump(a) == dump({k: v for k, v in b.items() if k not in ("polar", "steps")}))
+    check(f"{label}: one step per path point",
+          [(s["lat"], s["lon"], s["t"]) for s in b.get("steps") or []]
+          == [(p["lat"], p["lon"], p["t"]) for p in a["path"]])
     check(f"{label}: names sr33's own polar", (b.get("polar") or {}).get("boat_id") == "sr33")
     check(f"{label}: identical progress lines", seen_a == seen_b)
 SKILL["on"] = False

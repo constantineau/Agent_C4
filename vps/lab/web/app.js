@@ -2422,6 +2422,7 @@ function renderOptResult(r) {
         ${optSailPlan(r)}
         <table class="legs"><thead><tr><th>To</th><th>Min</th><th>Point of sail</th><th>Sail</th><th>Tacks</th><th>TWS</th><th>TWD</th><th>Conf</th></tr></thead>
         <tbody>${r.legs.map((l, i) => optLegRow(l, i)).join("")}</tbody></table></details>
+      ${typeof rsSection === "function" ? rsSection(r) : ""}
       <details class="rail-sec" open><summary>Briefing</summary><pre class="briefing">${esc(r.briefing || "")}</pre></details>
       <details class="rail-sec"><summary>Weather data &amp; land</summary>
         ${optObstacleNote(r)}

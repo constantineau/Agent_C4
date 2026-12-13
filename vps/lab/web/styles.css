@@ -726,3 +726,11 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .rh-pin.on { font-weight: 600; }
 .rh-diff { grid-column: 1 / -1; font-size: var(--fs-sm); padding: 2px 6px 6px; }
 .rh-note { font-size: var(--fs-sm); }
+/* route steps (#477, routesteps.js): a row is a tap target */
+.rs-scroll { overflow: auto; max-height: 360px; max-width: 100%; }
+table.rs-table { font-size: var(--fs-sm); white-space: nowrap; }
+table.rs-table td, table.rs-table th { padding: var(--sp-4) var(--sp-6); }
+table.rs-table tr.rs-row td { height: var(--tap); }
+table.rs-table th { position: sticky; top: 0; background: var(--panel2); }
+table.rs-table tr.on td { background: var(--panel2); font-weight: 600; }
+.rs-meteo { display: block; margin: var(--sp-4) 0; }
