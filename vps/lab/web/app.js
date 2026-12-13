@@ -2018,7 +2018,8 @@ function newBoatFromCert() {
         const c = await askModal(j.updated ? "Boat updated" : "Boat added",
           `${esc(j.note)} Use <b>${esc(j.summary.name)}</b> now?`,
           [{ c: "no", label: "Not now", cls: "" }, { c: "yes", label: "Use this boat", cls: "primary" }], "yes", "no");
-        if (c === "yes") await pickBoat(j.boat_id);
+        // switched: an open Boat tab (Sail chart, Polar...) re-reads the new boat, as the top picker does
+        if (c === "yes" && (await pickBoat(j.boat_id)) && typeof Shell !== "undefined") Shell.boatSwitched();
       } else {
         // the active boat's polar changed: the open speeds card reloads, but never over unsaved
         // edits (confirmLeave asks) and never with a failed fetch (the card keeps what it had)

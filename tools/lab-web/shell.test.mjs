@@ -280,6 +280,23 @@ test("Profile & limits picks the race from a fresh list, not Gameplan's cached o
   assert.equal(ctx.Lab.sel, "new");
 });
 
+test("a New boat made and picked while on Sail chart: the tab re-reads the new boat", () => {
+  const p = page([], [{ boat_id: "b1", name: "One" }]);
+  let routed = 0;
+  p.ctx.route = () => { routed++; };
+  Object.assign(p.ctx.document, { createElement: () => ({}), head: { appendChild() {} } });
+  p.S.onSection("sailchart"); p.S.boatSwitched();
+  assert.equal(routed, 1, "Sail chart reloads for the new boat");
+  p.S.onSection("boat"); p.S.boatSwitched();
+  assert.equal(routed, 1, "Profile & limits: pickBoat already repainted it");
+  p.S.onSection("course"); p.S.boatSwitched();
+  assert.equal(routed, 1, "outside the Boat area nothing reloads");
+  // the New boat dialog calls it only after a switch that happened (pickBoat true)
+  const nb = fnOf(app, "newBoatFromCert");
+  assert.match(nb, /c === "yes" && \(await pickBoat\(j\.boat_id\)\) && typeof Shell !== "undefined"\) Shell\.boatSwitched\(\)/);
+  assert.match(read("shell.js"), /const switched = await pickBoat\(id\);[^\n]*\n\s*paintBoats\(\);\n\s*if \(switched\) boatSwitched\(\);/);
+});
+
 test("Find route keeps one boat line; the boat's fields are on Profile & limits", () => {
   const gp = app.slice(app.indexOf("async function renderGameplan()"), app.indexOf("updateEnsembleControl();", app.indexOf("async function renderGameplan()")));
   assert.ok(gp.includes("${optBoatSummary()}") && !gp.includes("optBoatControls()"), "summary, not the controls");

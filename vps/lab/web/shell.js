@@ -455,7 +455,7 @@ const Shell = (function () {
       if (id === Opt.activeBoat) return;
       const switched = await pickBoat(id);                  // false: Stay (unsaved edits), or overtaken
       paintBoats();
-      if (switched && S.sec !== "boat" && typeof route === "function") route();   // its other tabs re-read the boat
+      if (switched) boatSwitched();
       return;
     }
     S.pendingBoat = id === Opt.activeBoat ? null : id;
@@ -463,6 +463,13 @@ const Shell = (function () {
     location.hash = "#boat";
   }
 
+  // The Lab's boat changed (top picker, or a New boat made and picked): an open Boat tab other than
+  // Profile & limits (pickBoat repaints that one) re-reads the boat, so its edits and saves are the
+  // new boat's. Call only after a switch that happened.
+  function boatSwitched() {
+    paintBoats();
+    if (modeOf(S.sec) === "boat" && S.sec !== "boat" && typeof route === "function") route();
+  }
   // route() in app.js calls this when Stay keeps the user on the tab: a boat picked in the top bar
   // for that visit is not switched later, on some other visit to Profile & limits.
   function leaveCancelled() {
@@ -483,7 +490,7 @@ const Shell = (function () {
 
   return { syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
     onSection, syncChart, toggleWide, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
-    boatsChanged, pickBoatTop, newRace, leaveCancelled };
+    boatsChanged, pickBoatTop, newRace, leaveCancelled, boatSwitched };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Shell;
