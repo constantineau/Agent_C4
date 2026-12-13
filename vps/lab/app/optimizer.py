@@ -892,18 +892,24 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         return (sail, v, up, kind, here)
 
     def chart_step(cur_sail, tws, twa, best, v_best, up):
-        """`sail_step` on the chart: hold the sail up while the chart allows it and it is within
-        the hold tolerance of the chart's best, else change to the chart's best (#483's peel
-        cost and hold rule, the chart's sails only). Deliberate hysteresis: a sail is never
-        changed for a gain smaller than the tolerance (no flapping across an edge, no peel cost
-        for nothing), and never held where the chart doesn't allow it."""
-        if not sail_aware or cur_sail is None or (_sail_polar_key(cur_sail, rated, sail_config)
-                                                  == _sail_polar_key(best, rated, sail_config)):
+        """`sail_step` on the chart: hold the sail up while the chart allows it and its own curve
+        is within the hold tolerance of the chart's best's own curve, else change to the chart's
+        best (#483's peel cost and hold rule, the chart's sails only). Deliberate hysteresis: a
+        sail is never changed for a gain smaller than the tolerance (no flapping across an edge,
+        no peel cost for nothing), and never held where the chart doesn't allow it. A sail on the
+        best's own curve (a jib change-down) is held at the best's speed; any change of sail the
+        chart forces, a change-down on one curve included, pays the peel cost (Codex on #540)."""
+        if not sail_aware or cur_sail is None:
+            return (best, v_best, False)                     # the first sail set: no change
+        if str(cur_sail).upper() == str(best).upper():
             return (best, v_best, False)
         if str(cur_sail).upper() in up:
+            same = (_sail_polar_key(cur_sail, rated, sail_config)
+                    == _sail_polar_key(best, rated, sail_config))
+            if same:
+                return (cur_sail, v_best, False)             # one curve: nothing to gain
             hold = _sail_speed(SP, dom, cur_sail, tws, twa, sail_config)
-            # curve against curve (the best's sailing speed may be the envelope's, Codex on #540)
-            ref = max(v_best, _sail_speed(SP, dom, best, tws, twa, sail_config))
+            ref = _sail_speed(SP, dom, best, tws, twa, sail_config)
             if hold > 0.3 and hold >= ref * (1.0 - PEEL_HOLD_TOL):
                 return (cur_sail, hold, False)
         return (best, v_best, True)

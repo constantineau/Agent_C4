@@ -240,3 +240,35 @@ def test_guidance_plays_scan_the_legs_own_angle():
 def test_route_legs_carry_their_rhumb_twa():
     r = opt(REACH, sail_chart=chart(("J1", sq(0, 180, 0, 40))))
     assert abs(r["legs"][0]["twa"] - 100.0) < 1.5
+
+
+# ---- Codex round 3 on #540 ---------------------------------------------------------------------
+def test_the_hold_compares_the_two_sails_own_curves():
+    """Envelope 10, the call's (A3) curve 8, the S1 up at 7.5, tolerance 10%: 7.5 is within 10%
+    of 8, so the S1 is held (it used to be compared with the envelope's 10 and peeled)."""
+    env10 = [(t, a, 10.0) for t, a, _v in ENV6]
+    curves = dict(CURVES, S1=[(t, a, 7.5) for t, a, _v in CURVES["S1"]])
+    both = chart(("J1", sq(0, 90, 0, 40)), ("A3", sq(90, 180, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    with OPT.route_chart(both), OPT.boat_costs(peel_tol=0.1):
+        r = OPT.route_leg(Const(), env10, SLAT, SLON, 0.0, *RUN, sail_polars=curves,
+                          start_sail="S1")
+    assert r["sail_end"] == "S1" and r["peels"] == 0
+
+
+def route_up(c, start, peel_s=300):
+    with OPT.route_chart(c), OPT.boat_costs(peel_s=peel_s):
+        return OPT.route_leg(Const(), ENV6, SLAT, SLON, 0.0, *UP, sail_polars=CURVES,
+                             start_sail=start)
+
+
+def test_a_curve_mate_up_is_kept_and_a_forced_change_down_pays_the_peel():
+    """J2 up, J1 and J2 on one curve: with both allowed (J1 first in the chart) the J2 stays, no
+    change for nothing. When the chart no longer allows the J2, the change to the J1 is a sail
+    change and pays the peel cost."""
+    both = chart(("J1", sq(0, 90, 0, 40)), ("J2", sq(0, 90, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    kept = route_up(both, "J2")
+    assert {s["sail"] for s in kept["sail_track"]} == {"J2"} and kept["peels"] == 0
+    only_j1 = chart(("J1", sq(0, 90, 0, 40)), ("S1", sq(90, 180, 0, 40)))
+    forced, cheap = route_up(only_j1, "J2", 300), route_up(only_j1, "J2", 0)
+    assert forced["sail_end"] == "J1" and forced["peels"] >= 1
+    assert forced["eta"] - cheap["eta"] == pytest.approx(300.0 * forced["peels"], abs=1.0)
