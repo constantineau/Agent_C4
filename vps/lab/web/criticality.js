@@ -3,8 +3,8 @@
    The optimizer (app/criticality.py, opt-in: "Time-loss band") sends, per leg, a grid of minutes
    lost against the best route if the boat sails through each point. Here it is drawn as a shaded
    band: dark within 5 min of the best route, then 10, then 20. A narrow band = the route matters;
-   a wide one = the side hardly matters. Pure helpers (no Leaflet); mapview.js calls draw() from its
-   own canvas layer. When the wind changes fast the band is only approximate (a detour meets
+   a wide one = the side hardly matters. Pure helpers (no Leaflet); registered below as a map layer
+   (MapView.addLayer), which calls draw() from its own canvas layer. When the wind changes fast the band is only approximate (a detour meets
    different wind than the best route); legs where it changes a lot say "rough". Each leg's band ends at the mark approach (the inbound
    standoff); the rounding isn't in it.
    vps/lab/test_criticality.js requires this file directly. */
@@ -90,5 +90,11 @@ const Criticality = (function () {
 
   return { SHADES, has, shadeOf, cells, draw, widths, legendHtml };
 })();
+
+// on the Gameplan map through the layer hook (maphooks.js): under the isochrones, wind and route
+if (typeof MapView !== "undefined") {
+  MapView.addLayer("crit", { label: "Time lost", pane: "under", when: Criticality.has,
+    draw: (ctx, project, R) => Criticality.draw(ctx, project, R), legend: Criticality.legendHtml });
+}
 
 if (typeof module !== "undefined" && module.exports) module.exports = Criticality;
