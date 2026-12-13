@@ -73,10 +73,11 @@ def test_holes_break_lines():
     nx, ny = 4, 3
     vals = [float(i) for j in range(ny) for i in range(nx)]
     vals[1 * nx + 1] = None                                         # a hole on the line
-    got = CRIT.contours(vals, nx, ny, [1.5])[1.5]
-    assert sum(len(p) - 1 for p in got) == 0 or all(len(p) >= 1 for p in got)
-    # the only full cells left are the column 1-2 cells not touching (1, 1): none touch 1.5 now
-    assert all(abs(x - 1.5) < 1e-9 for p in got for x, _y in p)
+    # both cells the 1.5 line crosses (columns 1-2, rows 0-1 and 1-2) touch the hole: no line
+    assert CRIT.contours(vals, nx, ny, [1.5])[1.5] == []
+    # the 0.5 line (columns 0-1) loses the same two cells: nothing; the 2.5 line keeps its own
+    assert CRIT.contours(vals, nx, ny, [0.5])[0.5] == []
+    assert CRIT.contours(vals, nx, ny, [2.5])[2.5] == [[(2.5, 0.0), (2.5, 1.0), (2.5, 2.0)]]
     assert CRIT.contours([None] * 9, 3, 3, [1.0])[1.0] == []
 
 
@@ -167,3 +168,49 @@ def test_unknown_mode_adds_nothing():
     assert CRIT.course_result("nope", None, None, [], T0, T0 + 60) == {}
     assert CRIT.course_result("lines", None, None, None, T0, T0 + 60) == {"reverse_lines": None}
     assert CRIT.course_result(True, None, None, None, T0, T0 + 60) == {"criticality": None}
+
+
+def test_incomplete_route_gets_a_note_not_lines(monkeypatch):
+    """A route that stops short of a mark: its end is where it stalled, not the finish, so time
+    to it isn't time to finish. No lines, a note instead; the band (if asked) is unaffected."""
+    assert CRIT.course_result("lines", None, None, [], T0, T0 + 60, complete=False) == \
+        {"reverse_lines": {"note": CRIT.LINES_INCOMPLETE, "legs": []}}
+    seen = {}
+    real = CRIT.course_bands
+
+    def spy(*a, **kw):
+        seen["lines"] = kw.get("lines")
+        return real(*a, **kw)
+    monkeypatch.setattr(CRIT, "course_bands", spy)
+    out = CRIT.course_result("both", WF(), None, [], T0, T0 + 60, complete=False)
+    assert seen["lines"] is False, "no wider reverse search for lines that won't be sent"
+    assert out["reverse_lines"]["note"] == CRIT.LINES_INCOMPLETE
+    assert out["criticality"]["legs"] == []
+
+
+class _WFNoWindUp(WF):
+    """Wind only south of 44.1: the beat to Top stalls, the route stops short."""
+
+    def wind_at(self, lat, lon, t):
+        return (self.tws, self.twd) if lat < 44.1 else None
+
+
+def test_optimize_course_incomplete_says_so():
+    r = OPT.optimize_course(COURSE, "c", T0, _WFNoWindUp(), avoid=False, emit_exploration=False,
+                            criticality="lines")
+    if r.get("complete", True):
+        pytest.skip("this made-up wind didn't stall the route")
+    assert r["reverse_lines"] == {"note": CRIT.LINES_INCOMPLETE, "legs": []}
+
+
+def test_optimize_course_passes_completeness(monkeypatch):
+    seen = {}
+    real = CRIT.course_result
+
+    def spy(*a, **kw):
+        seen["complete"] = kw.get("complete")
+        return real(*a, **kw)
+    monkeypatch.setattr(CRIT, "course_result", spy)
+    r = OPT.optimize_course(COURSE, "c", T0, WF(), avoid=False, emit_exploration=False,
+                            criticality="lines")
+    assert r["complete"] and seen["complete"] is True

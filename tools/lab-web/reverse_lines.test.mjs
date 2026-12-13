@@ -63,6 +63,21 @@ test("registers on the map's layer hook when there is one", () => {
   assert.equal(typeof h.draw, "function");
 });
 
+test("an incomplete route says why there are no lines", () => {
+  const N = { reverse_lines: { note: "Reverse lines need a complete route.", legs: [] } };
+  assert.equal(RL.has(N), false);
+  assert.equal(RL.note(N), "Reverse lines need a complete route.");
+  assert.equal(RL.note(R), "");
+  const got = {};
+  RL.register({ addLayer: (id, spec) => { got[id] = spec; } });
+  const h = got["reverse-lines"];
+  assert.equal(h.when(N), true, "the legend shows the note");
+  assert.match(h.legend(N), /need a complete route/);
+  const calls = [];
+  h.draw(new Proxy({}, { get: () => (...a) => calls.push(a), set: () => true }), () => ({ x: 0, y: 0 }), N);
+  assert.equal(calls.length, 0, "nothing drawn");
+});
+
 test("wired into the Lab", () => {
   const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
   assert.ok(html.indexOf("/mapview.js") < html.indexOf("/reverselines.js"),

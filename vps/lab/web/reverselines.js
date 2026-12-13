@@ -82,7 +82,15 @@ const ReverseLines = (function () {
     ctx.restore();
   }
 
+  // the server's reason there are no lines ("Reverse lines need a complete route."), or ""
+  function note(result) {
+    const r = result && result.reverse_lines;
+    return (r && !has(result) && r.note) ? String(r.note) : "";
+  }
+
   function legend(result) {
+    const n = note(result);
+    if (n) return `<span class="cc-sep"></span><span class="mv-legnote">${n.replace(/[&<>"']/g, "")}</span>`;
     if (!has(result)) return "";
     const step = result.reverse_lines.step_min;
     return `<span class="cc-sep"></span><span class="mv-legnote" style="color:${COLOR}">Lines: time to finish${step ? `, every ${label(step)}` : ""}</span>`;
@@ -91,13 +99,14 @@ const ReverseLines = (function () {
   // the map's layer hook (#513), when it's on the page; true if registered
   function register(MV) {
     if (!MV || typeof MV.addLayer !== "function") return false;
-    MV.addLayer("reverse-lines", { label: "Reverse lines", when: has, draw, legend, pane: "under" });
+    MV.addLayer("reverse-lines", { label: "Reverse lines", when: (R) => has(R) || !!note(R),
+      draw, legend, pane: "under" });
     return true;
   }
 
   register(typeof MapView !== "undefined" ? MapView : null);
 
-  return { has, label, optionHtml, HELP, addToBody, draw, legend, register };
+  return { has, label, optionHtml, HELP, addToBody, draw, legend, note, register };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = ReverseLines;

@@ -2652,7 +2652,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
     if criticality:      # #379 band / #479 reverse lines; no land check: none either
         from . import criticality as CRIT
         crit = CRIT.course_result(criticality, wf, P, None if land_failed else crit_legs,
-                                  start_epoch, t, cur=cur, waves=waves, helm_factor=helm_factor,
+                                  start_epoch, t, complete=incomplete is None,
+                                  cur=cur, waves=waves, helm_factor=helm_factor,
                                   wave_coeffs=wave_coeffs, wave_uniform_hs=wave_uniform_hs)
     return {
         "available": True, "course_id": cid,

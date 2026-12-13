@@ -880,16 +880,26 @@ def leg_lines(leg, offset_min, step_min):
     return out
 
 
-def course_result(mode, wf, P, legs, start_epoch, finish_epoch, **kw):
+LINES_INCOMPLETE = "Reverse lines need a complete route."
+
+
+def course_result(mode, wf, P, legs, start_epoch, finish_epoch, complete=True, **kw):
     """The route result's keys for an opt-in `mode` (#379, #479): True or "band" -> `criticality`
     (the time-loss band); "lines" -> `reverse_lines`; "both" -> both. `legs` None (no land check)
     -> the asked keys with None. Lines: per leg, the time to finish at each node and its contour
-    lines every `step_min`. Never on the boat: the Orin's re-route doesn't ask (RRS 41)."""
+    lines every `step_min`. Never on the boat: the Orin's re-route doesn't ask (RRS 41).
+    `complete` False (the route stopped short of a mark): no lines, just a note. `finish_epoch`
+    is then where the route stalled, and time to that is not time to finish."""
     mode = "band" if mode is True else mode
     if mode not in MODES:
         return {}
     band, lines = mode in ("band", "both"), mode in ("lines", "both")
     out = {}
+    if lines and not complete:
+        out["reverse_lines"] = {"note": LINES_INCOMPLETE, "legs": []}
+        lines = False
+        if not band:
+            return out
     res = course_bands(wf, P, legs, lines=lines, **kw) if legs is not None else None
     if band:
         out["criticality"] = None if res is None else dict(
