@@ -181,7 +181,7 @@ async function renderSailChart() {
 }
 async function scLoad(bid) {
   SCs.bid = bid;
-  if (!bid) { document.getElementById("view").innerHTML = '<div class="placeholder">No boat. Add one in Gameplan.</div>'; return; }
+  if (!bid) { document.getElementById("view").innerHTML = '<div class="placeholder">No boat. Add one in Boat > Profile &amp; limits.</div>'; return; }
   let d;
   try { d = await (await apiGet(`/api/boats/${encodeURIComponent(bid)}/sail-chart`)).json(); }
   catch (e) { d = { error: String(e) }; }
