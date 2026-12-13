@@ -10,6 +10,9 @@ import { SIZES } from "./screens.mjs";
 // The replay helpers live in tools/replay/rig.mjs (shared with tools/ipad-check).
 export { freePort, nearestFrame, startReplay } from "../../replay/rig.mjs";
 
+/** Headless Chromium as the captures and walks use it (software GL for the maps). */
+export const launchBrowser = () => chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+
 const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** A GET-only Bearer token for the Lab (POST /api/auth is a login, not a write). */
@@ -65,10 +68,10 @@ async function guard(page, { mock = {}, blocked, errors }) {
  * Capture every screen. Returns the manifest rows; writes PNGs to `dir/shots/`.
  * `say` logs progress; failures of one shot are recorded and the rest go on.
  */
-export async function capture({ screens, sizes, dir, labUrl, labPassword, replayUrl, say = () => {} }) {
-  const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+export async function capture({ screens, sizes, dir, labUrl, labPassword, replayUrl, token: given, say = () => {} }) {
+  const browser = await launchBrowser();
   const rows = [];
-  let token;
+  let token = given;
   let times;
   try {
     for (const screen of screens) {

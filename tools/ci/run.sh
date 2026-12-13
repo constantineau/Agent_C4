@@ -25,6 +25,7 @@ declare -A wired=()
 declare -A EXCLUDED=(
   # needs `npm install` (playwright + @google/genai) and network; it is dev tooling, not boat code.
   [tools/grill-ui-gemini/test/grill.test.mjs]="grill tooling: needs npm deps (playwright) + network"
+  [tools/grill-ui-gemini/test/walk.test.mjs]="grill tooling: needs npm deps (playwright + Chromium)"
 )
 
 # build <svc> <dockerfile>: the service image, plus pytest/freezegun on top for the test layer.
