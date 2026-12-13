@@ -152,7 +152,9 @@ def snapshot(definition, course_id, result, settings=None, now=None):
                    for m in ((r.get("windfield") or {}).get("models") or [])
                    if isinstance(m, dict) and m.get("model")],
         "boat": {"boat_id": b.get("boat_id"), "name": b.get("name"),
-                 "version": r.get("boat_version")},
+                 # the version read when the run started, if it is the boat the run routed on
+                 "version": (settings or {}).get("boat_version")
+                 if (settings or {}).get("boat_id") == b.get("boat_id") else None},
         "polar": r.get("polar"),
         "settings": dict(settings or {}),
         "pinned": False,

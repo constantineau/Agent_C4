@@ -37,7 +37,7 @@ def fake_result(minutes=300, east=0.0, course_id="c1"):
             "windfield": {"models": [{"model": "gfs", "cycle": "2026-12-13 06Z"},
                                      {"model": "hrrr", "cycle": "2026-12-13 12Z"},
                                      {"model": "icon", "cycle": "open-meteo (latest run)"}]},
-            "boat": {"boat_id": "b1", "name": "Bravo"}, "boat_version": "abc123",
+            "boat": {"boat_id": "b1", "name": "Bravo"},
             "polar": {"boat_id": "b1", "source": "orc", "label": "ORC 2026", "version": "v3"},
             "wind_grid": {"frames": [[1] * 50]}}
 
@@ -52,7 +52,8 @@ def store_dir(monkeypatch):
 
 
 def test_snapshot_keeps_what_the_issue_asks():
-    run = RH.snapshot(RACE, "c1", fake_result(), {"use_waves": False, "models": ["gfs"]}, now=T0)
+    run = RH.snapshot(RACE, "c1", fake_result(), {"use_waves": False, "models": ["gfs"],
+                                                  "boat_id": "b1", "boat_version": "abc123"}, now=T0)
     assert run["course_id"] == "c1" and run["race_id"] == "rh1"
     assert len(run["path"]) == 21 and run["path"][0] == [45.0, 0.0, T0]
     assert run["leg_end_idx"] == [10, 20] and run["legs"][0]["to"] == "M1"
@@ -62,6 +63,9 @@ def test_snapshot_keeps_what_the_issue_asks():
     assert run["polar"]["version"] == "v3"
     assert run["course_hash"] and run["settings"]["use_waves"] is False
     assert "wind_grid" not in run                            # the line, not the map layers
+    # a version read for another boat (the selection changed mid-run) is not claimed
+    other = RH.snapshot(RACE, "c1", fake_result(), {"boat_id": "b2", "boat_version": "zz"})
+    assert other["boat"]["version"] is None
     assert run["name"] == "GFS 06Z + HRRR 12Z + ICON · Bravo · no waves"
 
 
@@ -177,3 +181,4 @@ def test_find_route_saves_the_run(lab, monkeypatch):
     assert r["run_id"] and r["path"] == got["path"] and r["finish_epoch"] == got["finish_epoch"]
     kept = RH.get("rh1", r["run_id"])
     assert kept["settings"]["use_waves"] is False and kept["settings"]["start_epoch"] == T0
+    assert "boat_version" not in r                   # the route result itself is untouched

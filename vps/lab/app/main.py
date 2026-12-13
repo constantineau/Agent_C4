@@ -523,6 +523,10 @@ async def optimize(body: dict):
                 "start_epoch": start_epoch, "start_source": start.get("source")}
     from . import jobs
 
+    boat = boats.active_boat() or {}           # #478: the boat version the run is kept with
+    settings.update(boat_id=boat.get("boat_id"),
+                    boat_version=boat_profile.version(boat) if boat else None)
+
     def _work(progress):
         r = _run_optimize(d, course_id, start_epoch, model_names, ens, avoid, per_model,
                           resolution, use_waves, use_current, on_progress=progress,
