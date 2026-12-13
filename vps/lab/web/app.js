@@ -4046,7 +4046,7 @@ function paintRules() {
 }
 
 /* ---------- Monitor (shore-side live view: fleet via tracker + our boat via cloud telemetry) ---------- */
-const Mon = { raceId: null, demo: false, auto: false, data: null, map: null, fleetLayer: null, ownLayer: null, timer: null, lastAt: null };
+const Mon = { raceId: null, demo: false, auto: true, data: null, map: null, fleetLayer: null, ownLayer: null, timer: null, lastAt: null };
 
 async function renderMonitor() {
   if (Mon.timer) { clearInterval(Mon.timer); Mon.timer = null; }
@@ -4061,6 +4061,7 @@ async function renderMonitor() {
   await monFetch();
   if (stale("monitor")) return;
   paintMonitor();
+  monToggleAuto(Mon.auto);         // on by default; the tick stops itself off the Monitor tab
 }
 
 async function monFetch() {

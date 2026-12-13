@@ -8,6 +8,8 @@
         (low model agreement = faint = the fuzzy-adherence signal);
      4. the optimized route + marks;
      5. the race's picked weather stations (small purple dots, labelled by id).
+   Feature files add their own layers, map-menu items and time followers through the hooks in
+   maphooks.js (MapView.addLayer / addMenuItem / onTime), not by editing this file.
    A forecast TIME SLIDER scrubs the embedded multi-time wind frames; a marker shows where the boat
    is on the route at the selected time (time-synced wind = what the boat will actually meet).
 
@@ -15,7 +17,8 @@
 const MapView = (function () {
   let map = null;
   let chartLayer = null, windLayer = null, currentLayer = null, waveLayer = null, exploreLayer = null, routeGroup = null, seamarks = null;
-  let scrimLayer = null, stationGroup = null, critLayer = null;
+  let scrimLayer = null, stationGroup = null;
+  let hookLive = {};            // registered layers on the current map: id -> {canvas, obj}
   let ST = [];                  // the race's picked weather stations [{id, kind, lat, lon, name}]
   const SCRIM_OPACITY = 0.7;    // white mask over the basemap so wind/current arrows read clearly
   let boatMarker = null, legHighlight = null;
@@ -25,8 +28,7 @@ const MapView = (function () {
   let windMode = "arrows";      // wind overlay style: arrows | barbs | shaded (2.4)
   let followScrub = true;       // Tier 3.3: pan the map to the projected boat position while scrubbing
   const show = { wind: true, current: true, waves: false, shoals: true, rocks: true, land: false,
-                 sea: false, iso: false, laylines: true, models: true, scrim: true, stations: true,
-                 crit: true };
+                 sea: false, iso: false, laylines: true, models: true, scrim: true, stations: true };
 
   // a stable colour per weather model for the per-model candidate-route fan (PR-4)
   const MODEL_COLORS = { gfs: "#1f77b4", hrrr: "#d62728", rrfs: "#2ca02c", gefs: "#9467bd",
@@ -420,7 +422,6 @@ const MapView = (function () {
     const hasIso = R && R.isochrones && R.isochrones.length;
     const hasLay = R && R.laylines && R.laylines.length;
     const hasModels = R && R.candidate_paths && R.candidate_paths.length;
-    const hasCrit = typeof Criticality !== "undefined" && Criticality.has(R);   // #379 band
     const hasFrames = R && R.wind_grid && (R.wind_grid.times || []).length > 1;
     const hasWind = R && R.wind_grid && (R.wind_grid.frames || []).length;
 
@@ -446,7 +447,7 @@ const MapView = (function () {
         (hasIso ? chk("iso", "Isochrones") : "") + (hasLay ? chk("laylines", R.laylines.some((l) => l.frame === "ground")
           ? "Laylines <span class=\"mv-lay\" title=\"Dashed: no current. Solid: with the current.\">(solid = with current)</span>"
           : "Laylines") : "") +
-        (hasCrit ? chk("crit", "Time lost") : "") +
+        MapHooks.toggles(R).map((h) => hookChk(h)).join("") +
         ((ST || []).length ? chk("stations", "Stations") : "") +
         windSel + followChk + `</div>`;
 
@@ -460,7 +461,7 @@ const MapView = (function () {
     const waveLeg = hasWaves ? `<span class="cc-sep"></span><span class="cc-lbl">Waves m${R.wave_grid.peak_hs_m ? ` (peak ${R.wave_grid.peak_hs_m})` : ""}</span>` +
         hsStops.map(([v, lbl]) => `<span class="mv-sw"><i style="background:${hsColor(v)}"></i>${lbl}</span>`).join("") : "";
     const legend = `<div class="cc-grp cc-legend"><span class="cc-lbl">Wind kts</span>${sw}
-        <span class="mv-legnote">faint = forecasts disagree</span>${curLeg}${waveLeg}${modelLeg}${hasCrit ? Criticality.legendHtml(R) : ""}</div>`;
+        <span class="mv-legnote">faint = forecasts disagree</span>${curLeg}${waveLeg}${modelLeg}${MapHooks.legends(R)}</div>`;
 
     const CC = L.Control.extend({
       options: { position: "bottomleft" },
@@ -473,6 +474,8 @@ const MapView = (function () {
         L.DomEvent.disableScrollPropagation(d);
         d.querySelectorAll('input[type="checkbox"][data-k]').forEach((el) =>
           el.addEventListener("change", () => toggle(el.dataset.k, el.checked)));
+        d.querySelectorAll('input[type="checkbox"][data-hook]').forEach((el) =>
+          el.addEventListener("change", () => { MapHooks.setOn(el.dataset.hook, el.checked); refreshHook(el.dataset.hook); }));
         const ws = d.querySelector("[data-windmode]");
         if (ws) ws.addEventListener("change", () => { windMode = ws.value; windLayer.redraw(); });
         const fl = d.querySelector("[data-follow]");
@@ -493,6 +496,9 @@ const MapView = (function () {
   function chk(k, label) {
     return `<label class="mv-chk"><input type="checkbox" data-k="${k}" ${show[k] ? "checked" : ""}> ${label}</label>`;
   }
+  function hookChk(h) {
+    return `<label class="mv-chk"><input type="checkbox" data-hook="${esc(h.id)}" ${h.on ? "checked" : ""}> ${MapHooks.labelOf(h, R)}</label>`;
+  }
   function toggle(k, on) {
     show[k] = on;
     if (k === "sea") { if (on) seamarks.addTo(map); else map.removeLayer(seamarks); return; }
@@ -501,7 +507,6 @@ const MapView = (function () {
     if (k === "current") { currentLayer.redraw(); return; }
     if (k === "waves") { waveLayer.redraw(); return; }
     if (k === "scrim") { scrimLayer.redraw(); return; }
-    if (k === "crit") { critLayer.redraw(); return; }
     chartLayer.redraw(); windLayer.redraw();
   }
   function setFrame(i) {
@@ -517,6 +522,8 @@ const MapView = (function () {
     const rng = document.getElementById("mvRange");      // keep the thumb in sync during auto-play
     if (rng && +rng.value !== i) rng.value = i;
     windLayer.redraw(); currentLayer.redraw(); waveLayer.redraw(); updateBoatMarker();
+    for (const h of MapHooks.layerList()) if (h.followTime) refreshHook(h.id);
+    MapHooks.setTime(routeTime(), "route");
     // Tier 3.3: ride along — keep the projected boat position in view as the timeline scrubs/plays
     if (followScrub && boatMarker && map) map.panTo(boatMarker.getLatLng(), { animate: false });
   }
@@ -566,6 +573,105 @@ const MapView = (function () {
     snapToTime(end);
   }
 
+  // ---- registered layers (maphooks.js) ----
+  function routeTime() { const t = ((R && R.wind_grid && R.wind_grid.times) || [])[frameIdx]; return t == null ? null : t; }
+  function hookInfo(extra) { return Object.assign({ t: routeTime() }, extra); }
+  function mountHook(h) {
+    unmountHook(h.id);
+    const live = hookLive[h.id] = { canvas: null, obj: null };
+    if (h.draw) {
+      live.canvas = new CanvasOverlay(function (ctx, project, zoom, size) {
+        if (!MapHooks.shown(h, R)) return;
+        try { h.draw(ctx, project, R, hookInfo({ zoom, size })); }
+        catch (e) { console.error("map layer " + h.id + ":", e); }
+        ctx.globalAlpha = 1;
+      }).addTo(map);
+    }
+    buildHook(h);
+  }
+  function buildHook(h) {
+    const live = hookLive[h.id];
+    if (!live || !h.build) return;
+    if (live.obj) { map.removeLayer(live.obj); live.obj = null; }
+    if (!MapHooks.shown(h, R)) return;
+    try { const o = h.build(map, R, hookInfo()); if (o) live.obj = o.addTo(map); }
+    catch (e) { console.error("map layer " + h.id + ":", e); }
+  }
+  function unmountHook(id) {
+    const live = hookLive[id];
+    if (!live) return;
+    delete hookLive[id];
+    if (map && live.canvas) map.removeLayer(live.canvas);
+    if (map && live.obj) map.removeLayer(live.obj);
+    const h = MapHooks.getLayer(id);
+    if (h && h.clear) { try { h.clear(); } catch (e) { console.error("map layer " + id + ":", e); } }
+  }
+  function refreshHook(id) {
+    const live = hookLive[id], h = MapHooks.getLayer(id);
+    if (!live || !h) return;
+    if (live.canvas) live.canvas.redraw();
+    buildHook(h);
+  }
+  function mountHooks(pane) { for (const h of MapHooks.layerList(pane)) mountHook(h); }
+  // after the map is up: a layer registered late goes on top; one removed comes off now
+  function addLayer(id, spec) { const h = MapHooks.addLayer(id, spec); if (map) mountHook(h); }
+  function removeLayer(id) { unmountHook(id); MapHooks.removeLayer(id); }
+
+  // ---- the map menu: right-click, or press and hold on touch. No items = no menu. ----
+  let menuEl = null, heldAt = 0;     // heldAt: when press-and-hold last opened it
+  function closeMenu() {
+    if (menuEl) { menuEl.remove(); menuEl = null; }
+    document.removeEventListener("pointerdown", outsideMenu, true);
+    document.removeEventListener("keydown", escMenu, true);
+  }
+  function outsideMenu(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
+  function escMenu(e) { if (e.key === "Escape") closeMenu(); }
+  function openMenu(x, y) {
+    closeMenu();
+    const items = MapHooks.menuItems(R);
+    if (!items.length || !map) return false;
+    const ll = map.containerPointToLatLng([x, y]);
+    const box = map.getContainer();
+    menuEl = L.DomUtil.create("div", "mv-menu", box);
+    menuEl.setAttribute("role", "menu");
+    menuEl.innerHTML = items.map((it) => `<button type="button" role="menuitem" data-id="${esc(it.id)}">${esc(it.label)}</button>`).join("");
+    L.DomEvent.disableClickPropagation(menuEl);
+    L.DomEvent.disableScrollPropagation(menuEl);
+    menuEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      closeMenu(); MapHooks.runMenuItem(b.dataset.id, ll.lat, ll.lng, R);
+    }));
+    const size = map.getSize();
+    const p = MapHooks.placeMenu(x, y, menuEl.offsetWidth, menuEl.offsetHeight, size.x, size.y);
+    menuEl.style.left = p.left + "px"; menuEl.style.top = p.top + "px";
+    setTimeout(() => {
+      document.addEventListener("pointerdown", outsideMenu, true);
+      document.addEventListener("keydown", escMenu, true);
+    }, 0);
+    return true;
+  }
+  function bindMenu() {
+    const box = map.getContainer();
+    const rel = (cx, cy) => { const r = box.getBoundingClientRect(); return [cx - r.left, cy - r.top]; };
+    box.addEventListener("contextmenu", (e) => {
+      if (!MapHooks.menuItems(R).length) return;              // nothing registered: browser menu
+      if (menuEl && menuEl.contains(e.target)) { e.preventDefault(); return; }
+      e.preventDefault();
+      if (Date.now() - heldAt < 1000) return;                 // the hold already opened it
+      const [x, y] = rel(e.clientX, e.clientY);
+      openMenu(x, y);
+    });
+    const lp = MapHooks.longPress((x, y) => { if (openMenu(x, y)) heldAt = Date.now(); });
+    box.addEventListener("touchstart", (e) => {
+      if (!MapHooks.menuItems(R).length || (menuEl && menuEl.contains(e.target))) return;
+      const t = e.touches[0]; const [x, y] = rel(t.clientX, t.clientY);
+      lp.start(x, y, e.touches.length);
+    }, { passive: true });
+    box.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (t) { const [x, y] = rel(t.clientX, t.clientY); lp.move(x, y); } }, { passive: true });
+    box.addEventListener("touchend", lp.end, { passive: true });
+    box.addEventListener("touchcancel", lp.end, { passive: true });
+    map.on("movestart zoomstart", closeMenu);
+  }
+
   function resultBounds() {
     if (R && R.path && R.path.length) return L.latLngBounds(R.path.map((p) => [p.lat, p.lon]));
     if (R && R.wind_grid && R.wind_grid.bbox) {
@@ -581,9 +687,12 @@ const MapView = (function () {
     ST = (opts && opts.stations) || [];
     const el = document.getElementById(id);
     if (!el) return;
+    closeMenu();
+    for (const id of Object.keys(hookLive)) unmountHook(id);
     if (map) { map.remove(); map = null; }
     el.innerHTML = "";
-    map = L.map(id, { zoomControl: true, attributionControl: true, preferCanvas: true });
+    // tapHold off: the map menu has its own press-and-hold (Leaflet's only fires on phones)
+    map = L.map(id, { zoomControl: true, attributionControl: true, preferCanvas: true, tapHold: false });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
       { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
     seamarks = L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png",
@@ -598,18 +707,18 @@ const MapView = (function () {
     scrimLayer = new CanvasOverlay(drawScrim).addTo(map);   // white mask over the basemap, UNDER all data
     waveLayer = new CanvasOverlay(drawWaves).addTo(map);    // sea-state wash sits UNDER everything
     chartLayer = new CanvasOverlay(drawChart).addTo(map);
-    // #379 time-loss band (criticality.js), under the isochrones, wind and route
-    critLayer = new CanvasOverlay(function (ctx, project) {
-      if (show.crit && typeof Criticality !== "undefined") Criticality.draw(ctx, project, R);
-    }).addTo(map);
+    mountHooks("under");                                    // e.g. #379 time-loss band (criticality.js)
     exploreLayer = new CanvasOverlay(drawExplore).addTo(map);
     windLayer = new CanvasOverlay(drawWind).addTo(map);
     currentLayer = new CanvasOverlay(drawCurrent).addTo(map);
+    mountHooks("over");
     legHighlight = null;
     buildRoute();
     buildStations();
     updateBoatMarker();
     addControls();
+    bindMenu();
+    MapHooks.setTime(routeTime(), "route");
 
     setTimeout(() => {                              // container just appeared → recalc size + fit
       map.invalidateSize();
@@ -617,5 +726,9 @@ const MapView = (function () {
     }, 80);
   }
 
-  return { render, setFrame, focusLeg };
+  return { render, setFrame, focusLeg,
+    // hooks for feature files (see maphooks.js)
+    addLayer, removeLayer, redrawLayer: refreshHook,
+    addMenuItem: MapHooks.addMenuItem, removeMenuItem: MapHooks.removeMenuItem,
+    onTime: MapHooks.onTime, time: MapHooks.time };
 })();
