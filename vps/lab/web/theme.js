@@ -17,6 +17,8 @@
     document.documentElement.setAttribute("data-theme", t);
     var b = document.getElementById("themeBtn");
     if (b) { b.textContent = LABEL[t]; b.setAttribute("aria-label", "Theme: " + LABEL[t] + ". Tap to change"); }
+    // canvases (the replay chart) read the colours when they paint: tell them to repaint
+    try { document.dispatchEvent(new CustomEvent("c4-theme", { detail: t })); } catch (e) { /* old browser */ }
   }
   function next() {
     var t = ORDER[(ORDER.indexOf(cur) + 1) % ORDER.length];
