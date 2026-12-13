@@ -50,16 +50,6 @@ test("draws every line, labels the long ones", () => {
   RL.draw(ctx, () => ({ x: 0, y: 0 }), {});        // nothing to draw: no throw
 });
 
-test("rides the band's draw once", () => {
-  const seen = [];
-  const C = { draw: () => seen.push("band") };
-  RL.hook(C);
-  RL.hook(C);
-  const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
-  C.draw(ctx, () => ({ x: 0, y: 0 }), R);
-  assert.deepEqual(seen, ["band"]);
-});
-
 test("registers on the map's layer hook when there is one", () => {
   assert.equal(RL.register(null), false);
   assert.equal(RL.register({}), false);
@@ -75,8 +65,10 @@ test("registers on the map's layer hook when there is one", () => {
 
 test("wired into the Lab", () => {
   const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
-  assert.ok(html.indexOf("/criticality.js") < html.indexOf("/reverselines.js"),
-    "loads after criticality.js (it wraps its draw)");
+  assert.ok(html.indexOf("/mapview.js") < html.indexOf("/reverselines.js"),
+    "loads after mapview.js (it registers on MapView.addLayer at load)");
+  assert.doesNotMatch(fs.readFileSync(path.join(web, "reverselines.js"), "utf8"), /Criticality\.draw\s*=/,
+    "no longer rides the band's layer");
   const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
   assert.match(app, /ReverseLines\.optionHtml\(\)/);
   assert.match(app, /ReverseLines\.addToBody\(body\)/);

@@ -5,10 +5,8 @@
    is on a line, it finishes that long after, sailing the best way from there. Shore only: the
    boat's re-route never asks for them.
 
-   Drawing: through the map's layer hook (MapView.addLayer, maphooks.js, #513): its own checkbox
-   "Reverse lines" and a legend note. Until that hook is on the page, it falls back to riding the
-   time-loss band's canvas layer by wrapping Criticality.draw (same canvas, same project()); drop
-   that fallback once the hook has merged.
+   Drawing: through the map's layer hook (MapView.addLayer, maphooks.js, #513), with its own
+   "Reverse lines" checkbox (independent of "Time lost") and a legend note.
    Pure helpers are tested by tools/lab-web/reverse_lines.test.mjs. */
 "use strict";
 
@@ -97,22 +95,9 @@ const ReverseLines = (function () {
     return true;
   }
 
-  // fallback: ride the band's canvas layer (see the header); idempotent
-  function hook(C) {
-    if (!C || C.draw.__revLines) return;
-    const orig = C.draw;
-    const wrapped = function (ctx, project, result) {
-      orig(ctx, project, result);
-      draw(ctx, project, result);
-    };
-    wrapped.__revLines = true;
-    C.draw = wrapped;
-  }
-  if (!register(typeof MapView !== "undefined" ? MapView : null) && typeof Criticality !== "undefined") {
-    hook(Criticality);
-  }
+  register(typeof MapView !== "undefined" ? MapView : null);
 
-  return { has, label, optionHtml, HELP, addToBody, draw, legend, register, hook };
+  return { has, label, optionHtml, HELP, addToBody, draw, legend, register };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = ReverseLines;
