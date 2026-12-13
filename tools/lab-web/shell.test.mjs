@@ -267,7 +267,7 @@ test("Profile & limits picks the race from a fresh list, not Gameplan's cached o
   const ctx = {
     document: { getElementById: () => ({ innerHTML: "" }) }, Lab: { sel: "new" },
     Opt: { races: [{ race_id: "old" }], raceId: "old" },
-    reloadBoats: async () => {}, stale: () => true, localStorage: { getItem: () => null }, RACE_KEY: "k",
+    reloadBoats: async () => {}, reloadBoatsSettled: async () => {}, stale: () => true, localStorage: { getItem: () => null }, RACE_KEY: "k",
     rememberRace: (id) => { ctx.Lab.sel = id; },
     apiGet: async () => ({ json: async () => ({ races: [{ race_id: "old" }, { race_id: "new" }] }) }),
     optPickRace: async (id) => { optPicked.push(id); },
@@ -295,6 +295,31 @@ test("a New boat made and picked while on Sail chart: the tab re-reads the new b
   const nb = fnOf(app, "newBoatFromCert");
   assert.match(nb, /c === "yes" && \(await pickBoat\(j\.boat_id\)\) && typeof Shell !== "undefined"\) Shell\.boatSwitched\(\)/);
   assert.match(read("shell.js"), /const switched = await pickBoat\(id\);[^\n]*\n\s*paintBoats\(\);\n\s*if \(switched\) boatSwitched\(\);/);
+});
+
+test("Profile & limits: a boat list read that lands after a newer switch is dropped", async () => {
+  let answer;
+  const ctx = {
+    Lab: { ownFillGen: 0 }, Opt: { activeBoat: "A" }, boatWrite: Promise.resolve(),
+    apiGet: () => new Promise((r) => { answer = r; }),
+  };
+  vm.createContext(ctx);
+  vm.runInContext([fnOf(app, "reloadBoats"), fnOf(read("boatpage.js"), "reloadBoatsSettled")].join("\n")
+    + "\nthis.f = reloadBoatsSettled;", ctx);
+  const late = ctx.f();
+  await new Promise((r) => setTimeout(r, 0));               // the read is out
+  ctx.Lab.ownFillGen++; ctx.Opt.activeBoat = "B";           // the top-bar pick switches to B
+  answer({ json: async () => ({ boats: [{ boat_id: "A" }, { boat_id: "B" }], active: "A" }) });
+  assert.equal(await late, false, "dropped");
+  assert.equal(ctx.Opt.activeBoat, "B", "saves still go to B");
+
+  const fresh = ctx.f();                                    // no newer switch: the read is used
+  await new Promise((r) => setTimeout(r, 0));
+  answer({ json: async () => ({ boats: [{ boat_id: "B" }], active: "B" }) });
+  await fresh;
+  assert.equal(ctx.Opt.activeBoat, "B");
+  assert.deepEqual(ctx.Opt.boats.map((b) => b.boat_id), ["B"]);
+  assert.match(read("boatpage.js"), /try \{\s*await reloadBoatsSettled\(\);/, "the page uses it");
 });
 
 test("Find route keeps one boat line; the boat's fields are on Profile & limits", () => {

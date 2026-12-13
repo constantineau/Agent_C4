@@ -25,11 +25,20 @@ function optBoatSummary() {
     <a href="#boat">Change in Boat</a></div>`;
 }
 
+// The boat list as the server has it once the boat switches already sent are done. A switch that
+// starts while this read is out (pickBoat counts picks in Lab.ownFillGen) wins: the read's answer,
+// which may still name the old boat, is dropped, so field saves never go back to the old boat.
+async function reloadBoatsSettled() {
+  await boatWrite;                                         // an earlier switch's post lands first
+  const gen = Lab.ownFillGen || 0;
+  return reloadBoats(() => (Lab.ownFillGen || 0) === gen);
+}
+
 async function renderBoatProfile() {
   const view = document.getElementById("view");
   let races = [];
   try {
-    await reloadBoats();
+    await reloadBoatsSettled();
     // a fresh list, not Gameplan's cached one: a race added since must not lose the pick to an older one
     races = (await (await apiGet("/api/races")).json()).races || [];
   } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load the boat.</div>'; return; }
