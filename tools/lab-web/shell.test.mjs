@@ -159,3 +159,41 @@ test("stale data: a failed route run takes the last route off the chart", () => 
   const run = app.slice(app.indexOf("async function runOptimize("), app.indexOf("function renderOptResult("));
   assert.match(run, /catch \(e\) \{[\s\S]{0,120}Opt\.result = null;[^\n]*\n\s*if \(typeof Shell !== "undefined"\) Shell\.syncChart\(\);/);
 });
+
+test("stale data: Course & Marks shows only the race still picked (A then B fast, A lands last)", async () => {
+  const src = app.slice(app.indexOf("async function renderCourse("), app.indexOf("/* Render the Course & Marks view"));
+  const waits = [];
+  const view = { innerHTML: "" };
+  const ctx = { Lab: { races: [{ race_id: "a" }, { race_id: "b" }], sel: "a", editDef: null }, painted: [],
+    document: { getElementById: () => view }, noRaceYet: () => "", pickRace: () => null, stale: () => false,
+    markClean() {}, apiGet: (url) => new Promise((res) => waits.push({ url, res })) };
+  ctx.paintCourse = () => ctx.painted.push(ctx.Lab.editDef.race_id);
+  vm.createContext(ctx);
+  vm.runInContext(src + "\nthis.renderCourse = renderCourse;", ctx);
+  const ra = ctx.renderCourse();
+  await new Promise((r) => setImmediate(r));
+  ctx.Lab.sel = "b";
+  const rb = ctx.renderCourse();
+  await new Promise((r) => setImmediate(r));
+  const def = (id) => ({ json: async () => ({ race_id: id }) });
+  waits[1].res(def("b")); await rb;
+  waits[0].res(def("a")); await ra;
+  assert.deepEqual([...ctx.painted], ["b"], "A's late answer is dropped");
+  assert.equal(ctx.Lab.editDef.race_id, "b", "and never becomes the race being edited");
+});
+
+test("stale data: a pick from the top bar gives tabs the fresh race list first (no snap back)", async () => {
+  const ctx = { Lab: { races: [{ race_id: "a" }] }, Opt: { races: [{ race_id: "a" }] }, Dep: { races: null },
+    SCs: { races: [{ race_id: "a" }, { race_id: "b" }] }, setTimeout,
+    apiGet: async () => ({ json: async () => ({ races: [{ race_id: "a" }, { race_id: "b" }] }) }) };
+  vm.createContext(ctx);
+  vm.runInContext(read("shell.js") + "\nthis.S = Shell;", ctx);
+  await ctx.S.loadRaces();
+  ctx.S.syncTabLists("b");
+  for (const k of ["Lab", "Opt"]) assert.ok(ctx[k].races.some((r) => r.race_id === "b"), k + " knows the new race");
+  assert.equal(ctx.Dep.races, null, "a tab with no list yet loads its own");
+  assert.equal(ctx.SCs.races.length, 2, "a tab that knows it keeps its list");
+  ctx.S.syncTabLists("zzz");
+  assert.ok(ctx.Lab.races.some((r) => r.race_id === "b"), "an unknown race changes nothing");
+  assert.match(read("shell.js"), /async function pickRace\(id\) \{\s*\n\s*if \(!id \|\| id === Lab\.sel\) return;\s*\n\s*syncTabLists\(id\);/);
+});
