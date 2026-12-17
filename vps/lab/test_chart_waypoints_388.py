@@ -152,5 +152,79 @@ h1 = race_def.course_hash(after, "c1")
 wp({"op": "add", "name": "Anywhere", "lat": 44, "lon": -83})
 check("the course hash ignores waypoints", race_def.course_hash(store.get_race("wp-race"), "c1") == h1)
 
+print("6) a course save and a waypoint edit landing together both survive (#551 review)")
+import asyncio  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+_real_get = store.get_race
+
+
+def interleave(first, second):
+    """Run `first` in a thread and hold it just after it reads the stored race; run `second`
+    meanwhile (in another thread); then let `first` go on. Returns how long `second` waited."""
+    hold, read = threading.Event(), threading.Event()
+    me = {}
+
+    def slow_get(rid):
+        d = _real_get(rid)
+        if threading.current_thread() is me.get("t") and not read.is_set():
+            read.set()
+            hold.wait(5)
+        return d
+    store.get_race = slow_get
+    main.store.get_race = slow_get
+    try:
+        t1 = threading.Thread(target=first)
+        me["t"] = t1
+        t1.start()
+        read.wait(5)
+        t2 = threading.Thread(target=second)
+        t2.start()
+        time.sleep(0.3)
+        blocked = t2.is_alive()                # the second write waits for the first
+        hold.set()
+        t1.join(5); t2.join(5)
+        return blocked
+    finally:
+        store.get_race = _real_get
+        main.store.get_race = _real_get
+
+
+# the routes themselves, each in its own thread (the test client would put both on one loop)
+def course_save(defn):
+    return lambda: asyncio.run(main.save_race({"definition": copy.deepcopy(defn)}))
+
+
+def wp_add(name, lat):
+    return lambda: main.race_waypoints_edit("wp-race", {"op": "add", "name": name, "lat": lat, "lon": -82})
+
+
+base = store.get_race("wp-race")
+course_edit = copy.deepcopy(base)
+course_edit.pop("waypoints", None)             # the page's copy, loaded before the waypoint below
+course_edit["courses"][0]["marks"][1]["lat"] = 45.4
+blocked = interleave(course_save(course_edit), wp_add("Mid-save", 44.5))
+after = store.get_race("wp-race")
+check("the waypoint add waited for the course save", blocked)
+check("course save then waypoint: the course edit survives", after["courses"][0]["marks"][1]["lat"] == 45.4)
+check("course save then waypoint: the waypoint survives", any(w["name"] == "Mid-save" for w in after.get("waypoints") or []))
+
+course_edit2 = copy.deepcopy(store.get_race("wp-race"))
+course_edit2["courses"][0]["marks"][1]["lat"] = 45.5
+blocked = interleave(wp_add("First in", 44.6), course_save(course_edit2))
+after = store.get_race("wp-race")
+check("the course save waited for the waypoint edit", blocked)
+check("waypoint then course save: the course edit survives", after["courses"][0]["marks"][1]["lat"] == 45.5)
+check("waypoint then course save: the waypoint survives", any(w["name"] == "First in" for w in after.get("waypoints") or []))
+
+r = client.post("/api/races/wp-race/stations", headers=TEAM, json={"picked": None})
+check("the locked routes still answer (stations)", r.status_code == 200, r.text[:120])
+r = client.post("/api/races/wp-race/route-limits", headers=TEAM, json={"limits": None})
+check("the locked routes still answer (route limits)", r.status_code == 200, r.text[:120])
+r = client.post("/api/races/wp-race/approve", headers=TEAM, json={"approved": False})
+check("the locked routes still answer (approve)", r.status_code == 200, r.text[:120])
+check("all of it kept the waypoints", len(store.get_race("wp-race").get("waypoints") or []) >= 2)
+
 print("ALL OK" if ok else "FAILURES")
 sys.exit(0 if ok else 1)

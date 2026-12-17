@@ -11,6 +11,8 @@ the dual-input ingestion (auto-find URL / paste-link / upload PDF → Opus extra
 """
 import contextlib
 import datetime
+import functools
+import inspect
 import json
 import math
 import os
@@ -126,6 +128,42 @@ async def submit_feedback(body: dict, request: Request):
     res = await run_in_threadpool(feedback.create_issue, body.get("type"), body.get("title"),
                                   body.get("body"), body.get("source", ""), ctx)
     return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+# One lock per race around every read-edit-write of its file (#551 review). _write_race takes it
+# for its own read of the stored copy (to keep the fields other routes own); a route that reads the
+# race, edits it and writes it back holds it for the whole stretch (`_race_rmw`), so a course save
+# and a waypoint edit (or a stations save, a chart override...) landing together both survive.
+# Re-entrant: a route holding it can call _write_race. Never held across an await.
+_RACE_LOCKS = {}
+_RACE_LOCKS_GUARD = threading.Lock()
+
+
+def _race_key(rid):
+    return re.sub(r"[^a-z0-9_-]", "", str(rid or "").lower())
+
+
+def race_write_lock(rid):
+    with _RACE_LOCKS_GUARD:
+        return _RACE_LOCKS.setdefault(_race_key(rid), threading.RLock())
+
+
+def _race_rmw(fn):
+    """Route decorator: the whole route runs under the race's write lock (its first argument is the
+    race id). The routes it wraps don't await, so an async one holds it only while it runs."""
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def run_async(rid: str, *a, **k):
+            with race_write_lock(rid):
+                return await fn(rid, *a, **k)
+        return run_async
+
+    @functools.wraps(fn)
+    def run(rid: str, *a, **k):
+        with race_write_lock(rid):
+            return fn(rid, *a, **k)
+    return run
+
 
 
 @app.get("/api/races")
@@ -1236,6 +1274,7 @@ async def playbook_freeze(body: dict):
 
 
 @app.post("/api/races/{rid}/chart-override")
+@_race_rmw
 async def chart_override(rid: str, body: dict):
     """#242: record a chart override on one nav mark of a course (a chart artefact: the chart
     puts the mark on land or in shallow water). Body: {course_id, mark, remove?, by?, why?}. One
@@ -1327,6 +1366,7 @@ def race_stations_check(rid: str, body: dict):
 
 
 @app.post("/api/races/{rid}/stations")
+@_race_rmw
 async def race_stations_save(rid: str, body: dict):
     """Save the race's weather-station picks. Body {picked: [{id, kind, lat, lon, name}]} or
     {picked: null} to go back to automatic. Only this route changes them (see _write_race)."""
@@ -1352,6 +1392,7 @@ async def race_stations_save(rid: str, body: dict):
 
 
 @app.post("/api/races/{rid}/route-limits")
+@_race_rmw
 async def race_route_limits_save(rid: str, body: dict):
     """This race's override of the boat's wind + wave limits (#474). Body {limits: {key: number
     (replaces the boat's) | false (off for this race)}} (null values left out), or {limits: null}
@@ -2432,7 +2473,6 @@ async def save_race(body: dict):
 # (see _write_race).
 MAX_WAYPOINTS = 200
 WAYPOINT_NAME_MAX = 40
-_WAYPOINT_LOCK = threading.Lock()      # one read-edit-write at a time
 
 
 def _wp_name(v):
@@ -2495,22 +2535,22 @@ def edit_waypoints(current, body):
 
 
 @app.post("/api/races/{rid}/waypoints")
+@_race_rmw
 def race_waypoints_edit(rid: str, body: dict):
     """One edit to the race's chart waypoints. Body {op: "add", name, lat, lon, id?, at?} |
     {op: "rename", id, name} | {op: "delete", id}. Answers the whole list as stored now."""
-    with _WAYPOINT_LOCK:
-        d = store.get_race(rid)
-        if not d:
-            return JSONResponse({"detail": "unknown race"}, status_code=404)
-        wps, hit, err = edit_waypoints(d.get("waypoints"), body)
-        if err:
-            return JSONResponse({"detail": err[1], "waypoints": d.get("waypoints") or []},
-                                status_code=err[0])
-        if wps:
-            d["waypoints"] = wps
-        else:
-            d.pop("waypoints", None)
-        _write_race(d, waypoints=True)
+    d = store.get_race(rid)                    # under the race's lock (_race_rmw)
+    if not d:
+        return JSONResponse({"detail": "unknown race"}, status_code=404)
+    wps, hit, err = edit_waypoints(d.get("waypoints"), body)
+    if err:
+        return JSONResponse({"detail": err[1], "waypoints": d.get("waypoints") or []},
+                            status_code=err[0])
+    if wps:
+        d["waypoints"] = wps
+    else:
+        d.pop("waypoints", None)
+    _write_race(d, waypoints=True)
     return {"saved": True, "race_id": rid, "waypoint": hit, "waypoints": wps}
 
 
@@ -2589,7 +2629,14 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
     (`stations=True`) changes them, so a re-ingest or another tab's save keeps them. So do the
     race's wind + wave limits (#474, `limits=True`), its locked sail chart (#501,
     `sail_chart=True`) and its chart waypoints (#388, `waypoints=True`)."""
-    rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
+    rid = _race_key(definition.get("race_id", ""))
+    with race_write_lock(rid):
+        return _write_race_locked(rid, definition, draft, overrides, report, stations, limits,
+                                  sail_chart, waypoints)
+
+
+def _write_race_locked(rid, definition, draft, overrides, report, stations, limits, sail_chart,
+                       waypoints):
     prior = store.get_race(rid)
     for key, mine in (("stations", stations), ("route_limits", limits),
                       ("sail_chart", sail_chart), ("waypoints", waypoints)):
@@ -2625,6 +2672,7 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 
 
 @app.post("/api/races/{rid}/approve")
+@_race_rmw
 async def approve_race(rid: str, body: dict):
     """Sign-off: mark a reviewed RaceDefinition approved (persists any edits sent with it). Refuses
     to approve a definition with BLOCKING errors — warnings (needs-review items) don't block sign-off
