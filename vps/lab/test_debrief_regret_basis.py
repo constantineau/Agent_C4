@@ -225,6 +225,8 @@ def fake_build(*a, **k):
 SYN.pb.build_playbook = fake_build
 SYN.race_def.course_hash = lambda *a, **k: "h"
 SYN._boat_model = lambda *a, **k: {"boat_id": "c4"}
+# no sail chart: with one, the routes take its jib and Code 0 bands, not the ones passed (#544)
+SYN._playbook_sail_chart = lambda *a, **k: None
 SYN._opus_synthesis = lambda *a, **k: None
 SYN._deterministic_synthesis = lambda *a, **k: {"variants": {}, "recommended": None,
                                                 "decision_tree": [], "headline": ""}

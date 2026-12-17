@@ -23,6 +23,8 @@ One module for every reader (the Lab now; the iPad, the agent and the router lat
   * `to_crossovers`        the older per-TWS crossover table (shared/boat_polar.crossovers_ok)
                            derived from the shapes, so readers of that table work on a chart
   * `polar_with_chart`     a polar block whose crossover table is the chart's (re-versioned)
+  * `jib_bands` / `code0_band`  the older jib change-downs and Code 0 band read off the shapes
+                           (#544: read-only, the chart is where they are set)
 
 Pure stdlib, no boat-specific values.
 """
@@ -341,6 +343,47 @@ def to_crossovers(chart, tws_buckets=None, twa_step=1.0):
             "sail_names": {s: s for s in order},
             "tws_buckets": [int(b) if b == int(b) else b for b in buckets],
             "crossovers": xo, "overlaps": ol}
+
+
+# --------------------------------------------- the older jib bands and Code 0 band (#544)
+
+def _r1(x):
+    return round(float(x), 1)
+
+
+def jib_bands(chart, src=None) -> list:
+    """The chart's headsails as the older jib change-down list [{sail, tws_min, tws_max}] (the
+    shape boat_profile `jib_crossovers` and the boat's fit check read), one per headsail shape,
+    lightest first (then chart order). Each band is the shape's TWS range; two jibs' shapes may
+    overlap, as they do on the chart. A shape from 0 kn has no lower limit (tws_min None).
+    `src` names the sails' families (the boat profile, shared/sail_vocab). [] = no chart or no
+    headsail on it. Read-only: the chart is where these are set (#544)."""
+    from shared import sail_vocab as SV
+    out = []
+    for i, s in enumerate((chart or {}).get("sails") or []):
+        if not isinstance(s, dict) or SV.family(s.get("name"), src) not in SV.HEADSAILS:
+            continue
+        r = ranges(s)
+        if not r:
+            continue
+        lo = _r1(r["tws_min"])
+        out.append((lo, i, {"sail": s["name"], "tws_min": lo if lo > 0 else None,
+                            "tws_max": _r1(r["tws_max"])}))
+    return [b for _lo, _i, b in sorted(out, key=lambda x: (x[0], x[1]))]
+
+
+def code0_band(chart, src=None) -> dict:
+    """The chart's Code 0 as the older band {enabled, tws_max, twa_min, twa_max} (the shape
+    boat_profile `code0` and the boat's fit check read): the first Code 0 shape's ranges, in
+    chart order. {} = no chart or no Code 0 on it. Read-only (#544)."""
+    from shared import sail_vocab as SV
+    for s in (chart or {}).get("sails") or []:
+        if isinstance(s, dict) and SV.family(s.get("name"), src) == "code0":
+            r = ranges(s)
+            if r:
+                return {"enabled": True, "tws_max": _r1(r["tws_max"]),
+                        "twa_min": _r1(r["twa_min"]), "twa_max": _r1(r["twa_max"])}
+    return {}
 
 
 def polar_with_chart(block, chart):

@@ -252,10 +252,11 @@ def _opus_synthesis(playbook: dict, definition, course_id, race_name):
 
 # ---------------------------------------------------------------------------- bundle assembly
 
-def _sail_cfg(b):
-    """Boat `b`'s sail config for the sail plan: Code 0 band, reefs, its sail words (#305)."""
+def _sail_cfg(b, code0=None):
+    """Boat `b`'s sail config for the sail plan: Code 0 band (`code0`: the sail chart's, #544),
+    reefs, its sail words (#305)."""
     from . import boats
-    return dict({"code0": b.get("code0") or {}, "main_reefs": b.get("main_reefs") or {}},
+    return dict({"code0": code0 or {}, "main_reefs": b.get("main_reefs") or {}},
                 **{k: v for k, v in (boats.sail_config(b) or {}).items()
                    if k in ("sail_families", "code0_sail")})
 
@@ -267,9 +268,15 @@ def _boat_model(boat=None, boat_polar=None, sail_chart=None):
     a boat with no crossover table freezes no sail zones, never another boat's.
     With a `sail_chart` (the one the playbook routed on, #501) the sail zones and overlaps are the
     chart's (shared/sail_chart.to_crossovers, on the polar's TWS rows), not the old crossover
-    table's, and `sail_zones_from` names the chart."""
+    table's, and `sail_zones_from` names the chart.
+    The jib change-downs and the Code 0 band are the chart's too (#544, boats.chart_sail_settings:
+    the same keys and shape the boat reads, filled from the chart); a boat with no chart freezes
+    the values on its profile."""
+    from . import boats
     b = boat or {}
     xo = sailplan.of(boat_polar)
+    ss = boats.chart_sail_settings(b, sail_chart)
+    jibs, cfg = ss["jib_crossovers"], _sail_cfg(b, ss["code0"])
     sm = sailplan.model(xo)
     draft_m = b.get("draft_m")
     out = {
@@ -284,17 +291,17 @@ def _boat_model(boat=None, boat_polar=None, sail_chart=None):
         "sail_families": b.get("sail_families") or {},   # names whose shorthand doesn't say (#305)
         "sail_names": sm.get("sail_names", {}),
         # per-TWS×TWA zones with the upwind jib specialised to J1/J2/J3 by this boat's change-downs
-        "crossovers": sailplan.crossovers_specialized(
-            b.get("jib_crossovers") or [], _sail_cfg(b), xo=xo),
+        "crossovers": sailplan.crossovers_specialized(jibs, cfg, xo=xo),
         # per-TWS toss-up bands (two sails within ~2% of target — the near-ties the zones can't show)
-        "overlaps": sailplan.overlaps_specialized(b.get("jib_crossovers") or [], xo=xo,
-                                                  sail_config=_sail_cfg(b)),
-        "jib_crossovers": b.get("jib_crossovers", []),  # J1/J2/J3 by TWS (crew/sailmaker, not cert)
-        # Code 0 band + main reef points — crew config the cert can't express (label overlays);
-        # frozen so the copilot's sail-configuration calls are grounded in the reviewed model
-        "code0": b.get("code0") or {},
+        "overlaps": sailplan.overlaps_specialized(jibs, xo=xo, sail_config=cfg),
+        "jib_crossovers": jibs,         # J1/J2/J3 by TWS: each jib shape's TWS range on the chart
+        # Code 0 band (the chart's Code 0 shape) + main reef points (crew thresholds, no chart
+        # equivalent); frozen so the boat's sail fit and calls read the model the plan used
+        "code0": ss["code0"],
         "main_reefs": b.get("main_reefs") or {},
     }
+    if ss["from"]:
+        out["sail_settings_from"] = ss["from"]       # which chart the bands were read off
     chart = CR.routable(sail_chart, b.get("boat_id"))
     if chart:
         cx = SC.to_crossovers(chart, tws_buckets=(xo or {}).get("tws_buckets") or None)
@@ -921,6 +928,12 @@ def synthesize(definition, course_id, start_epoch, models, ensemble_members=0, t
     # the routes and the copy the bundle freezes are the same chart
     sail_chart = _playbook_sail_chart(definition, boat)
     boat_model = _boat_model(boat, boat_polar, sail_chart)
+    # #544: the jib change-downs and Code 0 band every route below labels with are that chart's
+    # (the same ones the bundle freezes), not whatever the caller read off the boat
+    if sail_chart is not None:
+        ss = _boats.chart_sail_settings(boat, sail_chart)
+        jib_crossovers = ss["jib_crossovers"]
+        sail_config = dict(sail_config or {}, code0=ss["code0"])
     with _optm.boat_costs(_boats.tack_cost_s(boat), _boats.peel_cost_s(boat),
                           _boats.peel_hold_tol(boat)), \
             _optm.boat_limits(_boats.route_limits(boat)), \

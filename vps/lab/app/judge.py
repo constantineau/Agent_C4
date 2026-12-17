@@ -628,7 +628,7 @@ def _oracle_boat_kwargs(boat, pb):
         kw = {"helm_factor": boats.helm_factor(boat),
               "polar_adjustments": boats.polar_adjustments(boat) or None,
               "wave_coeffs": boats.wave_coeffs(boat),
-              "jib_crossovers": (boat or {}).get("jib_crossovers") or None,
+              "jib_crossovers": boats.jib_crossovers(boat) or None,   # the chart's (#544)
               "sail_config": boats.sail_config(boat),
               "route_limits": {}}         # no frozen limits: none (#474)
         boat_from = "now"

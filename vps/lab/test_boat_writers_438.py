@@ -1,9 +1,9 @@
 """#438 item 1: the other boat-profile writers merge their own keys under the save lock.
 
-Jib change-downs and the sail config (Code 0 band, reef points) used to read the active boat, edit
-it and save the whole profile, so an edit landing at the same time (a Draft change, the other
-section of Boat model) could be overwritten by a stale copy. Now each merges only its keys, read
-and write under one lock. No network: a temp boat library.
+The sail config (reef points) used to read the active boat, edit it and save the whole profile, so
+an edit landing at the same time (a Draft change) could be overwritten by a stale copy. Now it
+merges only its keys, read and write under one lock. #544 retired the jib change-down editor and
+the Code 0 band edit (the sail chart's now). No network: a temp boat library.
 """
 import json
 import os
@@ -47,40 +47,44 @@ def stored(bid="bravo"):
         return json.load(f)
 
 
-def test_jib_crossovers_merge_only_their_key(lab):
-    before = boats.get_boat("bravo")
+def test_retired_jib_crossovers_save_nothing(lab):
+    """#544: the jib change-downs are the chart's; the old editor answers 410 and saves nothing."""
     r = lab.post("/api/boats/jib-crossovers", json=JIB)
-    assert r.status_code == 200 and r.json()["saved"], r.text
-    after = stored()
-    assert after["jib_crossovers"] == JIB["jib_crossovers"]
-    for k, v in before.items():
-        if k != "jib_crossovers":
-            assert after[k] == v, k
+    assert r.status_code == 410 and "sail chart" in r.json()["detail"]
+    assert not os.path.exists(os.path.join(boats.EDITED_DIR, "bravo.json"))
 
 
-def test_sail_config_merges_and_adds_a_code0(lab):
-    r = lab.post("/api/boats/sail-config", json=SC)
+def test_sail_config_merges_reefs_only(lab):
+    before = boats.get_boat("bravo")
+    r = lab.post("/api/boats/sail-config", json={"main_reefs": SC["main_reefs"]})
     assert r.status_code == 200 and r.json()["saved"], r.text
     d = stored()
-    assert d["code0"] == SC["code0"] and d["main_reefs"] == SC["main_reefs"]
-    from shared import sail_vocab
-    assert sail_vocab.of_family("code0", d)
+    assert d["main_reefs"] == SC["main_reefs"]
+    for k, v in before.items():
+        if k != "main_reefs":
+            assert d[k] == v, k
+
+
+def test_sail_config_refuses_a_code0_band(lab):
+    """#544: the Code 0 band is the chart's Code 0 shape: a body with code0 is 410, nothing saved
+    (not even the reefs that came with it)."""
+    r = lab.post("/api/boats/sail-config", json=SC)
+    assert r.status_code == 410 and "Sail chart" in r.json()["detail"]
+    assert not os.path.exists(os.path.join(boats.EDITED_DIR, "bravo.json"))
 
 
 @pytest.mark.parametrize("path,body", [
-    ("/api/boats/jib-crossovers", {"jib_crossovers": "x"}),
-    ("/api/boats/sail-config", {"code0": {"enabled": True, "tws_max": 99, "twa_min": 1,
-                                          "twa_max": 2}}),
     ("/api/boats/sail-config", {"main_reefs": {"r1_tws_kn": 100}}),
+    ("/api/boats/sail-config", {"main_reefs": "x"}),
 ])
 def test_bad_bodies_save_nothing(lab, path, body):
     assert lab.post(path, json=body).status_code == 400
     assert not os.path.exists(os.path.join(boats.EDITED_DIR, "bravo.json"))
 
 
-def test_concurrent_edits_from_three_editors_all_survive(lab, monkeypatch):
-    """Jib change-downs, sail config and Draft racing, each reading the profile slowly. With a
-    whole-profile save the last write drops the others' edits; merged under the lock, all stay."""
+def test_concurrent_edits_from_two_editors_all_survive(lab, monkeypatch):
+    """Reef points and Draft racing, each reading the profile slowly. With a whole-profile save
+    the last write drops the other's edit; merged under the lock, both stay."""
     real_get = boats.get_boat
 
     def slow_get(bid):
@@ -89,7 +93,7 @@ def test_concurrent_edits_from_three_editors_all_survive(lab, monkeypatch):
         return d
 
     monkeypatch.setattr(boats, "get_boat", slow_get)
-    calls = [("/api/boats/jib-crossovers", JIB), ("/api/boats/sail-config", SC),
+    calls = [("/api/boats/sail-config", {"main_reefs": SC["main_reefs"]}),
              ("/api/boats/bravo/fields", {"draft_m": 2.2})]
     codes = []
     ts = [threading.Thread(target=lambda p=p, b=b: codes.append(lab.post(p, json=b).status_code))
@@ -98,14 +102,12 @@ def test_concurrent_edits_from_three_editors_all_survive(lab, monkeypatch):
         t.start()
     for t in ts:
         t.join()
-    assert codes == [200, 200, 200]
+    assert codes == [200, 200]
     d = stored()
-    assert d["jib_crossovers"] == JIB["jib_crossovers"]
-    assert d["code0"] == SC["code0"] and d["main_reefs"] == SC["main_reefs"]
+    assert d["main_reefs"] == SC["main_reefs"]
     assert d["draft_m"] == 2.2
 
 
 def test_no_active_boat_is_404(lab, monkeypatch):
     monkeypatch.setattr(boats, "active_id", lambda: None)
-    assert lab.post("/api/boats/jib-crossovers", json=JIB).status_code == 404
-    assert lab.post("/api/boats/sail-config", json=SC).status_code == 404
+    assert lab.post("/api/boats/sail-config", json={"main_reefs": SC["main_reefs"]}).status_code == 404

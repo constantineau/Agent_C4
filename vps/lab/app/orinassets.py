@@ -140,7 +140,15 @@ def build(definition, course_id, now=None, bundle=None):
         # working draft as it is now
         from . import sailchart
         locked, why = sailchart.carried_chart(bundle, definition, bid)
-        boat = {k: v for k, v in boat.items() if k != "sail_chart"}
+        # #544: the jib change-downs and Code 0 band aboard are read off the chart that goes
+        # aboard (else the boat's own chart), in the same keys the boat reads; never values
+        # edited apart from the chart
+        ss = boats.chart_sail_settings(boat, locked)
+        boat = {k: v for k, v in boat.items() if k not in ("sail_chart", "jib_crossovers", "code0")}
+        if ss["jib_crossovers"]:
+            boat["jib_crossovers"] = ss["jib_crossovers"]
+        if ss["code0"]:
+            boat["code0"] = ss["code0"]
         if locked:
             boat["sail_chart"] = locked
         if why:

@@ -2101,6 +2101,23 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
                 sailed_nm=round(leg["sailed_nm"] + extra, 2), tacks=leg["tacks"] + n_tacks)
 
 
+def _track_sail_at(track, t):
+    """The sail flown at time `t` on a leg's sail track ([{sail, t}], each run from where it
+    starts): the last run begun by `t` (the first run before it starts). None with no track or
+    no time."""
+    if not track or t is None:
+        return None
+    s = None
+    for e in track:
+        if e.get("t") is not None and e["t"] <= t + 1e-6:
+            s = e.get("sail") or s
+        elif s is None:
+            return e.get("sail")
+        else:
+            break
+    return s
+
+
 def _sweep(pts, mlat, mlon):
     """Signed angle (deg) the bearing from the mark to the boat turns through along `pts`
     [(lat, lon)]: negative = the boat went counter-clockwise round it (mark on its left)."""
@@ -2545,7 +2562,12 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         if det:
             twa = abs(_wrap180(_bearing(slat, slon, dlat, dlon) - det["twd"]))
         pos = _point_of_sail(twa) if twa is not None else None
-        _sail = (_headline_sail(det["tws"], twa) if det and twa is not None else None)
+        # #544: with a sail chart the leg's sail is the one the route FLIES at the leg's middle
+        # (its sail track, hold rule and all), so the playbook's guidance and the reef call use
+        # the sail the route actually flies; the chart's call there only when the track has none
+        _sail = _track_sail_at(leg.get("sail_track"), mid.get("t")) if _rule is not None else None
+        if _sail is None:
+            _sail = (_headline_sail(det["tws"], twa) if det and twa is not None else None)
         # main reef decoration (crew thresholds — depower in breeze / open the A3 slot); label-only
         _reef = (sailplan.reef_for(det["tws"], pos, _sail,
                                    (sail_config or {}).get("main_reefs"), sail_config)

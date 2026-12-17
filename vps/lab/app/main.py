@@ -408,8 +408,7 @@ def _playbook_chart():
 def _active_jibs():
     """The active boat's upwind jib change-down bands (J1/J2/J3 by TWS) — drives the per-leg jib
     in the route/playbook. Empty if the boat doesn't carry them (→ the generic J1)."""
-    b = boats.active_boat() or {}
-    return b.get("jib_crossovers") or []
+    return boats.jib_crossovers(boats.active_boat())     # the sail chart's (#544)
 
 
 def _boat_snapshot():
@@ -1020,75 +1019,76 @@ def update_boat_route_limits(bid: str, body: dict):
 
 
 
+# #544: the sail chart is the only sail chart. The old crossover table and the jib change-down
+# editor are retired: their endpoints answer 410 with where to look instead (callers checked: the
+# Lab web only, moved to /api/boat-model; nothing on the boat calls them).
+CROSSOVERS_GONE = ("Retired: the sail chart is the only sail chart. Read it at "
+                   "/api/boats/{boat_id}/sail-chart (the Boat page's Sail chart) or "
+                   "/api/boat-model.")
+JIBS_GONE = ("Retired: the jib change-downs are read off the sail chart now. Edit the jib "
+             "shapes in the Sail chart.")
+CODE0_GONE = ("The Code 0 band is read off the sail chart now. Edit the Code 0 shape in the "
+              "Sail chart.")
+
+
 @app.get("/api/crossovers")
 async def crossovers():
-    """The sail crossover model the optimizer attaches per leg + freezes into the playbook bundle —
-    for the Boat-model review panel. The per-TWA×TWS zones come from the ORC cert; the upwind jib
-    change-downs (J1/J2/J3 by TWS) come from the active boat (the cert rates only the J1)."""
-    from . import sailplan
-    b = boats.active_boat() or {}
-    xo = sailplan.of(boats.polar_for(b))           # the selected boat's own table (#303)
-    m = sailplan.model(xo)
-    jibs = b.get("jib_crossovers") or []
-    cfg = dict(boats.sail_config(b) or {}, code0=b.get("code0") or {},
-               main_reefs=b.get("main_reefs") or {})       # + the boat's sail words (#305)
-    if b.get("sail_inventory"):
-        m["inventory"] = b["sail_inventory"]        # the boat's real inventory (incl. J2/J3, C0)
-    # each sail's family, so the screens name and colour the boat's own sails (#305)
-    from shared import sail_vocab
-    m["sail_families"] = {e["name"]: e["family"] for e in sail_vocab.inventory(
-        dict(b, sail_inventory=m.get("inventory") or []))}
-    m["jib_crossovers"] = jibs
-    m["crossovers"] = sailplan.crossovers_specialized(jibs, cfg, xo=xo)  # real jib per TWS row + C0
-    m["overlaps"] = sailplan.overlaps_specialized(jibs, xo=xo, sail_config=cfg)  # toss-up bands
-    if not xo:
-        m["note"] = "No sail crossovers for this boat."
-    m["code0"] = cfg["code0"]                       # light-air reacher band (crew, not cert)
-    m["main_reefs"] = cfg["main_reefs"]             # reef points (depower + A3 slot)
-    m["boat_id"] = b.get("boat_id")
-    return m
+    """Retired (#544): 410. The Boat page's card reads /api/boat-model."""
+    return JSONResponse({"detail": CROSSOVERS_GONE}, status_code=410)
 
 
 @app.post("/api/boats/jib-crossovers")
-async def save_jib_crossovers(body: dict):
-    """Update the active boat's upwind jib change-downs (J1/J2/J3 by TWS) — the editable, not-from-
-    the-cert crossover the user reviews. Body: {jib_crossovers:[{sail,tws_min?,tws_max?}]}."""
-    bid = boats.active_id()
-    if not bid:
+async def save_jib_crossovers(body: dict = None):
+    """Retired (#544): 410, nothing saved. The jib change-downs are the chart's jib shapes."""
+    return JSONResponse({"detail": JIBS_GONE}, status_code=410)
+
+
+@app.get("/api/boat-model")
+async def boat_model():
+    """The active boat's sails, as the Boat page's card shows them (#544): its sail list and
+    families, the main reef points (the one sail setting edited here), and its sail chart, read
+    only: each sail's colour and TWS/TWA ranges in chart order, plus the jib change-downs and
+    Code 0 band read off the chart (the same keys the playbook freezes). Edit the chart in the
+    Sail chart."""
+    from shared import sail_chart as SC, sail_vocab
+    from . import sailchart, sailplan
+    b = boats.active_boat() or {}
+    if not b.get("boat_id"):
         return JSONResponse({"detail": "no active boat"}, status_code=404)
-    bands = (body or {}).get("jib_crossovers")
-    if not isinstance(bands, list):
-        return JSONResponse({"detail": "jib_crossovers must be a list"}, status_code=400)
-    # only this key is merged, under the save lock, so a sail-config or Draft edit landing at the
-    # same time isn't overwritten by a stale copy of the profile (#438)
-    b, errs = boats.update_fields(bid, {"jib_crossovers": bands})
-    if errs:
-        return JSONResponse({"detail": errs[0]}, status_code=404)
-    return {"saved": True, "boat_id": b.get("boat_id"), "jib_crossovers": bands}
+    m = sailplan.model(sailplan.of(boats.polar_for(b)))
+    inv = b.get("sail_inventory") or m.get("inventory") or []
+    chart = await run_in_threadpool(sailchart.current_chart, b)     # seeds a boat with none
+    ss = boats.chart_sail_settings(b, chart)
+    sails = []
+    for s in (chart or {}).get("sails") or []:
+        r = SC.ranges(s)
+        sails.append({"name": s["name"], "color": s.get("color"),
+                      "family": sail_vocab.family(s["name"], b) or "other",
+                      "polygon": s.get("polygon"), **r})
+    return {"boat_id": b["boat_id"], "name": b.get("name"), "source": m.get("source"),
+            "inventory": inv,
+            "sail_families": {e["name"]: e["family"] for e in sail_vocab.inventory(
+                dict(b, sail_inventory=inv))},
+            "main_reefs": b.get("main_reefs") or {},
+            "chart": ({"version": chart.get("version"), "label": SC.chart_label(chart),
+                       "sails": sails} if chart else None),
+            "note": None if chart else "No sail chart for this boat yet. Draw one in Sail chart.",
+            "jib_crossovers": ss["jib_crossovers"], "code0": ss["code0"]}
 
 
 @app.post("/api/boats/sail-config")
 async def save_sail_config(body: dict):
-    """Update the active boat's crew sail-config overlays — the Code 0 band and/or the main reef
-    points. Body: {code0?: {enabled, tws_max, twa_min, twa_max}, main_reefs?: {r1_tws_kn,
-    r1_a3_slot_tws_kn}}. These are label overlays (the ORC cert rates neither) — they set the sail
-    CALLS across routing legs, the crossover chart, the frozen bundle and the copilot digest."""
+    """Update the active boat's main reef points. Body: {main_reefs: {r1_tws_kn,
+    r1_a3_slot_tws_kn}}: crew thresholds the ORC cert can't express; they set the reef calls on
+    routing legs, the frozen bundle and the Boat Agent's digest.
+    #544: only the reef points are edited here. The Code 0 band is the sail chart's Code 0 shape:
+    a body with `code0` is refused (410) and nothing is saved."""
     bid = boats.active_id()
     if not bid:
         return JSONResponse({"detail": "no active boat"}, status_code=404)
-    c0 = (body or {}).get("code0")
+    if "code0" in (body or {}):
+        return JSONResponse({"detail": CODE0_GONE}, status_code=410)
     mr = (body or {}).get("main_reefs")
-    if c0 is not None:
-        if not isinstance(c0, dict):
-            return JSONResponse({"detail": "code0 must be an object"}, status_code=400)
-        if c0.get("enabled", True):
-            try:
-                tmax, alo, ahi = float(c0["tws_max"]), float(c0["twa_min"]), float(c0["twa_max"])
-            except (KeyError, TypeError, ValueError):
-                return JSONResponse({"detail": "code0 needs numeric tws_max/twa_min/twa_max"},
-                                    status_code=400)
-            if not (0 < tmax <= 30 and 0 <= alo < ahi <= 180):
-                return JSONResponse({"detail": "code0 band out of range"}, status_code=400)
     if mr is not None:
         if not isinstance(mr, dict):
             return JSONResponse({"detail": "main_reefs must be an object"}, status_code=400)
@@ -1100,12 +1100,6 @@ async def save_sail_config(body: dict):
     def edit(cur):
         # merged into the stored profile under the save lock: only these keys change (#438)
         out = {}
-        if c0 is not None:
-            out["code0"] = c0
-            from shared import sail_vocab
-            # a Code 0 band needs a Code 0 aboard: the boat's own (any name), else one called C0
-            if c0.get("enabled", True) and not sail_vocab.of_family("code0", cur):
-                out["sail_inventory"] = list(cur.get("sail_inventory") or []) + ["C0"]
         if mr is not None:
             out["main_reefs"] = mr
         return out
@@ -1114,7 +1108,8 @@ async def save_sail_config(body: dict):
     if errs:
         return JSONResponse({"detail": errs[0]}, status_code=404)
     return {"saved": True, "boat_id": b.get("boat_id"),
-            "code0": b.get("code0") or {}, "main_reefs": b.get("main_reefs") or {}}
+            "code0": boats.chart_sail_settings(b)["code0"],     # read off the chart (#544)
+            "main_reefs": b.get("main_reefs") or {}}
 
 
 @app.get("/api/polars")

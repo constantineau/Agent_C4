@@ -187,8 +187,8 @@ check("no third Hooligan", sorted(x["boat_id"] for x in boats.list_boats()
 print("5) a cert-only boat routes: the active boat's polar block")
 boats.labstate.set(boats.ACTIVE_KEY, "hooligan")
 check("active polar = the cert", boats.active_polar()["boat_id"] == "hooligan")
-r = client.get("/api/crossovers", headers=TEAM)
-check("crossovers answer for a cert-only boat", r.status_code == 200
+r = client.get("/api/boat-model", headers=TEAM)
+check("boat model answers for a cert-only boat", r.status_code == 200
       and r.json()["boat_id"] == "hooligan")
 
 print("6) a long name that's taken still gets a valid id")
