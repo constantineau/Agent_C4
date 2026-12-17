@@ -597,12 +597,12 @@ check("a mark the router just didn't reach: no Override (not the chart), run it 
 b_blk = dict(b_ok, consensus={"safety": {"ok": False, "problems": [
     {"code": "blocked", "mark": "W", "text": "W is on land.", "override": True}]}})
 why = RS.refusal(dict(b_blk, safety=RS.bundle_verdict(b_blk))) or ""
-check("refusal on a chart block says click Override, then build", "Click It's fine" in why
+check("refusal on a chart block says click Override, then build", "Click Use anyway" in why
       and "W" in why and "build the race plan again" in why, why)
 b_old = dict(b_ok, consensus={"safety": {"ok": False, "problems": [
     {"code": "blocked", "mark": "W", "text": "W is on land."}]}})
 check("...a verdict from before #325 (no `override`): the same",
-      "Click It's fine" in (RS.refusal(dict(b_old, safety=RS.bundle_verdict(b_old))) or ""))
+      "Click Use anyway" in (RS.refusal(dict(b_old, safety=RS.bundle_verdict(b_old))) or ""))
 b_mv = dict(b_ok, consensus={"safety": {"ok": False, "problems": [
     {"code": "blocked", "mark": "W", "text": "W is in a race zone.", "override": False}]}})
 why = RS.refusal(dict(b_mv, safety=RS.bundle_verdict(b_mv))) or ""

@@ -34,23 +34,23 @@ vm.runInContext('const esc = (s) => String(s == null ? "" : s).replace(/[<>&"]/g
 console.log("Override offered only where it helps");
 const ctxRC = { race: "r", course: "c" };
 const panel = (problems, overrides) => ctx.safetyPanel({ ok: false, problems, overrides: overrides || [], notes: [] }, "route", ctxRC);
-let h = panel([{ code: "blocked", mark: "W", text: "W is on land.", fix: "Chart wrong? Click It's fine.", override: true }]);
-check("a chart block: one It's fine button", (h.match(/>It's fine</g) || []).length === 1);
+let h = panel([{ code: "blocked", mark: "W", text: "W is on land.", fix: "Chart wrong? Click Use anyway.", override: true }]);
+check("a chart block: one Use anyway button", (h.match(/>Use anyway</g) || []).length === 1);
 check("...that saves at once (remove=false), for this result's race/course and panel",
   /chartOverride\(this\.dataset\.mark, false,[^"]*this\.dataset\.what, this\)/.test(h) &&
   /data-race="r"/.test(h) && /data-course="c"/.test(h) && /data-what="route"/.test(h));
-check("...says what to click", /Chart wrong\? Click It's fine\./.test(h));
+check("...says what to click", /Chart wrong\? Click Use anyway\./.test(h));
 check("no old 'Chart wrong here?' button", !/Chart wrong here\?/.test(h));
 h = panel([{ code: "blocked", mark: "W", text: "W is on land." }]);
-check("a verdict from before #325 (no `override`): still offered", />It's fine</.test(h));
+check("a verdict from before #325 (no `override`): still offered", />Use anyway</.test(h));
 h = panel([{ code: "unreached", mark: "W", text: "Route doesn't reach W.", fix: "Run it again.", override: false }]);
-check("a mark the router just didn't reach: no Override", !/>It's fine</.test(h) && /Run it again\./.test(h));
+check("a mark the router just didn't reach: no Override", !/>Use anyway</.test(h) && /Run it again\./.test(h));
 h = panel([{ code: "unreached", mark: "W", text: "Route doesn't reach W." }]);
-check("...nor on an older verdict", !/>It's fine</.test(h));
+check("...nor on an older verdict", !/>Use anyway</.test(h));
 h = panel([{ code: "blocked", mark: "W", text: "W is in a race zone.", fix: "Move it in Course & Marks.", override: false }]);
-check("a race zone / island / off the chart: no Override, says move it", !/>It's fine</.test(h) && /Move it in Course/.test(h));
+check("a race zone / island / off the chart: no Override, says move it", !/>Use anyway</.test(h) && /Move it in Course/.test(h));
 h = panel([{ code: "blocked", mark: "W", text: "W is on land." }], [{ mark: "W", by: "Lab", at: 1794412311, why: "" }]);
-check("already overridden: no second Override, a Remove", !/>It's fine</.test(h) && />Remove</.test(h) &&
+check("already overridden: no second Override, a Remove", !/>Use anyway</.test(h) && />Remove</.test(h) &&
   /chartOverride\(this\.dataset\.mark, true,/.test(h));
 check("...the record says overridden and when, no 'by Lab', no blank reason",
   /W: chart fixed by hand, 2026-11-11 \d\d:\d\dZ\./.test(h) && !/by Lab/.test(h));

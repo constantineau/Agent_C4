@@ -61,7 +61,7 @@ BANNED = [
     (r"\bStudy tie\b", "too close to call"),
     (r"\bRouter check\b|\bre-router\b|\bOrin optimizer\b", "route vs real races / GPU"),
     (r"\bActivate\b|\bactivated\b|\bNo active revision\b", "use this one / picked"),
-    (r"\bChart overrides\b|\bClick Override\b", "fixed by hand / It's fine"),
+    (r"\bChart overrides\b|\bClick Override\b", "fixed by hand / Use anyway"),
     (r"\bingest(?:ed|ion)?\b|\bIngest\b", "read"),
     (r"\broster\b", "boat list"),
     (r"\bevidence code\b", "method"),

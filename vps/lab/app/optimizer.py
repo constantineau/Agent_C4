@@ -2776,7 +2776,7 @@ SAFE_SIDE = "Route leaves {mark} on the wrong side."
 SAFE_BLOCKED_FIXED = "{mark} is in a race zone, by an island or off the chart."
 # what to click, beside each problem (#325): the Lab shows it under the problem; Freeze, Lock-in,
 # Deploy and GPX refusals say it too (routesafety.refusal)
-FIX_OVERRIDE = "Chart wrong? Click It's fine."
+FIX_OVERRIDE = "Chart wrong? Click Use anyway."
 FIX_MOVE = "Move it in Course & Marks."
 FIX_RERUN = "Run it again."
 FIX_AVOID = "Tick Avoid land & zones and run again."

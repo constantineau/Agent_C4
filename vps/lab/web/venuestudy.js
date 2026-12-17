@@ -216,7 +216,7 @@ async function vsOpen(key) {
 }
 
 async function vsDelete(key) {
-  if (!confirm("Delete this study? Races there count every forecast the same.")) return;
+  if (!confirm("Delete this study? Races there go back to the default mix of forecasts.")) return;
   try {
     const r = await api("/api/venue-study/" + encodeURIComponent(key), { method: "DELETE" });
     if (!r.ok) { alert((await r.json()).detail || "Couldn't delete."); return; }

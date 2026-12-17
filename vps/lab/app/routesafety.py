@@ -23,7 +23,7 @@ import time
 OLD_BUNDLE = "Built before route checks. Build the race plan again."
 REFUSED = "Route not proven safe: {why} {fix}"
 # what to click (#325), after the problems: a frozen playbook is fixed in Gameplan, then rebuilt
-FIX_OVERRIDE = "Chart wrong at {marks}? Click It's fine there in Find route, then build the race plan again."
+FIX_OVERRIDE = "Chart wrong at {marks}? Click Use anyway there in Find route, then build the race plan again."
 FIX_MOVE = "Move {marks} in Course & marks, then build the race plan again."
 FIX_REBUILD = "Build the race plan again in Find route."
 

@@ -2513,7 +2513,7 @@ function optModelSkill(r) {
   if (!s.enabled) {
     return `<details class="rail-sec"><summary>Forecast accuracy here</summary>
       <div class="t-sm muted">${esc(s.note || s.reason || "not used")}.
-      Every forecast counts the same.</div>
+      Using the default mix of forecasts.</div>
       ${s.venue_key ? `${s.station ? `<div class="t-sm mt-4 muted">Station ${esc(s.station)}</div>` : ""}${btn}` : ""}
       ${typeof ownSkillRail === "function" ? ownSkillRail(s) : ""}
     </details>`;
@@ -2689,20 +2689,37 @@ function pbPlaysSection(b) {
   </div>`;
 }
 
-// A what-if's start condition as a sentence (never the raw signal names): the signals scenarios.py writes.
+// A what-if's start condition as a sentence (never the raw signal names): the signals scenarios.py
+// and playbook.py write. Signed signals read by sign AND operator, so `time_behind_min <= -60` is
+// "60+ min ahead of the plan" and `>= -5` is "no more than 5 min ahead of the plan".
 const PLAY_KIND = { external: "weather", internal: "on board" };
+// [value at least / more, value at most / less] for an unsigned amount
+const PRED_CMP = { ">=": "at least", ">": "over", "<=": "at most", "<": "under", "==": "exactly" };
+// a signed amount: pos / neg = what + and − mean ("behind the plan" / "ahead of the plan")
+function pbSigned(v, op, unit, pos, neg) {
+  const a = Math.abs(v), up = op === ">=" || op === ">", strict = op === ">" || op === "<";
+  if (op === "==") return `exactly ${a}${unit} ${v >= 0 ? pos : neg}`;
+  if (v === 0) return `${up ? "" : "not "}${pos}`.trim();          // >= 0: on that side at all
+  if (up === v > 0) return `${a}${unit}${strict ? " or more" : "+"} ${v > 0 ? pos : neg}`;
+  return `no more than ${a}${unit} ${v > 0 ? pos : neg}`;           // e.g. >= -5: at most 5 ahead
+}
 function pbPredText(x) {
-  const v = Number(x.value), a = Math.abs(v), up = x.op === ">=" || x.op === ">";
+  const v = Number(x.value), a = Math.abs(v), cmp = PRED_CMP[x.op] || x.op;
   const hold = x.sustain_min ? ` for ${x.sustain_min} min` : "";
   switch (x.signal) {
-    case "drift_twd_signed_deg": return `wind shifted ${v >= 0 ? "right" : "left"} ${a}°+ from the forecast${hold}`;
+    case "drift_twd_signed_deg": return `wind shifted ${pbSigned(v, x.op, "°", "right of the forecast", "left of the forecast")}${hold}`;
+    case "upcourse_twd_shift_deg": return `wind up the course shifted ${pbSigned(v, x.op, "°", "right", "left")}${hold}`;
+    case "drift_tws_kn": return `${pbSigned(v, x.op, " kn", "more wind than forecast", "less wind than forecast")}${hold}`;
+    case "upcourse_tws_delta_kn": return `${pbSigned(v, x.op, " kn", "more wind up the course", "less wind up the course")}${hold}`;
+    case "time_behind_min": return `${pbSigned(v, x.op, " min", "behind the plan", "ahead of the plan")}${hold}`;
     case "shift_persistent": return x.value ? "the shift holds" : "the shift doesn't hold";
-    case "drift_tws_kn": return `${a} kn ${v >= 0 ? "more" : "less"} wind than forecast${hold}`;
-    case "polar_pct": return `boat speed ${up ? "over" : "under"} ${a}% of polar${hold}`;
-    case "xte_nm": return `${a} nm off the route${hold}`;
-    case "time_behind_min": return `${a} min behind the plan${hold}`;
-    case "tws_kn": return `wind ${up ? "over" : "under"} ${a} kn${hold}`;
-    default: return `${String(x.signal || "").replace(/_/g, " ")} ${x.op} ${x.value}${hold}`;
+    case "polar_pct": return `boat speed ${cmp} ${a}% of polar${hold}`;
+    case "xte_nm": return `${cmp} ${a} nm off the route${hold}`;
+    case "tws_kn": return `wind ${cmp} ${a} kn${hold}`;
+    case "fatigue_index": return `crew tiredness ${cmp} ${a}${hold}`;
+    case "hoisted_sail": return `the ${x.value} is up${hold}`;
+    case "sail_out_of_service": return `the ${x.value} is out of use`;
+    default: return `${String(x.signal || "").replace(/_/g, " ")} ${cmp} ${x.value}${hold}`;
   }
 }
 
@@ -2754,7 +2771,7 @@ function safetyPanel(s, what, ctx) {
   if (s.ok) return checks + (ov ? `<div class="t-sm mt-6 muted">Route checks passed.<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : "") + notes;
   const canOverride = (p) => p.mark && p.code === "blocked" && p.override !== false && !done.has(p.mark);
   const items = (s.problems || []).map((p) => `<li>${p.route ? esc(p.route) + ": " : ""}${esc(p.text || p.code)}${p.fix ? " " + esc(p.fix) : ""}
-      ${canOverride(p) ? `<button class="mini" data-mark="${esc(p.mark)}" ${at} ${click(false)} title="The chart is wrong here. Route through it.">It's fine</button>` : ""}</li>`).join("");
+      ${canOverride(p) ? `<button class="mini" data-mark="${esc(p.mark)}" ${at} ${click(false)} title="The chart is wrong here. Route through it.">Use anyway</button>` : ""}</li>`).join("");
   return `<div class="pill bad" style="display:block;margin-top:8px;text-align:left">
     <b>⛔ Route checks failed. No lock, no send to the boat, no GPX${what === "route" ? " from this route" : ""}.</b>
     <ul style="margin:4px 0 0 16px;padding:0">${items}</ul>
