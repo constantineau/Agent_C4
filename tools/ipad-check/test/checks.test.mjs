@@ -1,7 +1,7 @@
 // Unit tests for the pure iPad-check rules (no browser): node --test tools/ipad-check/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkTimes, clipProblems, detailProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, routeExtras, NO_ROUTE, spill, staleProblems, tapProblems } from "../src/checks.mjs";
+import { checkTimes, clipProblems, detailProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, routeExtras, NO_ROUTE, noticeProblems, spill, staleProblems, tapProblems } from "../src/checks.mjs";
 import { groupProblems, reportMd } from "../src/report.mjs";
 
 test("overflow: wider than the screen fails, sub-pixel rounding does not", () => {
@@ -145,4 +145,12 @@ test("routeExtras: a GPU route from the boat to the next mark, and a current on 
   assert.equal(frame.data["/navigator"].leg.laylines.ground, undefined, "the frame itself is not changed");
   assert.equal(routeExtras({ data: { "/navigator": { position: { lat: 45, lon: -82 } } } }), null);
   assert.equal(NO_ROUTE["/reroute"].latest, null);
+});
+
+test("noticeProblems: a notice missing, hidden or cut is a problem", () => {
+  assert.deepEqual(noticeProblems([{ name: "n", found: true, visible: true, clipped: false, text: "No land on this chart." }]), []);
+  assert.deepEqual(noticeProblems([{ name: "n", found: false }]).map((x) => x.what), ["n: missing"]);
+  assert.deepEqual(noticeProblems([{ name: "n", found: true, visible: false }]).map((x) => x.what), ["n: not visible"]);
+  assert.equal(noticeProblems([{ name: "n", found: true, visible: true, clipped: true, text: "No land" }])[0].check, "notice");
+  assert.deepEqual(noticeProblems(), []);
 });

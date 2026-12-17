@@ -36,6 +36,8 @@ current either, so the two chart screens add a made-up GPU route and current (`r
 - a "Reconnecting" / "No live data" line, or a tile age the LINK held (`.t-age[data-why="link"]`),
   while frames flow (a sensor the engine calls late is the timeline's truth and is not failed)
 - the chart's Leg / Course buttons or the chart itself missing, covered or under 44 px
+- the chart's "No land on this chart." notice missing, hidden, off screen or cut off (every grid
+  screen: portrait and landscape, day and night)
 
 **Output:** `<out>/<time>/index.html` (shots with their problems), `index.md`, `results.json`,
 `shots/*.png`. Exit 0 = pass, 1 = problems, 2 = the check broke (including an empty or broken

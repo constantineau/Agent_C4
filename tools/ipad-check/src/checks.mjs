@@ -197,5 +197,19 @@ export function routeExtras(frame) {
   return { "/navigator": navOut, "/reroute": { orin: { reachable: true }, state: "done", pi: {}, latest: "orin", result } };
 }
 
+/**
+ * Notices that must be on screen in full (#391: the chart's "No land on this chart."):
+ * `notices`: [{ name, found, visible, clipped, text }]. Missing, hidden, off screen or cut = a problem.
+ */
+export function noticeProblems(notices = []) {
+  const out = [];
+  for (const n of notices) {
+    if (!n.found) out.push({ check: "notice", what: `${n.name}: missing` });
+    else if (!n.visible) out.push({ check: "notice", what: `${n.name}: not visible` });
+    else if (n.clipped) out.push({ check: "notice", what: `${n.name}: cut off ("${short(n.text)}")` });
+  }
+  return out;
+}
+
 /** What to push to take the made-up route off again (the console keeps its last good read). */
 export const NO_ROUTE = { "/reroute": { orin: { reachable: true }, state: "idle", pi: {}, latest: null, result: null } };

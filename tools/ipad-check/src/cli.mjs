@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { devices, webkit } from "playwright";
 import { pushFrame, startReplay } from "../../replay/rig.mjs";
-import { checkTimes, clipProblems, detailProblems, errorProblems, NO_ROUTE, overflowProblems, pickMoments, requestProblems, routeExtras, staleProblems, tapProblems } from "./checks.mjs";
+import { checkTimes, clipProblems, detailProblems, errorProblems, NO_ROUTE, noticeProblems, overflowProblems, pickMoments, requestProblems, routeExtras, staleProblems, tapProblems } from "./checks.mjs";
 import { reportHtml, reportMd } from "./report.mjs";
 
 const DEFAULT_TIMELINE = "/home/constantineau/backups/replay-jul18/timeline-fullrace";
@@ -37,6 +37,8 @@ const GRID_CONTROLS = [
   ["chart", "#rchMap"],
 ];
 const GRID_TEXTS = [["commentary line", "#commFocus"], ["chart position age", "#rchAge"]];
+// must be on screen in full on every grid screen, both orientations, day and night (#391)
+const GRID_NOTICES = [["chart no-land notice", "#rchNoLand"]];
 const DETAIL_CONTROLS = [
   ["detail back button", "#detBack"],
   ["detail ask box", "#detAsk"],
@@ -82,7 +84,7 @@ Exit 0 = pass, 1 = problems found (listed), 2 = the check itself broke.
 `;
 
 /** Measure one screen in the page. Runs in the browser: self-contained. */
-function probe({ controls, tileSel, texts, tileTexts, innerControls }) {
+function probe({ controls, tileSel, texts, tileTexts, innerControls, notices = [] }) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const R = (el) => {
@@ -105,7 +107,23 @@ function probe({ controls, tileSel, texts, tileTexts, innerControls }) {
     }
     return { name, found: true, visible, covered, width: r.width, height: r.height };
   };
-  const out = { controls: [], texts: [], aged: [] };
+  const out = { controls: [], texts: [], aged: [], notices: [] };
+  for (const [name, sel] of notices) {
+    const el = document.querySelector(sel);
+    if (!el) { out.notices.push({ name, found: false }); continue; }
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const visible = r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= vh + 1 && r.right <= vw + 1 &&
+      cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0 && !el.closest("[hidden]");
+    // cut by its own box, or by a parent that hides overflow
+    let clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    for (let p = el.parentElement; p && !clipped; p = p.parentElement) {
+      if (getComputedStyle(p).overflow === "visible") continue;
+      const q = p.getBoundingClientRect();
+      if (r.bottom > q.bottom + 1 || r.right > q.right + 1 || r.top < q.top - 1 || r.left < q.left - 1) clipped = true;
+    }
+    out.notices.push({ name, found: true, visible, clipped, text: el.textContent });
+  }
   for (const [name, sel] of controls) out.controls.push(control(name, document.querySelector(sel)));
   if (tileSel) {
     for (const t of document.querySelectorAll(tileSel)) {
@@ -178,7 +196,7 @@ function judge(state, m) {
     problems.push(...tapProblems([...missing, ...m.controls]));
     problems.push(...staleProblems(m));
   } else problems.push(...tapProblems(m.controls));
-  problems.push(...clipProblems(m.texts));
+  problems.push(...clipProblems(m.texts), ...noticeProblems(m.notices));
   return problems;
 }
 
@@ -295,7 +313,7 @@ async function main() {
                   ? { controls: [...CHART_CONTROLS, ...Array.from({ length: chips }, (_, i) => [`sail chart button ${i + 1}`, `#scChips .sb-chip:nth-child(${i + 1})`])], tileSel: null, texts: [["sail chart advice", "#scAdvice"], ["sail chart footer", "#scFoot"]], tileTexts: [], innerControls: "" }
                   : state.tile
                   ? { controls: DETAIL_CONTROLS, tileSel: null, texts: [["detail title", "#detName"], ["detail status", "#detStatus"]], tileTexts: [], innerControls: "" }
-                  : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: GRID_TEXTS, tileTexts: TILE_TEXTS, innerControls: ".rt-btn" });
+                  : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: GRID_TEXTS, tileTexts: TILE_TEXTS, innerControls: ".rt-btn", notices: GRID_NOTICES });
                 row.problems = judge(state, m);
                 writeFileSync(join(dir, file), await page.screenshot({ type: "png" }));
                 if (state.tile) {

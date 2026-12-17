@@ -609,10 +609,17 @@
     return '<span class="t-age ' + a.state + '" data-why="' + a.why + '" title="' + esc2(a.say) + '">⏱ ' +
       esc2(a.text) + "</span>";
   }
+  /* The boat's direction on the north-up chart, in degrees TRUE. /conditions sends `heading` with
+     `heading_ref` ("true", or "magnetic" when only a magnetic compass reads, #183-8). The engine
+     sends no magnetic variation to the console, so a magnetic heading is never drawn: COG (true,
+     from the GPS) stands in, and so it does when the ref is missing (an older engine). Neither:
+     null, and the boat is a dot. */
   function chartHeading() {
     const c = App.cond;
     if (!c || c.available === false) return null;
-    return typeof c.heading === "number" ? c.heading : typeof c.cog === "number" ? c.cog : null;
+    const num = (v) => typeof v === "number" && isFinite(v);
+    if (c.heading_ref === "true" && num(c.heading)) return c.heading;
+    return num(c.cog) ? c.cog : null;
   }
   /* the newest route from Re-route now (the GPU's, or the sensor computer's own), from the status
      poll: {src, r, id}, or null */
@@ -690,7 +697,7 @@
       else {
         map = RC.wrap(b, W, H);
         key = RC.keyHtml(b.key);
-        foot = b.foot ? b.foot + " · " + NO_LAND : NO_LAND;
+        foot = b.foot;   // "No land on this chart." has its own line (#rchNoLand), never cut
       }
       const pa = positionAge();
       if (pa) age = '<span class="rch-age ' + (pa.state === "ok" ? "ok" : "old") + '" title="' + esc2(pa.say) + '">Position ' +
@@ -3478,7 +3485,7 @@
     window.__C4DashTest({ App: App, store: store, BUILD: BUILD, observedAt: observedAt, hold: hold, tileAge: tileAge,
       oldTag: oldTag, poll: poll, onWake: onWake, courseMapHtml: courseMapHtml, selectorHtml: selectorHtml,
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
-      tileEl: tileEl, routeTileEl: routeTileEl, setChartView: setChartView, fetchReroute: fetchReroute,
+      tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, setChartView: setChartView, fetchReroute: fetchReroute,
       provenanceTableHtml: provenanceTableHtml, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,

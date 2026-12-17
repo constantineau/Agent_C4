@@ -898,6 +898,27 @@ test("Codex #552: an older read that lands late never overwrites a newer route (
   release(); await slow; await flush();
   ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j2" && T.D.App.rrLine.points.length === 2, "the late j1 read overwrote j2: " + JSON.stringify(T.D.App.rrLine && T.D.App.rrLine.id));
 });
+test("Codex #552: the boat points TRUE: true heading, else COG (a magnetic heading is never drawn as true)", () => {
+  const T = load();
+  T.D.App.cond = { available: true, heading: 30, heading_ref: "true", cog: 41 };
+  ok(T.D.chartHeading() === 30, "true heading: " + T.D.chartHeading());
+  T.D.App.cond = { available: true, heading: 22, heading_ref: "magnetic", cog: 41 };
+  ok(T.D.chartHeading() === 41, "magnetic only: COG wanted, got " + T.D.chartHeading());
+  T.D.App.cond = { available: true, heading: 22, heading_ref: "magnetic", cog: null };
+  ok(T.D.chartHeading() === null, "magnetic, no COG: a dot, got " + T.D.chartHeading());
+  T.D.App.cond = { available: true, heading: 22, cog: 41 };
+  ok(T.D.chartHeading() === 41, "no ref (older engine): COG, got " + T.D.chartHeading());
+  T.D.App.cond = { available: false, heading: 22, heading_ref: "true" };
+  ok(T.D.chartHeading() === null, "no conditions");
+});
+test("Codex #552: 'No land on this chart.' has its own line, never hidden or cut, in every orientation", () => {
+  const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
+  ok(/<div class="rch-noland" id="rchNoLand">No land on this chart\.<\/div>/.test(html), "no static notice in the chart");
+  const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]*rch-noland[^{}]*)\{([^}]*)\}/g)];
+  ok(rules.length >= 1, "no rule for the notice");
+  for (const r of rules) ok(!/display\s*:\s*none|nowrap|ellipsis|visibility\s*:\s*hidden/.test(r[2]), "the notice can hide or cut: " + r[0]);
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];
@@ -926,7 +947,7 @@ test("#391 the chart panel draws the course, and the page is touched only when t
   T.D.drawChart(true);
   ok(/<svg class="rc-svg" viewBox="0 0 360 280"/.test(map.innerHTML) && /ll-ground/.test(map.innerHTML), "chart: " + String(map.innerHTML).slice(0, 200));
   ok(/With current/.test(T.ctx.document.getElementById("rchKey").innerHTML), "key");
-  ok(/No land on this chart/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "no-land note");
+  ok(!/No land/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "the no-land note is its own line, not in the foot");
   map.innerHTML = "untouched";
   T.tick(1500);
   T.D.drawChart(true);
