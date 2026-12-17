@@ -11,6 +11,9 @@ On the shore agent it is the files named for its `BOAT_ID` (`knowledge/<boat>_sp
 `<boat>_crossovers.json`). Neither → "No boat polar loaded.", never another boat's guide.
 
 The crossover TWAs shift with TWS, so zones are recomputed from the nearest TWS bucket.
+
+With a sail chart aboard (#501, #544) the chart calls the sail by the router's rule, and the
+zones and the next crossover are the chart's (`_with_chart`); the guide stays the fallback.
 """
 import contextvars
 import json
@@ -312,13 +315,18 @@ def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, b
         _PINNED.reset(tok)
 
 
-# ---- the race-locked sail chart aboard (#501 part 3) ---------------------------------------------
-# When the Deploy push carried a locked chart for the boat being sailed, the CHART calls the sail
-# (Cole: the router and the advice follow the locked chart): the chart's sail is the optimal one,
-# a sail inside an overlap is fine (no change call, like the toss-ups), and the crew-set sail is
-# judged against its shape. A wind no shape covers keeps the polar's advice and says so. No chart
-# aboard: the advice is exactly what it was. The zones (the dial) stay the polar's.
+# ---- the sail chart aboard (#501 part 3, #544 step 6) -------------------------------------------
+# When the Deploy push carried a chart for the boat being sailed (locked, or frozen with the
+# playbook), the CHART calls the sail by the ROUTER's rule (shared/chart_route.choose with
+# prefer_polar=False, as vps/lab/app/optimizer.chart_choice): the fastest allowed sail on its own
+# per-sail curve (chart order breaks a tie); a wind no shape covers flies the polar's fastest sail;
+# sails the crew marked out of service are dropped. The crew-set sail is held while the chart
+# allows it and its curve is within the route's hold tolerance of the best's (the route's
+# hysteresis), else it is a change call. The zones (the dial, the tile's look-ahead) and the next
+# crossover are the chart's too. No chart aboard: the advice is exactly what it was.
 CHART_NONE_HERE = "Chart has no sail here. Polar advice."
+HOLD_TOL = 0.06          # the router's default (optimizer.PEEL_HOLD_TOL); the boat's peel_hold_tol wins
+ZONE_STEP = 1.0          # deg: the chart's zones are sampled on this TWA grid
 
 
 def _aboard_chart():
@@ -333,7 +341,8 @@ def _aboard_chart():
 def _chart_speeds(src=None):
     """speed_of(sail, tws, twa) on the boat's per-sail polar curves aboard (the Deploy push's
     polar block), priced as the router prices them (shared/chart_route.sail_speeds); None with
-    no per-sail curves (the shore agent, a cert-only boat): every charted sail counts."""
+    no per-sail curves (the shore agent, a cert-only boat): every charted sail counts. The
+    function carries `.sails`: the rated sails with a curve (the polar's candidates)."""
     from shared import chart_route as CR
     if os.environ.get("DATA_SOURCE", "").strip().lower() != "onboard":
         return None
@@ -342,7 +351,32 @@ def _chart_speeds(src=None):
         block = orinassets.boat_polar()
     except Exception:  # noqa: BLE001 — no polar readable: nothing to price with
         return None
-    return CR.sail_speeds((block or {}).get("sail_polars"), src)
+    sp = (block or {}).get("sail_polars")
+    fn = CR.sail_speeds(sp, src)
+    if fn is not None:
+        fn.sails = [k for k, v in sp.items() if v]
+    return fn
+
+
+def _out_of_service():
+    """The sails the crew marked out of service (gear loss), upper-cased: dropped from the chart's
+    call, as the router drops them."""
+    try:
+        from . import matcher
+        oos = (matcher.get_sail_state() or {}).get("out_of_service") or []
+    except Exception:  # noqa: BLE001 — no sail state: nothing out
+        return set()
+    return {str(x).strip().upper() for x in oos if isinstance(x, str) and x.strip()}
+
+
+def _hold_tol():
+    """The boat's sail-change hysteresis (its profile's peel_hold_tol, 0-0.5), else HOLD_TOL."""
+    try:
+        from . import boatinfo
+        v = float((boatinfo.profile() or {}).get("peel_hold_tol"))
+        return v if 0 <= v <= 0.5 else HOLD_TOL
+    except Exception:  # noqa: BLE001 — none set: the router's default
+        return HOLD_TOL
 
 
 def _fit_on_chart(chart, sail, tws, a_twa):
@@ -360,42 +394,150 @@ def _fit_on_chart(chart, sail, tws, a_twa):
     return "wrong_angle"
 
 
+class _ChartCall:
+    """The router's sail call on the chart at one TWS, for any TWA (folded 0-180)."""
+
+    def __init__(self, chart, tws, spd, gone, guide_zones):
+        self.chart, self.tws, self.spd, self.gone = chart, float(tws), spd, gone
+        self.curves = [c for c in (getattr(spd, "sails", None) or []) if c.upper() not in gone]
+        self.guide = guide_zones or []
+
+    def allowed(self, a):
+        from shared import sail_chart as SC
+        return [n for n in SC.sails_at(self.chart, self.tws, a) if n.upper() not in self.gone]
+
+    def speed(self, sail, a):
+        return self.spd(sail, self.tws, a) if self.spd else None
+
+    def polar(self, a):
+        """The polar's fastest sail here: by the per-sail curves (minus sails out of service), else
+        the speed guide's zone (no curves aboard)."""
+        from shared import chart_route as CR
+        if self.spd and self.curves:
+            best = CR.fastest(self.curves, lambda s: self.speed(s, a))[0]
+            if best is not None:
+                return best
+        z = next((z for z in self.guide if z["twa_min"] <= a <= z["twa_max"]), None)
+        return z["sail"] if z else None
+
+    def pick(self, a):
+        """(sail, kind, allowed): kind as shared/chart_route.choose ("uncovered" / "unsailable"
+        fly the polar's sail)."""
+        from shared import chart_route as CR
+        here = self.allowed(a)
+        polar = self.polar(a)
+        sail, _v, kind = CR.choose(here, polar,
+                                   (lambda s: self.speed(s, a)) if self.spd else (lambda s: None),
+                                   prefer_polar=False)
+        if kind in ("uncovered", "unsailable"):
+            sail = polar
+        return sail, kind, here
+
+    def same_curve(self, a_sail, b_sail):
+        from shared import chart_route as CR
+        rated = getattr(self.spd, "sails", None) or []
+        return CR.curve_key(a_sail, rated) == CR.curve_key(b_sail, rated)
+
+    def holds(self, sail, best, a, tol):
+        """The route's hold rule: `sail` (allowed here) stays up while its own curve is within
+        `tol` of the best's (a sail on the best's curve, or no curves: always)."""
+        if not self.spd or self.same_curve(sail, best):
+            return True
+        hold, ref = self.speed(sail, a) or 0.0, self.speed(best, a) or 0.0
+        return hold > 0.3 and hold >= ref * (1.0 - tol)
+
+    def zones(self, tol, src=None):
+        """The dial's zones on the chart at this TWS (the old zones' shape): runs of one called
+        sail along the TWA axis (boundaries halfway between samples, 0 and 180 at the ends). Where
+        another allowed sail holds against the called one (the route wouldn't change it, `holds`)
+        the zone carries `ok`: those sails and its own, and the tile makes no change call for any
+        of them. A change of `ok` starts a new zone of the same sail."""
+        runs = []
+        n = int(round(180.0 / ZONE_STEP))
+        for i in range(n + 1):
+            a = i * ZONE_STEP
+            sail, _k, here = self.pick(a)
+            if not sail:
+                continue
+            ok = [x for x in here if x == sail or self.holds(x, sail, a, tol)]
+            ok = ok if [x for x in ok if x != sail] else None    # only another sail matters
+            if runs and runs[-1]["sail"] == sail and runs[-1]["ok"] == ok:
+                runs[-1]["hi"] = a
+            else:
+                runs.append({"sail": sail, "lo": a, "hi": a, "ok": ok})
+        out = []
+        for i, r in enumerate(runs):
+            lo = 0.0 if i == 0 else round((runs[i - 1]["hi"] + r["lo"]) / 2, 1)
+            hi = 180.0 if i == len(runs) - 1 else round((r["hi"] + runs[i + 1]["lo"]) / 2, 1)
+            z = {"sail": r["sail"], "label": label(r["sail"], src), "twa_min": lo, "twa_max": hi}
+            if r["ok"]:
+                z["ok"] = r["ok"]        # only when it names another sail: the facts stay short
+            out.append(z)
+        return out
+
+
+def _next_on(zones, a_twa, cur):
+    """The next change bearing away (the old dial's shape) for `cur` (the sail up, else the
+    called one): the first zone past here whose sail is another and doesn't list `cur` as fitting
+    (`ok`), with the sails that fit there; None when `cur` lasts to 180°."""
+    key = str(cur or "").upper()
+    down = min((z for z in zones if z["twa_min"] > a_twa and z["sail"].upper() != key
+                and key not in {x.upper() for x in z.get("ok") or ()}),
+               key=lambda z: z["twa_min"], default=None)
+    if not down:
+        return None
+    return {"at_twa": down["twa_min"], "to_sail": down["sail"],
+            "deg_away": round(down["twa_min"] - a_twa, 1), "direction": "bear away",
+            "ok": down.get("ok") or [down["sail"]]}
+
+
 def _with_chart(out, tws, twa, src=None):
     if not isinstance(out, dict) or not out.get("available") or tws is None or twa is None:
         return out
     chart = _aboard_chart()
     if chart is None:
         return out
+    from shared import chart_route as CR
     from shared import sail_chart as SC
     a_twa = SC.fold(units.signed_twa(twa))
-    allowed = SC.sails_at(chart, tws, a_twa)
-    lk = chart.get("locked") or {}
-    info = {"version": chart.get("version"), "race": lk.get("race_name") or lk.get("race_id"),
-            "allowed": allowed}
-    if not allowed:
-        out["chart"] = dict(info, note=CHART_NONE_HERE)
-        out["recommendation"] = f"{out.get('recommendation') or ''} {CHART_NONE_HERE}".strip()
-        return out
-    # the router's rule (shared/chart_route.choose): the polar's sail when the chart allows it,
-    # else the fastest charted sail; charted sails the polar can't sail here (a kite drawn on a
-    # beat) keep the polar's advice, with the same plain warning the route gives
-    from shared import chart_route as CR
-    spd = _chart_speeds(src)
-    polar = out.get("optimal_sail")
-    pick, _v, kind = CR.choose(allowed, polar, (lambda s: spd(s, tws, a_twa)) if spd
-                               else (lambda s: None))
-    if kind == "unsailable":
-        line = CR.unsailable_line(allowed, tws, a_twa, f"Polar says {polar}." if polar else None)
-        out["chart"] = dict(info, note=line, unsailable=True)
-        out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
-        return out
+    call = _ChartCall(chart, tws, _chart_speeds(src), _out_of_service(), out.get("zones"))
+    tol = _hold_tol()
+    zones = call.zones(tol, src)
+    pick, kind, allowed = call.pick(a_twa)
     crew = out.get("crew_sail")
     on_chart = bool(crew) and any(str(s.get("name")).upper() == str(crew).upper()
                                   for s in chart.get("sails") or [])
+    out.update(zones=zones, next_crossover=_next_on(zones, a_twa, crew if on_chart else pick),
+               overlaps=[])
+    polar = call.polar(a_twa) or out.get("optimal_sail")
+    lk = chart.get("locked") or {}
+    info = {"version": chart.get("version"), "race": lk.get("race_name") or lk.get("race_id"),
+            "allowed": allowed}
+    if kind in ("uncovered", "unsailable"):
+        # the route flies the polar's fastest sail here; the crew-set sail's fit stays the polar's
+        if kind == "uncovered":
+            line = CHART_NONE_HERE
+            out["chart"] = dict(info, note=line)
+        else:
+            line = CR.unsailable_line(allowed, tws, a_twa, f"Polar says {polar}." if polar else None)
+            out["chart"] = dict(info, note=line, unsailable=True)
+        if polar:
+            out["optimal_sail"] = polar
+        out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
+        return out
+    optimal = pick
+    tossup = [n for n in allowed if n != optimal and call.holds(n, optimal, a_twa, tol)]
     adv = SC.advice(chart, tws, a_twa, [crew] if on_chart else [])
-    optimal = next((n for n in allowed if n.upper() == str(pick).upper()), pick)
-    out.update(optimal_sail=optimal, tossup_with=[n for n in allowed if n != optimal],
-               source="chart", recommendation=adv["line"],
+    crew_here = next((n for n in allowed if on_chart and n.upper() == str(crew).upper()), None)
+    if on_chart and not (crew_here == optimal and adv.get("overlap") and not tossup):
+        rec = adv["line"]
+    elif crew_here == optimal and not tossup:
+        rec = f"In {optimal}."          # the overlap's other sails are past the hold tolerance
+    elif tossup:
+        rec = f"{' or '.join([optimal] + tossup)}: either is fine."
+    else:
+        rec = f"Chart says {optimal}."
+    out.update(optimal_sail=optimal, tossup_with=tossup, source="chart", recommendation=rec,
                chart=dict(info, advice=adv["line"], level=adv["level"],
                           overlap=len(allowed) > 1, polar_sail=polar))
     if crew and not on_chart:
@@ -403,8 +545,12 @@ def _with_chart(out, tws, twa, src=None):
         # the same rule as shared/sail_chart.advice: no call, so the tile and the text agree
         out.update(fit="no_model", change_to=None, wrong_sail=False, in_range=None)
     elif on_chart:
-        if adv.get("in_range"):
-            # in range, or in an overlap: fine, no change call (the toss-up rule)
+        if crew_here and crew_here != optimal and not call.holds(crew_here, optimal, a_twa, tol):
+            # allowed, but the route would change: its curve is past the hold tolerance
+            out.update(fit="wrong_angle", change_to=optimal, wrong_sail=True, in_range=False,
+                       recommendation=f"Change to {optimal}. {optimal} is faster here.")
+        elif adv.get("in_range"):
+            # in range, or in an overlap within the hold tolerance: no change call
             out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
         else:
             out.update(fit=_fit_on_chart(chart, crew, tws, a_twa),

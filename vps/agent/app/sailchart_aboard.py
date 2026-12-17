@@ -84,6 +84,22 @@ def smooth_wind(now=None, window=WINDOW_S):
     return out_tws, out_twa, None
 
 
+def advice_wind(live_twa=None, now=None):
+    """(tws kn, twa signed deg) for GET /sail when a chart is aboard (#544): the SAME averaged wind
+    /sail/chart shows (`smooth_wind`), on the live wind's tack (the average folds port and
+    starboard together). None with no chart aboard, or no live wind: /sail keeps its own read."""
+    if locked_chart() is None:
+        return None
+    tws, twa, _note = smooth_wind(now)
+    if tws is None or twa is None:
+        return None
+    try:
+        port = live_twa is not None and units.signed_twa(float(live_twa)) < 0
+    except (TypeError, ValueError):
+        port = False
+    return tws, (-twa if port else twa)
+
+
 def _flying():
     st = matcher.get_sail_state() or {}
     fly = st.get("flying")

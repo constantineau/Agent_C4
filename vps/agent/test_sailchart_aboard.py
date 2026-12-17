@@ -50,10 +50,10 @@ def profile(bid="sr33"):
     return p
 
 
-def push(boat):
+def push(boat, polar=None):
     body = {"schema": orinassets.SCHEMA, "race_id": "r", "course_id": "c", "chart": None,
             "boat_id": boat["boat_id"], "boat": boat, "boat_version": boat_profile.version(boat),
-            "polar": None}
+            "polar": polar}
     ok, why = orinassets.validate(body)
     assert ok, why
     orinassets._write(json.dumps({"received_at": time.time(), "assets": body}))
@@ -215,3 +215,67 @@ def test_the_engine_serves_it():
     p["sail_chart"] = locked()
     push(p)
     assert engine_app.sail_chart_ep()["label"] == "Chart v3 · locked for Race 1"
+
+
+# ---- #544: /sail on the same averaged wind as /sail/chart ---------------------------------------
+def _engine():
+    import sys
+    sys.path.insert(0, os.path.join(REPO, "pi", "engine"))
+    try:
+        import engine_app
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"engine app not importable here ({type(exc).__name__})")
+    return engine_app
+
+
+def _gusty(clean, now):
+    """Live 20 kn on port, the last 30 s averaging 12 kn (a gust right now)."""
+    kn = 1 / SA.MS_TO_KN
+    clean["tws"], clean["twa"] = 20.0, -45.0
+    clean["series"] = {SA.TWS_PATH: [(now - 20, 10 * kn), (now - 10, 10 * kn), (now - 1, 16 * kn)],
+                       SA.TWA_PATH: [(now - 20, -0.7854), (now - 1, -0.7854)]}
+
+
+def _polar(p):
+    from shared import boat_polar as BP
+    return BP.resolve(p)
+
+
+def test_sail_uses_the_charts_averaged_wind(clean):
+    E = _engine()
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p, _polar(p))
+    _gusty(clean, time.time())
+    assert SA.advice_wind(-45.0)[0] == pytest.approx(12.0, abs=0.01)
+    assert SA.advice_wind(-45.0)[1] == pytest.approx(-45.0, abs=0.1)     # the live tack kept
+    out = E.sail()
+    assert out["wind_window_s"] == SA.WINDOW_S
+    assert out["tack"] == "port" and out["twa"] == pytest.approx(-45.0, abs=0.1)
+    # at 12 kn the J2 is in range; on the live 20 kn it would be out (the chart view agrees)
+    assert out["fit"] == "in_range" and out["chart"]["advice"] == SA.get()["advice"]["line"]
+    assert out["chart"]["advice"].startswith("In J2.")
+    # a wind the caller passes is used as given
+    assert "wind_window_s" not in E.sail(tws=20.0, twa=-45.0)
+
+
+def test_sail_with_no_chart_aboard_is_the_live_wind_as_before(clean):
+    """An old Deploy push (a profile with no chart): /sail reads the live wind, nothing new."""
+    from app import sails
+    E = _engine()
+    push(profile(), _polar(profile()))
+    _gusty(clean, time.time())
+    assert SA.advice_wind(-45.0) is None
+    out = E.sail()
+    assert "wind_window_s" not in out and "chart" not in out and out.get("source") is None
+    assert out == sails.get_sail_advice(20.0, -45.0, "J2", None)
+
+
+def test_sail_on_dead_wind_does_not_average(clean):
+    E = _engine()
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p, _polar(p))
+    clean["tws"] = None
+    assert SA.advice_wind(None) is None
+    assert "wind_window_s" not in E.sail()
