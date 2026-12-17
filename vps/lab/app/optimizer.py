@@ -2150,28 +2150,33 @@ def _wind_coverage(wf, full_path):
     return round(covered / len(full_path), 2)
 
 
-def _leg_models(wf, path, max_pts=40):
-    """The fewest distinct models that give wind at any point of a leg's path (U3a). A model that
-    runs out partway leaves one: its confidence then reads 1.0 with nothing to agree with. Points
-    with no wind (a fallback) don't count; None when the field never says which models it used
-    (a fixed test wind)."""
+def _leg_wind(wf, path, max_pts=40):
+    """(fewest models, lowest agreement) over a leg's path (U3a). The leg's `confidence` is one
+    midpoint sample: a split elsewhere on the leg, or a model running out partway (one model has
+    nothing to disagree with and reads 1.0), shows only here. Points with no wind (a fallback)
+    don't count; models None when the field never says which models it used (a fixed test wind)."""
     pts = [p for p in (path or []) if p.get("t") is not None]
     step = max(1, len(pts) // max_pts)
-    best = None
+    n_min = c_min = None
     for p in pts[::step] + pts[-1:]:
         d = wf.detail_at(p["lat"], p["lon"], p["t"])
-        ms = d.get("models") if d else None
-        if ms is None:
+        if not d:
             continue
-        n = len(set(ms))
-        best = n if best is None or n < best else best
-    return best
+        c = d.get("confidence")
+        if c is not None:
+            c_min = c if c_min is None or c < c_min else c_min
+        ms = d.get("models")
+        if ms is not None:
+            n = len(set(ms))
+            n_min = n if n_min is None or n < n_min else n_min
+    return n_min, c_min
 
 
 def _held_share(wf, full_path):
-    """{"start": share, "end": share} of the route's points that sailed on a held edge frame: before
-    any forecast starts, or past where every model ends (U3a). `wind_coverage` counts those as
-    covered; this says how much of it was held."""
+    """{"start": share, "end": share} of the route's points that sailed on a forecast's edge frame
+    standing in for a time no model's frames reach: before any forecast starts, or past where every
+    model ends, held (`held`) or within one frame step of the edge (`edge_side`) (U3a).
+    `wind_coverage` counts those as covered; this says how much of it wasn't."""
     n = len(full_path or [])
     out = {"start": 0.0, "end": 0.0}
     if not n:
@@ -2182,8 +2187,9 @@ def _held_share(wf, full_path):
         if not d:
             q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
             d = wf.detail_at(*q, p["t"]) if q else None
-        if d and d.get("held"):
-            cnt[d.get("held_side", "end") if d.get("held_side") in ("start", "end") else "end"] += 1
+        side = (d.get("held_side") or "end") if d and d.get("held") else (d or {}).get("edge_side")
+        if side:      # held, or an edge frame used within one frame step past its time (U3a)
+            cnt["start" if side == "start" else "end"] += 1
     return {k: round(v / n, 2) for k, v in cnt.items()}
 
 
@@ -2605,7 +2611,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"],
                       # U3a: the fewest models giving wind anywhere on the leg (one = nothing to
                       # agree with, whatever the confidence says); None = the field doesn't say
-                      "models": _leg_models(wf, leg["path"])}
+                      **dict(zip(("models", "conf_min"), _leg_wind(wf, leg["path"])))}
                      if det else None),
             "reached": leg.get("reached", True),
             "wind_filled": leg.get("wind_filled", 0),    # nodes on borrowed nearby wind (#203)
@@ -2766,7 +2772,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "route_confidence": round(sum(confs) / len(confs), 2) if confs else None,
         "min_confidence": round(min(confs), 2) if confs else None,
         "wind_coverage": coverage,
-        "held": _held_share(wf, full_path) if held else {"start": 0.0, "end": 0.0},   # U3a
+        "held": _held_share(wf, full_path),        # U3a: share of the route on an edge frame
         "resolution": (resolution or "auto").strip().lower(),
         "time_budget_s": round(time_budget_s),    # #483 (c): the cap this run had, scaled to the course
         "degraded": degraded,

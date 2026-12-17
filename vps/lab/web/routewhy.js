@@ -1,13 +1,14 @@
 /* Why this route (U3a, #372): three short answers at the top of the Route pane.
    1. How sure: do the weather models agree, and where they don't ("Models split on the second
-      beat"). From each leg's model agreement (legs[].wind.confidence, 0..1, the same number the
-      leg table colours); no numbers on screen.
+      beat"). From each leg's lowest model agreement along it (legs[].wind.conf_min, else the
+      midpoint's confidence) and how many models cover it (wind.models); no numbers on screen.
    2. Which model runs it used, and how old each run is (windfield.models).
    3. The checks it passed or failed: the route checks (safety.checks, #405), the wind and wave
       limits (limits, #474) and how much of the route the forecast covers (wind_coverage,
       held, forecast_end, complete).
-   Two small optimizer fields feed it: legs[].wind.models (the fewest models giving wind on the
-   leg) and held ({start, end}: the share of the route sailed on a held edge frame).
+   Small optimizer fields feed it: legs[].wind.models (the fewest models giving wind on the leg),
+   legs[].wind.conf_min (the lowest agreement on it) and held ({start, end}: the share of the
+   route sailed on a forecast's edge frame, held or within one frame step past it).
    Plain functions, no DOM: node tests load this file (tools/lab-web/route_why.test.mjs).
    app.js's renderOptResult puts RouteWhy.paneHtml(r, now) in the Route rail. */
 "use strict";
@@ -59,7 +60,8 @@ const RouteWhy = (function () {
     const legacy = !legs.some((l) => l && l.wind && l.wind.models != null);   // a result from before U3a
     const one = [], unknown = [], scored = [];
     legs.forEach((l, i) => {
-      const w = l && l.wind, c = w ? w.confidence : null;
+      // the lowest agreement anywhere on the leg (conf_min, U3a), not just at its midpoint
+      const w = l && l.wind, c = w ? (w.conf_min != null ? w.conf_min : w.confidence) : null;
       if (w && w.models === 1) one.push(names[i]);
       else if (c == null || !isFinite(c) || (w.models != null && w.models < 1)) unknown.push(names[i]);
       else scored.push({ i, c });

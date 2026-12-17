@@ -5,12 +5,15 @@ returns (plus the `run_id` and `race_id` the /api/optimize job adds).
 
 `build()` runs it (lab image: numpy). `build("gaps")` is the second case: both forecasts start
 half an hour after the gun (the first minutes sail on a held frame) and HRRR stops after 1.5 h,
-so the later legs have one model only (confidence 1.0, nothing to agree with). `trimmed(r)` keeps what the route panes read and drops the
+so the later legs have one model only (confidence 1.0, nothing to agree with). `build("edges")`:
+the models split only away from a leg's midpoint, and the finish is within one frame step past
+the last forecast frame. `trimmed(r)` keeps what the route panes read and drops the
 big grids, so the JSON fixture the node tests load stays small:
     tools/lab-web/fixtures/route_result_u3a.json
 Regenerate them (lab image) with:
     python3 /repo/vps/lab/route_result_fixture.py > tools/lab-web/fixtures/route_result_u3a.json
     python3 /repo/vps/lab/route_result_fixture.py gaps > tools/lab-web/fixtures/route_result_u3a_gaps.json
+    python3 /repo/vps/lab/route_result_fixture.py edges > tools/lab-web/fixtures/route_result_u3a_edges.json
 test_route_why_u3a.py checks the committed file still has the shape a fresh run has."""
 import json
 import math
@@ -36,6 +39,7 @@ SPLIT_H = 1.0               # the models part ways an hour in: the second beat i
 FIXTURES = os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures")
 FIXTURE = os.path.join(FIXTURES, "route_result_u3a.json")
 FIXTURE_GAPS = os.path.join(FIXTURES, "route_result_u3a_gaps.json")
+FIXTURE_EDGES = os.path.join(FIXTURES, "route_result_u3a_edges.json")
 
 # windward-leeward twice: beat, run, beat, run (3 nm legs)
 TOP = (F.LAT0 + 0.05, F.LON0)
@@ -49,10 +53,10 @@ def _uv(tws_kn, twd):
     return -s * math.sin(r), -s * math.cos(r)
 
 
-def _series(model, hours, wind_of_h, from_h=0.0):
+def _series(model, hours, wind_of_h, from_h=0.0, per_h=4):
     out = []
-    for k in range(int(from_h * 4), int(hours * 4) + 1):     # a frame every 15 min
-        h = k / 4.0
+    for k in range(int(from_h * per_h), int(hours * per_h) + 1):     # a frame every 15 min
+        h = k / float(per_h)
         u, v = _uv(*wind_of_h(h))
         out.append(grib.GribFrame(model, "det", T0 + h * H, LAT, LON,
                                   np.full((LAT.size, LON.size), u),
@@ -85,9 +89,19 @@ def field_gaps(hours=6):
     return WindField({("gfs", "det"): gfs, ("hrrr", "det"): hrrr}, meta, BBOX, T0, T0 + hours * H)
 
 
+def field_edges():
+    """Half-hourly frames to 2.0 h, so the last leg finishes within one frame step (30 min) past
+    the forecast: an edge frame, not `held`. HRRR differs from GFS only in its 1.5 h frame, so the
+    split falls at the end of the first run, away from that leg's midpoint."""
+    gfs = _series("gfs", 2.0, lambda h: (14.0, 0.0), per_h=2)
+    hrrr = _series("hrrr", 2.0, lambda h: (6.0, 90.0) if abs(h - 1.5) < 0.01 else (14.0, 0.0), per_h=2)
+    meta = [_meta("gfs", 8, len(gfs)), _meta("hrrr", 2, len(hrrr))]
+    return WindField({("gfs", "det"): gfs, ("hrrr", "det"): hrrr}, meta, BBOX, T0, T0 + 3 * H)
+
+
 def build(case="split"):
     P = F.polar("keelboat")
-    wf = field_gaps() if case == "gaps" else field()
+    wf = {"gaps": field_gaps, "edges": field_edges}.get(case, field)()
     r = O.optimize_course(COURSE, "c", T0, wf, polar=P, avoid=False, time_budget_s=300,
                           emit_exploration=False, steps=True,
                           route_limits={"max_tws_up_kn": 30})

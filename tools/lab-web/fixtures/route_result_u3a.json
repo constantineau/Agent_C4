@@ -55,6 +55,7 @@
    "to": "M1",
    "twa": 0.0,
    "wind": {
+    "conf_min": 1.0,
     "confidence": 1.0,
     "models": 2,
     "twd": 0.0,
@@ -88,6 +89,7 @@
    "to": "M2",
    "twa": 179.2,
    "wind": {
+    "conf_min": 0.3,
     "confidence": 0.72,
     "models": 2,
     "twd": 0.0,
@@ -121,6 +123,7 @@
    "to": "M3",
    "twa": 21.1,
    "wind": {
+    "conf_min": 0.3,
     "confidence": 0.3,
     "models": 2,
     "twd": 20.3,
@@ -154,6 +157,7 @@
    "to": "Finish",
    "twa": 158.8,
    "wind": {
+    "conf_min": 0.3,
     "confidence": 0.3,
     "models": 2,
     "twd": 20.3,

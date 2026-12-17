@@ -15,13 +15,16 @@ const require = createRequire(import.meta.url);
 const RW = require(path.join(here, "..", "..", "vps", "lab", "web", "routewhy.js"));
 const REAL = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a.json"), "utf8"));
 const T0 = REAL.start_epoch;                     // 2027-01-15 08:00Z
+const EDGES = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a_edges.json"), "utf8"));
 const GAPS = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a_gaps.json"), "utf8"));
 const clone = () => JSON.parse(JSON.stringify(REAL));
 
-test("the real result: models split on the second beat and the second run, by name", () => {
+test("the real result: models split on the first run, the second beat and the second run, by name", () => {
   const c = RW.confidence(REAL);
   assert.equal(c.level, "watch");
-  assert.equal(c.text, "Models split on the second beat (to M3) and the second run (to Finish).");
+  // the first run's midpoint reads 0.72; the split comes at its end (conf_min 0.3)
+  assert.deepEqual([REAL.legs[1].wind.confidence, REAL.legs[1].wind.conf_min], [0.72, 0.3]);
+  assert.equal(c.text, "Models split on the first run (to M2), the second beat (to M3) and the second run (to Finish).");
   assert.equal(c.more, "");
   assert.equal(RW.confidenceWord(REAL), "Split");
 });
@@ -35,13 +38,13 @@ test("leg names count by point of sail; a lone one is just 'the reach'", () => {
 
 test("every leg agreeing, partly agreeing, one model, no figure", () => {
   const r = clone();
-  r.legs.forEach((l) => { l.wind.confidence = 0.9; });
+  r.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
   assert.deepEqual(RW.confidence(r), { level: "ok", word: "Agree", text: "Models agree on every leg.", more: "" });
   assert.equal(RW.confidenceWord(r), "Agree");
-  r.legs[2].wind.confidence = 0.5;
+  r.legs[2].wind.confidence = r.legs[2].wind.conf_min = 0.5;
   assert.equal(RW.confidence(r).text, "Models partly agree on the second beat (to M3).");
   assert.equal(RW.confidenceWord(r), "Partly");
-  r.legs[3].wind.confidence = 0.2;
+  r.legs[3].wind.confidence = r.legs[3].wind.conf_min = 0.2;
   assert.equal(RW.confidence(r).text, "Models split on the second run (to Finish).");
   assert.equal(RW.confidence(r).more, "They partly agree on the second beat (to M3).");
   r.windfield.models = r.windfield.models.slice(0, 1);
@@ -104,11 +107,11 @@ test("checks: broken limits, no limits, short forecast, no finish, an old verdic
 test("the pane: plain words, no agreement numbers, every model and check listed", () => {
   const html = RW.paneHtml(REAL, T0);
   assert.match(html, /Why this route/);
-  assert.match(html, /Models split on the second beat/);
+  assert.match(html, /Models split on the first run/);
   assert.match(html, /<b>HRRR<\/b> 06Z run, 2 h old/);
   assert.equal((html.match(/class="rw-check /g) || []).length, 7);
   assert.match(html, /data-check="land"/);
-  for (const n of [REAL.route_confidence, REAL.min_confidence, ...REAL.legs.map((l) => l.wind.confidence)]) {
+  for (const n of [REAL.route_confidence, REAL.min_confidence, ...REAL.legs.map((l) => l.wind.confidence), ...REAL.legs.map((l) => l.wind.conf_min)]) {
     assert.ok(!html.includes(">" + n) && !html.includes(" " + n + " "), "no raw number " + n);
   }
   assert.doesNotMatch(html, /style=/);                     // tokens via classes only
@@ -141,10 +144,10 @@ test("a one-model leg beside a split one is said too; a leg with no figure is sa
   const r = clone();
   r.legs[0].wind.models = 1;
   const c = RW.confidence(r);
-  assert.equal(c.text, "Models split on the second beat (to M3) and the second run (to Finish).");
+  assert.equal(c.text, "Models split on the first run (to M2), the second beat (to M3) and the second run (to Finish).");
   assert.equal(c.more, "Only one model on the first beat (to M1). Nothing to check it against.");
   const u = clone();
-  u.legs.forEach((l) => { l.wind.confidence = 0.9; });
+  u.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
   u.legs[1].wind = null;
   assert.equal(RW.confidence(u).text, "Models agree where there is a figure.");
   assert.equal(RW.confidence(u).more, "No agreement figure for the first run (to M2).");
@@ -153,7 +156,7 @@ test("a one-model leg beside a split one is said too; a leg with no figure is sa
 
 test("a result from before the per-leg model count never says 'every leg'", () => {
   const r = clone();
-  r.legs.forEach((l) => { l.wind.confidence = 0.9; delete l.wind.models; });
+  r.legs.forEach((l) => { l.wind.confidence = 0.9; delete l.wind.models; delete l.wind.conf_min; });
   const c = RW.confidence(r);
   assert.equal(c.level, "watch");
   assert.equal(c.text, "Models agree.");
@@ -166,7 +169,7 @@ test("the stats tile's colour comes from the same verdict as its word", () => {
   const r = clone();
   r.route_confidence = 0.9;
   assert.equal(RW.confidenceClass(r), "warn");
-  r.legs.forEach((l) => { l.wind.confidence = 0.9; });
+  r.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
   assert.deepEqual([RW.confidenceWord(r), RW.confidenceClass(r)], ["Agree", "ok"]);
 });
 
@@ -190,4 +193,32 @@ test("held end without a forecast_end, and an old result with only the warning",
   assert.equal(RW.checks(old).find((c) => c.id === "coverage").text,
     "Forecast starts after the gun: the start uses the first forecast hour, held.");
   assert.equal(RW.checks(REAL).find((c) => c.id === "coverage").state, "ok");   // nothing held
+});
+
+// ---- Codex round 2 on #549 ---------------------------------------------------------------------
+test("real runs, split away from a leg's midpoint: the verdict reads the leg's lowest agreement", () => {
+  // the split fixture: the first run's midpoint says 0.72 (agree), its end 0.3 (split)
+  const m2 = REAL.legs[1].wind;
+  assert.deepEqual([m2.confidence, m2.conf_min], [0.72, 0.3]);
+  assert.match(RW.confidence(REAL).text, /^Models split on the first run \(to M2\)/);
+  const mid = JSON.parse(JSON.stringify(REAL));
+  mid.legs.forEach((l) => { delete l.wind.conf_min; });       // midpoint only: it was missed
+  assert.doesNotMatch(RW.confidence(mid).text, /first run/);
+  // the edges fixture: HRRR differs in one frame only; legs whose midpoint misses it still dip
+  for (const i of [1, 3]) {
+    const w = EDGES.legs[i].wind;
+    assert.equal(w.confidence, 1);
+    assert.ok(w.conf_min < 0.8, `leg ${i} conf_min ${w.conf_min}`);
+  }
+  assert.equal(RW.confidence(EDGES).text, "Models split on the second beat (to M3).");
+});
+
+test("real run, finish within one frame step past the last forecast: not 'covers the whole route'", () => {
+  assert.equal(EDGES.wind_coverage, 1);
+  assert.equal(EDGES.forecast_end, null);      // the optimizer doesn't call it held...
+  assert.equal(EDGES.degraded, false);
+  assert.ok(EDGES.held.end > 0);               // ...but the edge frame stood in
+  const cov = RW.checks(EDGES).find((c) => c.id === "coverage");
+  assert.equal(cov.state, "act");
+  assert.equal(cov.text, `Past the forecast's end for ${Math.round(EDGES.held.end * 100)}% of the route: the last hour is held.`);
 });

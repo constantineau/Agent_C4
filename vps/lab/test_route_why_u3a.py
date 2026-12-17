@@ -40,7 +40,8 @@ saved = json.load(open(RF.FIXTURE))
 
 print("1. the committed fixture is a real optimizer result:")
 legs = lambda r: [(lg["to"], lg["point_of_sail"], (lg.get("wind") or {}).get("confidence"),  # noqa: E731
-                   (lg.get("wind") or {}).get("models")) for lg in r["legs"]]
+                   (lg.get("wind") or {}).get("models"), (lg.get("wind") or {}).get("conf_min"))
+                  for lg in r["legs"]]
 check("legs: names, points of sail and model agreement match a fresh run", legs(fresh) == legs(saved))
 for key in ("route_confidence", "min_confidence", "wind_coverage", "held", "complete", "forecast_end",
             "limits", "start_epoch", "finish_epoch", "run_id", "race_id"):
@@ -82,7 +83,38 @@ check("held.start says how much of the route sailed before the forecast",
       0 < gfresh["held"]["start"] < 1 and gfresh["held"]["end"] == 0.0)
 check("the split run has nothing held", fresh["held"] == {"start": 0.0, "end": 0.0})
 check("a fixed test wind (no model list) gives models None, not 0",
-      RF.O._leg_models(RF.F.steady(10, 0), [{"lat": 44.0, "lon": -82.0, "t": 0}]) is None)
+      RF.O._leg_wind(RF.F.steady(10, 0), [{"lat": 44.0, "lon": -82.0, "t": 0}])[0] is None)
+
+print("2c. Codex round 2: a split away from the midpoint; a finish within one frame step past the end:")
+m2 = fresh["legs"][1]["wind"]
+check("split run: the first run's midpoint reads agree, its lowest point reads split",
+      m2["confidence"] >= 0.6 and m2["conf_min"] < 0.4)
+check("conf_min is never above the midpoint's confidence",
+      all(lg["wind"]["conf_min"] <= lg["wind"]["confidence"] for lg in fresh["legs"]))
+efresh = json.loads(json.dumps(RF.trimmed(RF.build("edges"))))
+esaved = json.load(open(RF.FIXTURE_EDGES))
+check("the edges fixture matches a fresh run (legs, held, coverage, forecast_end)",
+      legs(efresh) == legs(esaved) and all(efresh.get(k) == esaved.get(k) for k in
+                                           ("held", "wind_coverage", "forecast_end", "warnings",
+                                            "degraded")))
+check("edges: legs whose midpoint misses HRRR's odd frame still dip (conf_min < confidence)",
+      all(efresh["legs"][i]["wind"]["conf_min"] < efresh["legs"][i]["wind"]["confidence"]
+          for i in (1, 3)))
+last_t = max(fr.valid_time for frs in RF.field_edges().series.values() for fr in frs)
+check("edges: the finish is past the last frame, within one frame step (30 min)",
+      0 < efresh["finish_epoch"] - last_t <= 1800)
+check("edges: the optimizer doesn't call it held (no forecast_end, not degraded)",
+      efresh["forecast_end"] is None and efresh["degraded"] is False)
+check("edges: wind_coverage says 100%, held.end says how much sailed on the edge frame",
+      efresh["wind_coverage"] == 1.0 and 0 < efresh["held"]["end"] < 1)
+wfe = RF.field_edges()
+d_in = wfe.detail_at(RF.F.LAT0, RF.F.LON0, last_t - 60)
+d_edge = wfe.detail_at(RF.F.LAT0, RF.F.LON0, last_t + 900)
+d_held = wfe.detail_at(RF.F.LAT0, RF.F.LON0, last_t + 3600)
+check("wind field: inside the frames, no edge_side; 15 min past, edge_side 'end' and not held",
+      "edge_side" not in d_in and d_edge.get("edge_side") == "end" and not d_edge.get("held"))
+check("wind field: past one frame step it is held, as before (no edge_side)",
+      d_held.get("held") and d_held.get("held_side") == "end" and "edge_side" not in d_held)
 
 print("3. the page:")
 app = read("app.js")
