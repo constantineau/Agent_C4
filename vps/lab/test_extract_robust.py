@@ -346,7 +346,7 @@ check("a later validation (reopen) still lists it", isinstance(v, dict)
       and any(x.startswith("Not fully read: Couldn't download gone.pdf") for x in v["warnings"]))
 defn["provenance"]["ingest_notes"][0]["acknowledged"] = True
 saved = asyncio.run(main.save_race({"definition": defn}))
-check("dismissed → no longer listed", not any(x.startswith("Ingest:") for x in saved["warnings"]))
+check("dismissed → no longer listed", not any(x.startswith("Not fully read:") for x in saved["warnings"]))
 check("only the good doc is a source", [s["label"] for s in r["definition"]["provenance"]["sources"]]
       == ["nor.pdf"])
 check("a 404 is not retried", fetched.count("https://x.org/gone.pdf") == 1)

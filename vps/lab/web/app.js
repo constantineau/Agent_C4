@@ -81,7 +81,11 @@ function qhelp(html) {
 /* Plain words (jargon pass): a 0-1 forecast agreement as high / some / low, and a one-line label
    for each weather model's name. */
 // a crew pace factor (0.93) as "93%": the "% of Polar" the boat sails
-const pctOfPolar = (f) => f == null || f === "" || Number.isNaN(Number(f)) ? "—" : Math.round(Number(f) * 100) + "%";
+const pctOfPolar = (f) => f == null || f === "" || Number.isNaN(Number(f)) ? "—" : Math.round(Number(f) * 1000) / 10 + "%";
+// The % of Polar input keeps the factor's third decimal (0.935 <-> 93.5), so applying a suggestion
+// unchanged saves exactly the suggested factor.
+function polarPctInput(f) { return f == null || Number.isNaN(Number(f)) ? "" : String(Math.round(Number(f) * 1000) / 10); }
+function polarPctFactor(v) { const n = parseFloat(v); return Number.isNaN(n) ? NaN : Math.round(n * 10) / 1000; }
 function agreeWord(c) {
   if (c == null || c === "" || Number.isNaN(Number(c))) return "—";
   return c >= 0.6 ? "high" : c >= 0.4 ? "some" : "low";
@@ -2359,8 +2363,8 @@ function renderOptResult(r) {
         ${optObstacleNote(r)}
         ${(r.skipped_marks || []).length ? `<div class="t-sm mt-6 muted">Marks skipped (no position, fix in Course &amp; Marks): ${r.skipped_marks.map(esc).join(", ")}</div>` : ""}
         <div class="t-sm mt-6 muted">${(r.windfield.models || []).map((m) => m.note ? esc(m.note) :
-          `${esc(m.model.toUpperCase())} ${esc(m.cycle)} run — ${m.frames}${m.expected_frames ? " of " + m.expected_frames : ""} hours` +
-          (m.cycle_fallbacks ? ` <span class="conf warn">(older run used)</span>` : "")).join(" · ")} · ${r.windfield.total_frames} hours in all</div>
+          `${esc(m.model.toUpperCase())} ${esc(m.cycle)} run — ${m.frames}${m.expected_frames ? " of " + m.expected_frames : ""} forecast steps` +
+          (m.cycle_fallbacks ? ` <span class="conf warn">(older run used)</span>` : "")).join(" · ")} · ${r.windfield.total_frames} forecast steps in all</div>
       </details>
       ${optModelSkill(r)}
     </aside></div>`;
@@ -5076,7 +5080,7 @@ function learnProposalReview(p) {
     <td class="muted">${esc(a.basis || "")}</td></tr>`).join("");
   return `<div class="mb-8 dep-grid">
       <div class="dep-row"><b style="min-width:150px;display:inline-block">Overall</b> ${s.overall_pct}% of polar over ${s.n_samples} readings · ${s.recordings ? s.recordings.length + " recording(s) of " : ""}${(s.races || []).length} race(s)${s.excluded_forecast_bins ? ` · <span class="muted">${s.excluded_forecast_bins} from forecasts left out</span>` : ""}${s.excluded_inferred_bins ? ` · <span class="muted">${s.excluded_inferred_bins} from GPS speed left out</span>` : ""}${s.excluded_mixed_bins ? ` · <span class="muted">${s.excluded_mixed_bins} partly measured left out</span>` : ""}${s.thin_cells_skipped ? ` · <span class="muted">${s.thin_cells_skipped} spot(s) with too little data skipped</span>` : ""}</div>
-      <div class="dep-row"><b style="min-width:150px;display:inline-block">% of Polar</b> ${pctOfPolar(p.helm_current)} → <b>${pctOfPolar(p.helm_proposed)}</b>${p.helm_proposed > 1 ? ' <span class="muted">(faster than the rating)</span>' : ""} <input id="learnHelmEdit" type="number" step="1" min="50" max="120" value="${Math.round(p.helm_proposed * 100)}" style="width:70px;margin-left:8px" aria-label="% of Polar"> % <span class="muted">(you can edit)</span></div>
+      <div class="dep-row"><b style="min-width:150px;display:inline-block">% of Polar</b> ${pctOfPolar(p.helm_current)} → <b>${pctOfPolar(p.helm_proposed)}</b>${p.helm_proposed > 1 ? ' <span class="muted">(faster than the rating)</span>' : ""} <input id="learnHelmEdit" type="number" step="0.1" min="50" max="120" value="${polarPctInput(p.helm_proposed)}" style="width:70px;margin-left:8px" aria-label="% of Polar"> % <span class="muted">(you can edit)</span></div>
       ${Object.keys(pos).length ? `<div class="dep-row"><b style="min-width:150px;display:inline-block">By point of sail</b> ${Object.entries(pos).map(([k, v]) => `${k} ${v}%`).join(" · ")}</div>` : ""}
     </div>
     ${rows ? `<div class="t-sm mb-4 muted">Suggested speed changes. Untick any you don't want:</div>
@@ -5222,7 +5226,7 @@ async function learnPropose() {
 }
 
 async function learnApply(pid) {
-  const helm = parseFloat(document.getElementById("learnHelmEdit").value) / 100;   // shown as %, sent as a factor
+  const helm = polarPctFactor(document.getElementById("learnHelmEdit").value);   // shown as %, sent as a factor
   const keep = [...document.querySelectorAll("#learnAdjTbl input[data-adj]")];
   const prop = ((Lab.learning || {}).proposals || []).find((p) => p.id === pid) || {};
   const adjustments = (prop.adjustments || []).filter((_, i) => (keep[i] ? keep[i].checked : true));
