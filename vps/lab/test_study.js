@@ -37,9 +37,9 @@ const r = { available: true, finished: 3, spread_min: 31.6, sides: { right: 2, l
     { id: "twd_deg:-10", axis: "twd_deg", twd_deg: -10, label: "Wind 10° left", ok: true, finish_epoch: 1793561900, hours: 7.7, delta_min: 31.6, tie: false, side: "left" },
     { id: "polar_pct:90", axis: "polar_pct", label: "Boat 90%", ok: false, note: "No full route." }] };
 const h = S.resultsHtml(r, esc, "UTC");
-check("summary: finished, spread, sides", h.includes("3 of 4 runs finished") && h.includes("spread 32 min") && h.includes("2 right, 1 left"));
+check("summary: finished, spread, sides", h.includes("3 of 4 runs finished") && h.includes("range 32 min") && h.includes("2 right, 1 left"));
 check("agreement and tie caveats shown", h.includes("Agreement, not accuracy") && h.includes("Rough"));
-check("a model alone shows its cycle and weight", h.includes("2026-11-01 12Z · 60% of blend"));
+check("a model alone shows its cycle and weight", h.includes("2026-11-01 12Z · 60% of the mix"));
 check("tie marked (not on the baseline)", (h.match(/st-tie/g) || []).length === 1);
 check("time vs baseline", h.includes("+3 min") && h.includes("+32 min"));
 check("failed run says why", h.includes("No full route."));

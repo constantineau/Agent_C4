@@ -114,7 +114,7 @@ function vsStationsHtml() {
       <th title="Measured wind readings in ${esc(r.checked_year || "")}">Data ${esc(r.checked_year || "")}</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : ""}
     ${notes}
-    <div class="t-sm mt-6 muted">A race within 30 nm uses this study. Venue key ${esc(r.key)}.</div>
+    <div class="t-sm mt-6 muted">A race within 30 nm uses this study.</div>
     <label class="mt-8 echk"><input type="checkbox" ${Vs.form.deep ? "checked" : ""}
       onchange="Vs.form.deep=this.checked"> Add older years (before 2021). Slow: up to hours.</label>
     <div class="mt-10"><button class="primary" id="vsRun" onclick="vsRun()" ${Vs.running ? "disabled" : ""}>
@@ -216,7 +216,7 @@ async function vsOpen(key) {
 }
 
 async function vsDelete(key) {
-  if (!confirm("Delete this study? Races there go back to default model weights.")) return;
+  if (!confirm("Delete this study? Races there count every forecast the same.")) return;
   try {
     const r = await api("/api/venue-study/" + encodeURIComponent(key), { method: "DELETE" });
     if (!r.ok) { alert((await r.json()).detail || "Couldn't delete."); return; }
@@ -264,7 +264,7 @@ function vsResults(s) {
     const w = t.reference ? '<span class="muted" title="Shown for reference. Not used in the route.">ref</span>'
       : t.weighted ? `<b>×${Number(t.weight).toFixed(2)}</b>` : `<span class="muted" title="Not enough data to change it">×1</span>`;
     const pct = Math.round(100 * (t.vector_rmse_kn || 0) / maxE);
-    return `<tr><td>${esc(t.model.toUpperCase())}</td>
+    return `<tr><td title="${esc(typeof modelPlain === "function" ? modelPlain(t.model) : "")}">${esc(t.model.toUpperCase())}</td>
       <td title="Average wind error, kn (speed and direction together). Lower is better.">
         <span class="vs-bar"><span style="width:${pct}%"></span></span> ${t.vector_rmse_kn}</td>
       <td>${vsSpeed(t.speed_bias_kn)}</td><td>${vsDir(t.dir_bias_deg)}</td>
@@ -276,13 +276,13 @@ function vsResults(s) {
   return `<div class="card"><h3>${esc(s.name)}</h3>
     <div class="vs-verdict-big">${esc(r.verdict || "")}</div>
     <div class="t-sm muted">${esc(r.window_label || "")} · ${vsYears(r.years)} · ${sts}${r.deep ? " · older years" : ""} · ${esc(when)}</div>
-    ${trs ? `<div class="vs-scroll"><table class="mt-10 legs"><thead><tr><th>Model</th>
+    ${trs ? `<div class="vs-scroll"><table class="mt-10 legs"><thead><tr><th>Forecast</th>
       <th title="Average wind error, kn. Lower is better.">Error kn</th><th>Speed</th>
       <th title="Forecast wind direction compared with what was measured">Direction</th>
       <th title="Forecast hours checked">Hours</th><th>Years</th>
-      <th title="How much the route uses this model here">Weight</th></tr></thead><tbody>${trs}</tbody></table></div>` : ""}
+      <th title="How much the route uses this forecast here">Counts for</th></tr></thead><tbody>${trs}</tbody></table></div>` : ""}
     ${notes}
-    <div class="t-sm mt-6 muted">A race within 30 nm uses these weights. Venue key ${esc(s.key)}.</div>
+    <div class="t-sm mt-6 muted">A race within 30 nm uses these.</div>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="ghost" onclick="vsRerun()">Run again</button>
       <button class="ghost" onclick="vsDelete('${attr(s.key)}')">Delete</button></div>

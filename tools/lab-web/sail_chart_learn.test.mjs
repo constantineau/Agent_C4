@@ -92,15 +92,15 @@ test("Accept is off until the change is on the chart, and on a stale proposal or
   assert.equal((dirty.match(/disabled/g) || []).length, 1);
   const unpicked = f.sclProposalHtml(PROP, null, false);
   assert.match(unpicked, /disabled title="Pick it to see the change on the chart."/);
-  assert.doesNotMatch(unpicked, /cells added/);
+  assert.doesNotMatch(unpicked, /spots added/);
 });
 
 test("the picked proposal lists the whole change, the redraw's losses too", () => {
   const f = lab();
-  assert.deepEqual(plain(f.sclChangeLines(PROP)), ["J3: 2 cells added", "J2: 3 cells removed"]);
+  assert.deepEqual(plain(f.sclChangeLines(PROP)), ["J3: 2 spots added", "J2: 3 spots removed"]);
   const h = f.sclProposalHtml(PROP, 7, false);
-  assert.match(h, /J2: 3 cells removed/);
-  assert.match(h, /redraws J3 and J2 on the 5° × 2 kn grid/);
+  assert.match(h, /J2: 3 spots removed/);
+  assert.match(h, /redraws J3 and J2 in 5° and 2 kn steps/);
 });
 
 test("a change that can't be drawn says why and offers no Accept", () => {

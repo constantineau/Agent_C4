@@ -341,9 +341,9 @@ def config_polars(boat_id=None):
                     "races": len(g["races"]), "cells": cells})
     out.sort(key=lambda g: -g["samples"])
     return {"configs": out,
-            "note": ("Observed best-achievable STW per cert (TWS,TWA) cell, split by the crew's "
-                     "sail CONFIGURATION (the sails-bar log). Small samples are anecdotes, not "
-                     "polars — the record grows race by race.")}
+            "note": ("Best boat speed held at each wind speed and angle, split by the sails the "
+                     "crew logged (the sails bar). A few readings are a hint, not a polar. "
+                     "The record grows race by race.")}
 
 
 def selects(window_start, recordings):
@@ -440,7 +440,7 @@ def refine(bins, recordings=None, helm_current=1.0):
         if not chosen:
             have = sorted({b.get("window_start") for b in bins}, key=lambda x: x or 0)
             return {"ok": False, "note": "none of the selected races has data yet. "
-                    f"{len(bins)} cell(s) are available from {len(have)} recording(s). "
+                    f"{len(bins)} spot(s) are available from {len(have)} recording(s). "
                     "Pick one of those, or debrief the race you want first."}
         bins = chosen
     # ACTUAL polars only (Cole 2026-09-09): the boat model refines off measured angles and
@@ -589,7 +589,7 @@ def apply_proposal(pid, helm_factor=None, adjustments=None, note="", wave_coeffs
     if isinstance(summ, dict) and "rescore_run" in summ \
             and _current_wave_coeffs(prop["boat_id"]) != summ.get("wave_coeffs_in_use"):
         # a re-score's helm and overlay were refined on the wave settings of the time (#245)
-        return {"ok": False, "note": "The wave settings changed since this re-score. "
+        return {"ok": False, "note": "The wave settings changed since this scoring. "
                 "Score again in the Polar tab."}
     hf = prop["helm_proposed"] if helm_factor is None else float(helm_factor)
     hf = round(max(_HELM_MIN, min(_HELM_MAX, hf)), 3)
@@ -772,7 +772,7 @@ def fit_waves(bins, cur):
     if not have_hs:
         return {"ok": False, "note": "No measured wave data yet. Debrief races sailed in real "
                 "waves from the boat's log first."
-                + (f" {left_out} cell(s) from forecasts or GPS speed left out." if left_out else ""),
+                + (f" {left_out} spot(s) from forecasts or GPS speed left out." if left_out else ""),
                 "excluded_not_measured": left_out}
     # raw (hs, ratio, samples) per point of sail — keep raw Hs so the deadband knee can be searched
     by_pos_raw = {}
@@ -812,8 +812,8 @@ def fit_waves(bins, cur):
         else:
             proposed[key] = round(k_cur, 4)            # keep the prior — not enough spread to fit
             d.update({"k_proposed": round(k_cur, 4), "confidence": 0.0,
-                      "note": ("insufficient sea-state spread — need ≥%d cells spanning ≥%.1f m Hs "
-                               "(have %d cells / %.1f m)" % (_WAVE_MIN_CELLS, _WAVE_MIN_HS_SPREAD, n, spread))})
+                      "note": ("Not enough different wave heights: needs %d+ spots across %.1f m+ "
+                               "of waves (has %d spots across %.1f m)" % (_WAVE_MIN_CELLS, _WAVE_MIN_HS_SPREAD, n, spread))})
         detail[pos] = d
     if not fitted_any and db_source != "fit":
         return {"ok": False, "note": "Not enough range of wave heights yet. Needs races sailed "
@@ -1025,12 +1025,12 @@ def rescore_propose(run_id, note=""):
     from . import boats
     run = get_rescore(run_id)
     if not run:
-        return {"ok": False, "note": "unknown re-score"}
+        return {"ok": False, "note": "That scoring is gone. Score again."}
     if run["status"] != "ready":
-        return {"ok": False, "note": f"re-score already {run['status']}"}
+        return {"ok": False, "note": f"Already {run['status']}."}
     res = run.get("result") or {}
     if not res.get("ok"):
-        return {"ok": False, "note": res.get("note") or "this re-score has nothing to suggest"}
+        return {"ok": False, "note": res.get("note") or "This scoring has nothing to suggest."}
     boat = boats.get_boat(run["boat_id"]) or {}
     if _current_wave_coeffs(run["boat_id"]) != (run.get("against") or {}).get("wave_coeffs"):
         # the helm and overlay were refined on the sea-state model of the time; on another one
@@ -1046,7 +1046,7 @@ def rescore_propose(run_id, note=""):
         if c.execute("UPDATE rescore_runs SET status='proposed',decided_at=?,decided_note=? "
                      "WHERE id=? AND status='ready'", (now, note, run_id)).rowcount != 1:
             c.rollback()
-            return {"ok": False, "note": "re-score already decided"}
+            return {"ok": False, "note": "Already decided."}
         pid = c.execute(
             """INSERT INTO proposals (created_at,boat_id,status,helm_current,helm_proposed,overall_pct,
                n_debriefs,n_bins,adjustments_json,summary_json) VALUES (?,?,?,?,?,?,?,?,?,?)""",
@@ -1065,10 +1065,10 @@ def rescore_reject(run_id, note=""):
     try:
         r = c.execute("SELECT status FROM rescore_runs WHERE id=?", (run_id,)).fetchone()
         if not r:
-            return {"ok": False, "note": "unknown re-score"}
+            return {"ok": False, "note": "That scoring is gone. Score again."}
         if c.execute("UPDATE rescore_runs SET status='rejected',decided_at=?,decided_note=? "
                      "WHERE id=? AND status='ready'", (time.time(), note, run_id)).rowcount != 1:
-            return {"ok": False, "note": f"re-score already {r['status']}"}
+            return {"ok": False, "note": f"Already {r['status']}."}
         c.commit()
         return {"ok": True}
     finally:

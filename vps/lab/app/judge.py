@@ -23,6 +23,10 @@ from . import (atomicio, store, pbstore, optimizer, track, learning, boats, orac
                windcheck)
 
 API_KEY = os.environ.get("ANTHROPIC_API_KEY")
+# the debrief is read by the crew (jargon pass): the Lab's plain words, in the model's text too
+PLAIN_WORDS_PROMPT = ("PLAIN WORDS: the crew reads this. Say 'race plan', not 'playbook'; 'locked', not "
+               "'frozen'; 'best route in hindsight', not 'oracle'; '% of Polar' (flat water) for "
+               "helm_pct; 'readings', not 'samples' or 'cells'. Never print a field name.")
 
 _R_NM = 3440.065
 
@@ -366,8 +370,8 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
                    finish_hint=_span[1] if _span else None) if pb else {
         "available": False,
         "note": NO_RACE_NOTE if no_race else
-                "No frozen playbook for this race, so this checks speed only. Freeze a playbook "
-                "in Gameplan next time to check tactics too."}
+                "No locked race plan for this race, so this checks speed only. Lock a race plan "
+                "in Find route next time to check tactics too."}
     if pb and not tac.get("available") and not t:
         return {"available": False, "note": tac.get("note"),
                 "windfield": tac.get("windfield"), "log": []}
@@ -667,7 +671,7 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     course_id = pb.get("course_id")
     start = float(pb.get("start_epoch") or 0)
     if not start:
-        return {"available": False, "note": "the frozen playbook has no start_epoch"}
+        return {"available": False, "note": "The locked race plan has no start time."}
     bbox = optimizer.course_bbox(d, course_id)
     if not bbox:
         return {"available": False, "start_epoch": start, "note": "course has no geocoded marks"}
@@ -1111,7 +1115,7 @@ def _critique(r):
         "keys: assessment (2-3 sentences on the speed the boat showed), key_lesson (one sentence), "
         "proposed_learnings (one bullet for the boat's Learnings), brain_edit (empty string — there "
         "is no plan to adjust), boat_model_note (what the measured cells suggest for the polar/helm "
-        "refinement, else empty string).")
+        "refinement, else empty string). " + PLAIN_WORDS_PROMPT)
     system = (
         "You are an expert yacht-racing coach running a POST-RACE DEBRIEF (the judge loop). You are "
         "given the frozen pre-race PLAYBOOK we carried (recommended first-beat side + variants) and the "
@@ -1148,7 +1152,7 @@ def _critique(r):
         "got right/wrong), key_lesson (one sentence), proposed_learnings (one bullet to add to the "
         "boat's Learnings for the next regatta), brain_edit (a concrete adjustment to the onboard "
         "decision brain — how to weight the first-beat side trigger next time), boat_model_note (any "
-        "polar/crossover/helm_factor refinement the track suggests, else empty string).")
+        "polar/crossover/helm_factor refinement the track suggests, else empty string). " + PLAIN_WORDS_PROMPT)
     try:
         from . import llm as lab_llm
         txt, model = lab_llm.complete(system if tactics else perf_system,

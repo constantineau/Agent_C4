@@ -38,7 +38,7 @@ const Shell = (function () {
   const LABELS = {
     course: "Course & marks", rules: "Rules & checklist", fleet: "Fleet", venue: "Venue & weather",
     gameplan: "Find route", deploy: "Lock in & send to boat", monitor: "Monitor",
-    debrief: "Debrief", router: "Router check",
+    debrief: "Debrief", router: "Route vs real races",
     boat: "Profile & limits", polar: "Polar", sailchart: "Sail chart", learnings: "Sail settings",
     races: "All races",
   };
@@ -297,7 +297,9 @@ const Shell = (function () {
     if (!ages) return;
     const list = on ? ChartRead.modelAges(Read.R, Date.now() / 1000) : [];
     ages.hidden = !list.length;
-    ages.innerHTML = list.map((a) => `<span class="age${a.hours != null && a.hours > 12 ? " old" : ""}" title="${esc(a.model + " " + a.cycle)}"><i></i>${esc(a.model)} ${esc(a.run)} · ${esc(ChartRead.fmtAge(a.hours))}</span>`).join("");
+    // the forecast's plain name (US detail, European…), with the model + run one hover away
+    const plain = (m) => (typeof modelPlain === "function" && modelPlain(m)) || m;
+    ages.innerHTML = list.map((a) => `<span class="age${a.hours != null && a.hours > 12 ? " old" : ""}" title="${esc(a.model + " " + a.run + " run")}"><i></i>${esc(plain(a.model))} · ${esc(ChartRead.fmtAge(a.hours))}</span>`).join("");
   }
   function setFrame(v) { if (typeof MapView !== "undefined") MapView.setFrame(+v); }
 

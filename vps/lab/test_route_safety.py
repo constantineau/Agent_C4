@@ -597,16 +597,16 @@ check("a mark the router just didn't reach: no Override (not the chart), run it 
 b_blk = dict(b_ok, consensus={"safety": {"ok": False, "problems": [
     {"code": "blocked", "mark": "W", "text": "W is on land.", "override": True}]}})
 why = RS.refusal(dict(b_blk, safety=RS.bundle_verdict(b_blk))) or ""
-check("refusal on a chart block says click Override, then build", "Click Override" in why
-      and "W" in why and "build the playbook again" in why, why)
+check("refusal on a chart block says click Override, then build", "Click It's fine" in why
+      and "W" in why and "build the race plan again" in why, why)
 b_old = dict(b_ok, consensus={"safety": {"ok": False, "problems": [
     {"code": "blocked", "mark": "W", "text": "W is on land."}]}})
 check("...a verdict from before #325 (no `override`): the same",
-      "Click Override" in (RS.refusal(dict(b_old, safety=RS.bundle_verdict(b_old))) or ""))
+      "Click It's fine" in (RS.refusal(dict(b_old, safety=RS.bundle_verdict(b_old))) or ""))
 b_mv = dict(b_ok, consensus={"safety": {"ok": False, "problems": [
     {"code": "blocked", "mark": "W", "text": "W is in a race zone.", "override": False}]}})
 why = RS.refusal(dict(b_mv, safety=RS.bundle_verdict(b_mv))) or ""
-check("refusal on a zone block says move it", "Move W in Course & Marks" in why
+check("refusal on a zone block says move it", "Move W in Course & marks" in why
       and "Override" not in why, why)
 why = RS.refusal(dict(b_bad, safety=vb)) or ""
 check("any other refusal says build again", why.endswith(RS.FIX_REBUILD), why)

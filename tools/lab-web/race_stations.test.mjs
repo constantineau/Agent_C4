@@ -108,7 +108,7 @@ test("tick, save: only the ticked rows go up, and the saved picks don't read as 
   assert.deepEqual(def.stations.picked.map((s) => s.id), ["KFXE", "KPBI"]);
   assert.equal(JSON.parse(ctx.Lab.cleanDef).stations.picked.length, 2, "clean baseline has them too");
   assert.equal(vm.runInContext("Opt.def", ctx).stations.picked.length, 2);
-  assert.match(els.stCard.innerHTML, /Saved\. Build the playbook again/);
+  assert.match(els.stCard.innerHTML, /Saved\. Build the race plan again/);
   assert.match(els.stCard.innerHTML, /Your picks \(2\)\./);
   assert.match(els.stCard.innerHTML, /Use automatic/);
 });

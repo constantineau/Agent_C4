@@ -52,14 +52,14 @@ FLEET_LIMIT = int(os.environ.get("VALSUITE_FLEET_LIMIT", "6"))   # boats re-rout
 HISTORY_N = 30
 OUT_DIR = os.environ.get("VALSUITE_DIR") or os.path.join(os.path.dirname(rs.RETRO_DB), "valsuite")
 
-BUSY = "The router check or a fleet batch is already running."
+BUSY = "Route vs real races or a fleet review is already running."
 ONE_PER_RACE = "Another recording of this race was used."
 NO_BOATLOG = "Boat log not reachable, so whose boat sailed this is unknown."
 NO_RESULTS = "No results yet. Run the check."
-TIE_MEASURED = "Tie: ±{m:g} min, from {n} of our races (spread ±{s:g}%)."
-TIE_CAPPED = "Tie: ±{m:g} min, capped at {c:g}% of the route. Our {n} races spread ±{s:g}%."
-TIE_FLOORED = "Tie: ±{m:g} min, the least. Our {n} races put it lower."
-TIE_DEFAULT = "Tie: default {m:g} min. Fewer than {k} of our races checked."
+TIE_MEASURED = "Too close to call: ±{m:g} min, from {n} of our races (range ±{s:g}%)."
+TIE_CAPPED = "Too close to call: ±{m:g} min, at most {c:g}% of the route. Our {n} races range ±{s:g}%."
+TIE_FLOORED = "Too close to call: ±{m:g} min, the least. Our {n} races put it lower."
+TIE_DEFAULT = "Too close to call: default {m:g} min. Fewer than {k} of our races checked."
 
 
 def _path(name):
