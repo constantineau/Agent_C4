@@ -2320,7 +2320,7 @@ function renderOptResult(r) {
         <div><b>${r.total_direct_nm}</b><span>nm direct</span></div>
         <div><b>${r.total_tacks}</b><span>tacks/gybes</span></div>
         ${r.total_peels != null ? `<div title="Sail changes on the route. Skips a change when it doesn't pay."><b>${r.total_peels}</b><span>sail changes</span></div>` : ""}
-        <div><b class="conf ${confCls}">${conf == null ? "—" : conf}</b><span>confidence (low ${r.min_confidence == null ? "—" : r.min_confidence})</span></div>
+        <div title="Do the weather models agree? Why this route says where they don't."><b class="conf ${confCls}">${typeof RouteWhy !== "undefined" ? esc(RouteWhy.confidenceWord(r)) : conf == null ? "—" : conf}</b><span>models</span></div>
         <div><b class="conf ${covCls}">${cov == null ? "—" : Math.round(cov * 100) + "%"}</b><span>wind data</span></div>
         ${optCurrentStat(r)}
         ${optRealizedStat(r)}
@@ -2333,7 +2333,8 @@ function renderOptResult(r) {
       ${typeof rlResultNote === "function" ? rlResultNote(r) : ""}
       ${typeof scRouteNote === "function" ? scRouteNote(r) : ""}
       ${seaDataNote(r.data, false)}
-      ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id })}
+      ${typeof RouteWhy !== "undefined" ? RouteWhy.paneHtml(r, Date.now() / 1000) : ""}
+      ${safetyPanel(r.safety, "route", { race: r.race_id, course: r.course_id }, { checks: typeof RouteWhy === "undefined" })}
       ${typeof rhPanel === "function" ? rhPanel(r) : ""}
       ${r.timed_out ? '<div class="pill warn">Routing ran out of time. The route may be incomplete.</div>' : ""}
       <details class="rail-sec" open><summary>Legs</summary>
@@ -2708,10 +2709,12 @@ function pbCtx(b) {
 // Override is offered only where it helps (#325): a "blocked" mark the server says an override would
 // open (`override`; a verdict from before #325 has none, and a chart block was all it could be).
 // Not for a mark the router just didn't reach, nor one in a race zone, by an island or off the chart.
-function safetyPanel(s, what, ctx) {
+// `opts.checks` false: leave out the per-check pills (the Route rail lists them in Why this route).
+function safetyPanel(s, what, ctx, opts) {
   if (!s) return "";
   // #405: each check's own state (safetychecks.js), ahead of the verdict
-  const checks = typeof safetyChecksHtml === "function" ? safetyChecksHtml(s.checks) : "";
+  const checks = opts && opts.checks === false ? ""
+    : typeof safetyChecksHtml === "function" ? safetyChecksHtml(s.checks) : "";
   const at = `data-race="${esc((ctx && ctx.race) || "")}" data-course="${esc((ctx && ctx.course) || "")}" data-what="${esc(what)}"`;
   const click = (remove) => `onclick="chartOverride(this.dataset.mark, ${remove}, this.dataset.race, this.dataset.course, this.dataset.what, this)"`;
   const done = new Set((s.overrides || []).map((o) => o.mark));

@@ -32,7 +32,7 @@ function lab(runs = RUNS, extra = {}) {
     apiPost: async (u, b) => { posted.push([u, b]); return { json: async () => ({}) }; },
   };
   vm.createContext(ctx);
-  vm.runInContext(src + "\nthis.__f = { RH, rhPanel, rhLoad, rhPick, rhPin, rhBodyHtml, rhWhen, rhDraw };", ctx);
+  vm.runInContext(src + "\nthis.__f = { RH, rhPanel, rhLoad, rhPick, rhPin, rhBodyHtml, rhWhen, rhDraw, rhTimeDiff, rhLegendText };", ctx);
   return { ...ctx.__f, got, posted, el };
 }
 
@@ -109,4 +109,44 @@ test("the tapped run is drawn faint on the map through the map hooks", async () 
 test("without the map hooks nothing is registered and nothing breaks", () => {
   const f = lab();
   assert.equal(typeof f.rhDraw, "function");
+});
+
+// ---- U3a: the earlier run on the chart says which run it is and how its time compares ---------
+test("time difference: elapsed time against the run on screen, in plain words", () => {
+  const { rhTimeDiff } = lab();
+  const cur = { start_epoch: 1000, finish_epoch: 1000 + 3 * 3600 };
+  assert.equal(rhTimeDiff({ start_epoch: 1000, finish_epoch: cur.finish_epoch + 25 * 60 }, cur), "25 min slower");
+  assert.equal(rhTimeDiff({ start_epoch: 1000, finish_epoch: cur.finish_epoch - 75 * 60 }, cur), "1 h 15 min faster");
+  // a later start that finishes later by the same amount took the same time
+  assert.equal(rhTimeDiff({ start_epoch: 4600, finish_epoch: cur.finish_epoch + 3600 }, cur), "same time");
+  assert.equal(rhTimeDiff({ finish_epoch: 9000, complete: false }, cur), "didn't finish");
+  assert.equal(rhTimeDiff({ finish_epoch: 9000 }, { complete: false, finish_epoch: 1 }), "");
+  assert.equal(rhTimeDiff(null, cur), "");
+});
+
+test("the map legend: the picked run, its time against this one; nothing when none is drawn", async () => {
+  const added = {};
+  const MapView = { addLayer: (id, spec) => { added[id] = spec; }, redrawLayer: () => {} };
+  const runs = RUNS.map((x) => ({ ...x, start_epoch: 1799999000 }));
+  const f = lab(runs, { MapView });
+  const spec = added["earlier-run"];
+  assert.equal(typeof spec.legend, "function");
+  assert.ok(!spec.replacesRoute, "the earlier run never replaces the route line");
+  const R = { race_id: "r", course_id: "c1", run_id: "r3", available: true };
+  assert.equal(spec.legend(R), '<span class="mv-sw rh-legend"></span>');
+  f.rhPanel(R);
+  await f.rhLoad();                                   // opens on r2 and fetches its line
+  await new Promise((res) => setImmediate(res));
+  // r2 finished 1800018500, r3 1800020000 (same start): r2 was 25 min faster
+  assert.equal(f.rhLegendText(), '<i class="rh-dash"></i>Run of 15 Jan 08:00: 25 min faster');
+  assert.match(spec.legend(R), /Run of 15 Jan 08:00: 25 min faster/);
+  await f.rhPick("r2");                               // tap again: off the map, legend empty
+  assert.equal(f.rhLegendText(), "");
+});
+
+test("the line takes the theme's muted colour, never a fixed one", () => {
+  const src2 = src.replace(/\/\/[^\n]*/g, "");
+  assert.doesNotMatch(src2, /strokeStyle\s*=\s*["'#]/);
+  assert.match(src, /getPropertyValue\("--muted"\)/);
+  assert.match(src, /"c4-theme"/);
 });
