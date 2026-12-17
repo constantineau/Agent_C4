@@ -9,7 +9,7 @@ Pins:
   * heat sheds the same way; rising over-current counters ask for level 1 (a steady count doesn't);
   * Ollama is unloaded once on entering a memory level, never for heat or power;
   * readers: missing, stale or broken state = level 0 (a dead guard never blocks the boat); the
-    sentence is plain ("Re-route paused: Orin low on memory.");
+    sentence is plain ("Re-route paused: GPU low on memory.");
   * a bad shed.env falls back to the defaults instead of stopping the guard.
 
     cd pi/orin && python3 -m shed.test_guard
@@ -153,14 +153,14 @@ def main():
     check("no state file → nothing paused", guard.paused("reroute", path) is None)
     guard.write_state({"level": 3, "cause": "memory", "updated": 5000.0}, path)
     check("level 3 → re-route paused, plain words",
-          guard.paused("reroute", path, now=5001) == "Re-route paused: Orin low on memory.")
+          guard.paused("reroute", path, now=5001) == "Re-route paused: GPU low on memory.")
     check("level 3 → plume and narration paused too",
           guard.paused("plume", path, now=5001) and guard.paused("narration", path, now=5001))
     check("stale (guard dead) → runs as normal", guard.paused("reroute", path, now=5100) is None
           and guard.read_state(path, now=5100)["guard"] == "stale")
     guard.write_state({"level": 1, "cause": "heat", "updated": 5000.0}, path)
     check("level 1 → only narration paused",
-          guard.paused("narration", path, now=5001) == "Narration paused: Orin running hot."
+          guard.paused("narration", path, now=5001) == "Boat Agent paused: GPU running hot."
           and guard.paused("plume", path, now=5001) is None
           and guard.paused("reroute", path, now=5001) is None)
     with open(path, "w") as f:

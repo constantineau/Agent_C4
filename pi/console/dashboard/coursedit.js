@@ -32,11 +32,11 @@
     return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
   }
 
-  /* "Course rev 4 · changed aboard 14:32" / "Course rev 1 · from the Lab" */
+  /* "Course v4 · changed aboard 14:32" / "Course v1 · from the Lab" */
   function revText(r) {
-    if (!r || !r.number) return "Course rev ?";
+    if (!r || !r.number) return "Course v?";
     const when = r.at ? " " + hhmm(r.at) : "";
-    return "Course rev " + r.number + (r.origin === "boat" ? " · changed aboard" + when
+    return "Course v" + r.number + (r.origin === "boat" ? " · changed aboard" + when
       : r.origin === "lab" ? " · from the Lab" + when : "");
   }
 

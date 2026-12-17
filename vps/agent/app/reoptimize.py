@@ -33,9 +33,9 @@ EXPECTED_S = 30           # what the progress bar assumes until a run has been t
 BUDGET_S = float(os.environ.get("C4_REROUTE_BUDGET_S", "90"))   # wall-clock limit on one run
 BUSY = "A re-route is already running."
 FAILED = "Re-route failed. Try again."
-NO_ROUTE_YET = "No Pi route yet."
-PI_NO_ROUNDING = "Pi route doesn't check rounding sides."
-NO_ROUNDING = "No rounding sides aboard. Redeploy the course."
+NO_ROUTE_YET = "No simple route yet."
+PI_NO_ROUNDING = "Simple route doesn't check rounding sides."
+NO_ROUNDING = "No rounding sides aboard. Send the course again from the Lab."
 
 _LOCK = threading.Lock()
 _job = {"state": "idle", "job_id": None, "asked_by": None, "started_at": None,
@@ -315,7 +315,7 @@ def _work(job_id, dev, inp):
     now = int(time.time())
     if out.get("available"):
         out = dict(out, job_id=job_id, asked_by=dev, asked_at=asked_at, computed_at=now,
-                   run_s=run_s, source="pi", label="Off the playbook",
+                   run_s=run_s, source="pi", label="Off plan",
                    course_hash=inp.get("course_hash"),
                    computed_from={"lat": round(inp["slat"], 5), "lon": round(inp["slon"], 5)})
         try:

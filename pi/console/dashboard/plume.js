@@ -94,7 +94,7 @@
   const hhmm = (epoch) => { const d = new Date(epoch * 1000); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); };
   const frozenText = (plume) => {
     const t = typeof plume.frozen_at === "number" ? plume.frozen_at : plume.race_start;
-    return "Frozen at the start" + (typeof t === "number" ? " · " + hhmm(t) : "");
+    return "Locked at the start" + (typeof t === "number" ? " · " + hhmm(t) : "");
   };
 
   /* where the plume came from, for an onboard one: "Onboard · GFS 12z, 40 min old" — the model
@@ -177,7 +177,7 @@
     const Y = (v) => padT + (1 - (v - lo) / ((hi - lo) || 1)) * (h - padT - padB);
     const f1 = (x) => x.toFixed(1);
     let s = '<svg class="rchart plume' + (compact ? " compact" : "") + '" viewBox="0 0 ' + w + " " + h +
-      '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Forecast plume, ' +
+      '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="All forecasts, ' +
       (field === "tws" ? "wind speed" : "wind direction") + ' by model">';
     // y grid + labels
     const ystep = compact ? step * Math.max(1, Math.round((hi - lo) / step / 2)) : step;

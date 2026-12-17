@@ -14,12 +14,12 @@ const H = (shed) => ({ status: "ok", service: "onboard-copilot", shed: shed });
 
 test("level 1-3: one short plain line, the cause first, then what's paused", () => {
   assert.equal(SHED.line(H({ level: 1, guard: "on", cause: "memory", paused: ["narration"] })),
-    "Orin low on memory. AI paused.");
+    "GPU low on memory. Boat Agent paused.");
   assert.equal(SHED.line(H({ level: 2, guard: "on", cause: "heat", paused: ["narration", "plume"] })),
-    "Orin hot. AI and plume paused.");
+    "GPU hot. Boat Agent and forecast chart paused.");
   assert.equal(SHED.line(H({ level: 3, guard: "on", cause: "power" })),
-    "Orin short of power. AI, plume and re-route paused.");
-  assert.equal(SHED.line(H({ level: 1, guard: "on", cause: "who-knows" })), "Orin overloaded. AI paused.");
+    "GPU short of power. Boat Agent, forecast chart and re-route paused.");
+  assert.equal(SHED.line(H({ level: 1, guard: "on", cause: "who-knows" })), "GPU busy. Boat Agent paused.");
   assert.equal(SHED.level(H({ level: 3, guard: "on", cause: "memory" })), 3);
 });
 
@@ -41,7 +41,7 @@ test("the lines are short and plain", () => {
   for (const cause of ["memory", "heat", "power", null])
     for (const level of [1, 2, 3]) {
       const l = SHED.line(H({ level: level, guard: "on", cause: cause }));
-      assert.ok(l.split(/\s+/).length <= 9, "too long: " + l);
+      assert.ok(l.split(/\s+/).length <= 11, "too long: " + l);   // one full-width banner line
     }
 });
 

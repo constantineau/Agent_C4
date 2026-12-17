@@ -5,7 +5,7 @@ Levels (each includes the ones below it):
   0  normal
   1  narration paused: the copilot makes no LLM calls (deterministic text only)
   2  also no plume passes (the timer still fires; each pass exits at once)
-  3  also no new re-route runs ("Re-route paused: Orin low on memory."); a run already going finishes
+  3  also no new re-route runs ("Re-route paused: GPU low on memory."); a run already going finishes
 
 How it works: this file runs as a small daemon (c4-orin-shed.service). Every SHED_INTERVAL_S it
 reads MemAvailable (/proc/meminfo), the junction temperature (thermal zone "tj-thermal") and the
@@ -38,9 +38,9 @@ import time
 import urllib.request
 
 LEVEL_OF = {"narration": 1, "plume": 2, "reroute": 3}
-NAMES = {"narration": "Narration", "plume": "Plume", "reroute": "Re-route"}
-CAUSE_WORDS = {"memory": "Orin low on memory", "heat": "Orin running hot",
-               "power": "Orin short of power"}
+NAMES = {"narration": "Boat Agent", "plume": "Forecast chart", "reroute": "Re-route"}
+CAUSE_WORDS = {"memory": "GPU low on memory", "heat": "GPU running hot",
+               "power": "GPU short of power"}
 PAUSED_AT = {1: ["narration"], 2: ["narration", "plume"], 3: ["narration", "plume", "reroute"]}
 
 DEFAULT_STATE = "/run/c4-shed/state.json"
@@ -100,8 +100,8 @@ def read_state(path=None, now=None, stale_s=None):
 
 
 def message(what, state):
-    """'Re-route paused: Orin low on memory.' for the state's main cause."""
-    words = CAUSE_WORDS.get(state.get("cause"), "Orin overloaded")
+    """'Re-route paused: GPU low on memory.' for the state's main cause."""
+    words = CAUSE_WORDS.get(state.get("cause"), "GPU busy")
     return f"{NAMES[what]} paused: {words}."
 
 

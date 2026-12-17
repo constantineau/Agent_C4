@@ -613,10 +613,10 @@ test("#295 shedding: one plain line under the top bar; the Re-route offer sees t
     : Promise.reject(new Error("down")));
   await T.D.fetchCopilotHealth();
   const el = T.ctx.document.getElementById("shedWarn");
-  ok(el.hidden === false && el.textContent === "Orin low on memory. AI, plume and re-route paused.",
+  ok(el.hidden === false && el.textContent === "GPU low on memory. Boat Agent, forecast chart and re-route paused.",
     "line: " + el.hidden + " " + el.textContent);
   T.D.App.rtPress = { phase: "paused", engine: "orin", at: T.now() - 1000, armAt: 0, until: T.now() + 60000,
-    detail: "Re-route paused: Orin low on memory." };
+    detail: "Re-route paused: GPU low on memory." };
   T.D.App.cpHealthAt = T.now();
   ok(T.D.rerouteView().button.engine === "pi", "the Pi offer stays while level 3");
   T.ctx.fetchImpl = (url) => (url === "/copilot/health"
@@ -637,7 +637,7 @@ test("#295 a health read asked before the press doesn't end the Pi offer", async
   const p = T.D.fetchCopilotHealth();
   T.tick(500);
   T.D.App.rtPress = { phase: "paused", engine: "orin", at: T.now(), armAt: 0, until: T.now() + 60000,
-    detail: "Re-route paused: Orin low on memory." };
+    detail: "Re-route paused: GPU low on memory." };
   T.tick(500);
   answer(); await p;
   ok(T.D.rerouteView().button.engine === "pi", "an older read ended the offer");
@@ -652,7 +652,7 @@ test("#295 overlapping health polls: an older one finishing late doesn't hide th
   await T.D.fetchCopilotHealth();
   failOld(); await a;
   const el = T.ctx.document.getElementById("shedWarn");
-  ok(el.hidden === false && el.textContent === "Orin hot. AI, plume and re-route paused.", "line: " + el.textContent);
+  ok(el.hidden === false && el.textContent === "GPU hot. Boat Agent, forecast chart and re-route paused.", "line: " + el.textContent);
 });
 test("#295 no Orin / no copilot (any boat): no line, no error", async () => {
   const T = load();
@@ -772,14 +772,14 @@ test("#501 the chart is read from /sail/chart; a failed read keeps the last answ
 
 test("#335 another boat sailed: the PLAYS block says the playbook is whose, plays off", () => {
   const T = load();
-  T.D.App.plays = { available: false, plays_off: true, note: "Playbook is for C4. Plays off." };
+  T.D.App.plays = { available: false, plays_off: true, note: "The race plan is for C4. What-ifs off." };
   const h = T.D.playsHtml();
-  ok(h.includes("PLAYS") && h.includes("Playbook is for C4. Plays off."), "plays-off note missing: " + h);
-  ok(!h.includes("ARMED") && !h.includes("Watching"), "no plays may show: " + h);
+  ok(h.includes("WHAT-IFS") && h.includes("The race plan is for C4. What-ifs off."), "what-ifs-off note missing: " + h);
+  ok(!h.includes("READY") && !h.includes("Watching"), "no what-ifs may show: " + h);
   T.D.App.plays = { available: false, note: "No gameplan loaded." };
   ok(T.D.playsHtml() === "", "no playbook: the block stays hidden, as before");
   T.D.App.plays = { available: true, n_plays: 2, plays: [], watchlist: [], sail_state: {} };
-  ok(T.D.playsHtml().includes("Watching 2 conditions"), "same boat: plays as before");
+  ok(T.D.playsHtml().includes("No what-ifs close. Watching 2."), "same boat: what-ifs as before");
 });
 
 /* #314: the console's storage keys moved from "sr33.dash.*" to "c4.dash.*". */

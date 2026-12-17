@@ -7,7 +7,7 @@ Pins:
     course the navigator holds), the plan's track, who asked, and the chart overrides signed into
     the frozen playbook (only one routed on this course, #242);
   * busy passes through with the Orin's progress; started → 202;
-  * GET /reroute fetches a finished route once, stores it (label "Off the playbook"), and still
+  * GET /reroute fetches a finished route once, stores it (label "Off plan"), and still
     serves it with the Orin off;
   * the real engine endpoints wire it (status codes included), and /course/load keeps the
     definition.
@@ -71,11 +71,11 @@ os.environ["ORIN_REROUTE_URL"] = f"http://127.0.0.1:{closed_port()}"
 os.environ["ORIN_REROUTE_TIMEOUT_S"] = "2"
 code, body = orinroute.run("iPad 1")
 check("503, not started", code == 503 and body["ok"] is False and body["orin"] == "unreachable")
-check("short plain message", body["detail"] == "Can't reach the Orin. Re-route not started."
+check("short plain message", body["detail"] == "Can't reach the GPU. Re-route not started."
       and len(body["detail"].split()) <= 12)
 g = orinroute.get()
 check("GET /reroute: Orin unreachable, no route yet", g["orin"]["reachable"] is False
-      and g["result"] is None and g["note"] == "Can't reach the Orin.")
+      and g["result"] is None and g["note"] == "Can't reach the GPU.")
 
 print("nothing to route:")
 STATE["latest"] = {"lat": None, "lon": None}
@@ -150,10 +150,10 @@ check("409 busy + the Orin's progress", code == 409 and body["busy"] and body["p
 
 print("paused by the Orin's load shed (#295):")
 code, body = orinroute.run("iPad 2", call=orin({("POST", "/run"): (
-    503, {"ok": False, "paused": True, "detail": "Re-route paused: Orin low on memory."})}))
+    503, {"ok": False, "paused": True, "detail": "Re-route paused: GPU low on memory."})}))
 check("503 paused, said as paused (not a failure), the Orin's words kept",
       code == 503 and body.get("paused") is True and body.get("orin") == "paused"
-      and body["detail"] == "Re-route paused: Orin low on memory.")
+      and body["detail"] == "Re-route paused: GPU low on memory.")
 ev = [(r["event"], r.get("outcome")) for r in reroutelog.history(5)]
 check("logged as paused", ("pressed", "paused") in ev)
 
@@ -167,7 +167,7 @@ SENT.clear()
 g = orinroute.get(call=orin({("GET", "/status"): (200, st), ("GET", "/result"): (200, RESULT)}))
 check("fetched the route once and serves it", g["orin"]["reachable"] and g["state"] == "done"
       and g["result"]["job_id"] == "j1" and ("GET", "/result", None) in SENT)
-check("labelled off the playbook, from the Orin", g["result"]["label"] == "Off the playbook"
+check("labelled off the playbook, from the Orin", g["result"]["label"] == "Off plan"
       and g["result"]["off_playbook"] is True and g["result"]["source"] == "orin")
 SENT.clear()
 orinroute.get(call=orin({("GET", "/status"): (200, st)}))
@@ -206,7 +206,7 @@ client = TestClient(engine_app.app)
 os.environ["ORIN_REROUTE_URL"] = f"http://127.0.0.1:{closed_port()}"
 r = client.post("/reroute/run", json={"device": "iPad 1"})
 check("POST /reroute/run with the Orin off → 503 + message", r.status_code == 503
-      and r.json()["detail"] == "Can't reach the Orin. Re-route not started.")
+      and r.json()["detail"] == "Can't reach the GPU. Re-route not started.")
 r = client.get("/reroute")
 check("GET /reroute → stored route, Orin unreachable", r.status_code == 200
       and r.json()["result"]["job_id"] == "j2" and r.json()["orin"]["reachable"] is False)
