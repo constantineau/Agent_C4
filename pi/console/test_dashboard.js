@@ -68,7 +68,7 @@ function load(local) {
   vm.createContext(ctx);
   ctx.__clock = () => nowMs;
   vm.runInContext("Date.now = function () { return __clock(); };", ctx);
-  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "laylines.js", "reroute.js", "reclog.js", "sailchart.js"])
+  for (const f of ["crewwatch.js", "collisionwatch.js", "briefguard.js", "plume.js", "shed.js", "lonaxis.js", "laylines.js", "racechart.js", "dataage.js", "reroute.js", "reclog.js", "sailchart.js"])
     vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx, { filename: f });
   let D = null;
   ctx.__C4DashTest = (api) => { D = api; };
@@ -815,6 +815,149 @@ test("#314 dashboard.js names the old prefix only inside the carry-over helper",
   const src = require("node:fs").readFileSync(require("node:path").join(DIR, "dashboard.js"), "utf8");
   ok((src.match(/sr33/gi) || []).length === 1, "one mention: the helper's OLD prefix");
   ok(!/localStorage\.(get|set|remove)Item\(["']/.test(src), "every access goes through the helper");
+});
+
+/* ---------------- #391 the race chart beside the tiles + data age on every tile ---------------- */
+const COND391 = { available: true, tws: 12, twd: 220, heading: 30,
+  raw: { tws: { value: 12, age_s: 1, state: "ok" }, twd: { value: 220, age_s: 25, state: "late" },
+    twa: { value: 40, age_s: 1, state: "ok" }, lat: { value: 45, age_s: 1, state: "ok" }, lon: { value: -82, age_s: 1, state: "ok" } } };
+test("#391 every tile carries its age: quiet when current, greyed '… old' when the engine calls a sensor late", async () => {
+  const T = load();
+  pollAnswers(T, { conditions: COND391, sail: { available: false }, navigator: { available: false } });
+  await T.D.poll();
+  T.tick(2000);
+  const wind = T.D.tileEl("wind", T.D.App.data.tiles.wind, false).innerHTML;
+  ok(/class="t-age old" data-why="sensor"[^>]*>⏱ 27 s old/.test(wind), "wind tile: " + wind.slice(0, 300));
+  const sail = T.D.tileEl("sail", T.D.App.data.tiles.sail, false).innerHTML;
+  ok(/class="t-dage ok"[^>]*>3 s</.test(sail), "sail tile is current: " + sail.slice(0, 300));
+  const crew = T.D.tileEl("charge", T.D.App.data.tiles.charge || { status: "na" }, false).innerHTML;
+  ok(!/t-dage|t-age/.test(crew) || /no data/.test(crew), "a tile with nothing should say no data or nothing");
+});
+test("#391 a value the link held past its bar reads '… old' (why: link)", async () => {
+  const T = load();
+  pollAnswers(T, { conditions: { available: true, tws: 12, twd: 220 } });
+  await T.D.poll();
+  T.tick(9000);
+  pollAnswers(T, {});            // the next poll gets nothing: the held value ages
+  await T.D.poll();
+  const h = T.D.tileEl("wind", T.D.App.data.tiles.wind, false).innerHTML;
+  ok(/class="t-age old" data-why="link"[^>]*>⏱ 9 s old/.test(h), "wind tile: " + h.slice(0, 300));
+});
+test("#391 demo tiles carry no invented age", () => {
+  const T = load();
+  T.D.App.src = "demo";
+  ok(T.D.tileDataAge("wind", 0) === null, "demo age");
+});
+const RR391 = (job, old) => ({ latest: "orin", orin: { reachable: true }, pi: {}, result: { job_id: job, age_s: 120, old_course: !!old } });
+const PTS391 = [{ lat: 45.03, lon: -82.01 }, { lat: 45.06, lon: -82.03 }, { lat: 45.1, lon: -82.0 }];
+test("#391 the GPU's route line is read in full once per new route, never per poll", async () => {
+  const T = load();
+  let full = 0;
+  T.ctx.fetchImpl = (url) => {
+    if (url === "/api/reroute") { full++; return json({ result: { job_id: T.D.App.rr.result.job_id, points: PTS391 } }); }
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
+  await T.D.syncRouteLine();
+  ok(full === 1 && T.D.App.rrLine && T.D.App.rrLine.points.length === 3 && T.D.App.rrLine.by === "GPU", "first read: " + full);
+  await T.D.syncRouteLine(); await T.D.syncRouteLine();
+  ok(full === 1, "read again for the same route: " + full);
+  const inp = T.D.chartInputs("leg", 300, 200);
+  ok(inp.route && inp.route.by === "GPU" && inp.route.age === "2 min ago", "route input: " + JSON.stringify(inp.route && inp.route.age));
+  T.D.App.rr = RR391("j2");
+  await T.D.syncRouteLine();
+  ok(full === 2 && T.D.App.rrLine.id === "orin:j2", "a new route was not read");
+});
+test("Codex #552: a new route whose line can't be read takes the old line off (never shown under the new name)", async () => {
+  const T = load();
+  T.ctx.fetchImpl = (url) => (url === "/api/reroute" ? json({ result: { job_id: "j1", points: PTS391 } }) : Promise.reject(new Error("down")));
+  T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
+  await T.D.syncRouteLine();
+  ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j1", "first route");
+  T.ctx.fetchImpl = () => Promise.reject(new Error("down"));
+  T.D.App.rr = RR391("j2");
+  await T.D.syncRouteLine();
+  ok(T.D.App.rrLine === null, "j1's line still drawn as the new route: " + JSON.stringify(T.D.App.rrLine && T.D.App.rrLine.id));
+  ok(T.D.chartInputs("leg", 300, 200).route === null, "chart still gets a route");
+});
+test("Codex #552: an older read that lands late never overwrites a newer route (generation guard)", async () => {
+  const T = load();
+  let release;
+  T.ctx.fetchImpl = (url) => {
+    if (url !== "/api/reroute") return Promise.reject(new Error("down"));
+    const id = T.D.App.rr.result.job_id;
+    if (id === "j1") return new Promise((res) => { release = () => res({ ok: true, status: 200, json: () => Promise.resolve({ result: { job_id: "j1", points: PTS391 } }) }); });
+    return json({ result: { job_id: "j2", points: PTS391.slice(0, 2) } });
+  };
+  T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
+  const slow = T.D.syncRouteLine();          // j1's read hangs
+  await flush();
+  T.D.App.rr = RR391("j2");
+  await T.D.syncRouteLine();                // j2's read lands first
+  ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j2", "j2 not drawn");
+  release(); await slow; await flush();
+  ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j2" && T.D.App.rrLine.points.length === 2, "the late j1 read overwrote j2: " + JSON.stringify(T.D.App.rrLine && T.D.App.rrLine.id));
+});
+test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
+  const T = load();
+  const urls = [];
+  T.ctx.fetchImpl = (url) => {
+    urls.push(url);
+    if (url === "/api/reroute") return json({ result: { job_id: "j1", points: PTS391 } });
+    if (url === "/api/reoptimize") return json({ available: true, computed_at: 1700, path: PTS391 });
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.rr = RR391("j1", true); T.D.App.rrAt = T.now();
+  await T.D.syncRouteLine();
+  ok(T.D.chartInputs("leg", 300, 200).route === null, "an old-course route is drawn");
+  T.D.App.rr = { latest: "pi", orin: { reachable: false }, pi: { result: { computed_at: 1700, age_s: 30 } }, result: null };
+  await T.D.syncRouteLine();
+  ok(urls.indexOf("/api/reoptimize") >= 0 && T.D.App.rrLine.by === "sensor computer", "pi route: " + urls);
+  T.D.App.rr = { latest: null, pi: {} };
+  await T.D.syncRouteLine();
+  ok(T.D.App.rrLine === null, "a cleared route stays drawn");
+});
+test("#391 the chart panel draws the course, and the page is touched only when the drawing changed", () => {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
+  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.drawChart(true);
+  ok(/<svg class="rc-svg" viewBox="0 0 360 280"/.test(map.innerHTML) && /ll-ground/.test(map.innerHTML), "chart: " + String(map.innerHTML).slice(0, 200));
+  ok(/With current/.test(T.ctx.document.getElementById("rchKey").innerHTML), "key");
+  ok(/No land on this chart/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "no-land note");
+  map.innerHTML = "untouched";
+  T.tick(1500);
+  T.D.drawChart(true);
+  ok(map.innerHTML === "untouched", "redrew an unchanged chart");
+  T.D.App.nav = Object.assign({}, T.D.App.nav, { position: { lat: 45.01, lon: -81.95 } });
+  T.tick(1500);
+  T.D.drawChart(true);
+  ok(/<svg/.test(map.innerHTML), "a moved boat was not redrawn");
+});
+test("#391 the chart is rebuilt at most once a second", () => {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
+  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.drawChart(true);
+  T.D.App.nav = Object.assign({}, T.D.App.nav, { position: { lat: 45.01, lon: -81.95 } });
+  map.innerHTML = "held";
+  T.tick(200);
+  T.D.drawChart();
+  ok(map.innerHTML === "held", "redrew inside a second");
+  T.tick(1000);
+  T.fire();
+  ok(/<svg/.test(map.innerHTML), "the held redraw never came");
+});
+test("#391 no map in the chart when nothing is aboard: a plain line", () => {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  T.D.drawChart(true);
+  ok(/No course aboard/.test(map.innerHTML), "empty: " + map.innerHTML);
 });
 
 (async () => {
