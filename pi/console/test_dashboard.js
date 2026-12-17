@@ -506,14 +506,14 @@ test("#185-4 a sensor missing from the bus (its address re-claimed) shows on the
   const t = dataTile({ available: true, status: "warn", flags: [reason], notes: [], reason: reason,
     provenance: { checks: { n2k_addresses: { status: "warn", reason: reason } }, channels: {} } });
   ok(t.status === "watch", "status " + t.status);
-  ok(/sensor missing/.test(t.sub), "sub: " + t.sub);
+  ok(t.value === "Sensor missing" && /sensors? live/.test(t.sub), "face " + t.value + " sub: " + t.sub);   // the problem on the face
   ok(t.why.indexOf(reason) >= 0, "why: " + t.why);
 });
 test("#185-4 a sensor that moved and was followed is a note, not a warning", () => {
   const note = "GPS24xd-NMEA2000 moved to n2k-socketcan.20, still used";
   const t = dataTile({ available: true, status: "ok", flags: [], notes: [note], reason: "instruments agree",
     provenance: { checks: { n2k_addresses: { status: "ok", note: note } }, channels: {} } });
-  ok(t.status === "ok" && !/sensor missing/.test(t.sub), "status " + t.status + " sub " + t.sub);
+  ok(t.status === "ok" && !/sensor missing/i.test(t.sub + t.value) && / live$/.test(t.value), "status " + t.status + " face " + t.value + " sub " + t.sub);
   ok(t.why.indexOf(note) >= 0, "why: " + t.why);
 });
 
@@ -546,7 +546,7 @@ test("#247 a dead depth with every other sensor fresh turns the DATA tile, with 
   const t = dataTile({ available: true, status: "ok", flags: [], notes: [], reason: "ok" },
     { conditions: { available: true, dead_groups: g } });
   ok(t.status === "watch", "status " + t.status);
-  ok(/depth 20s old/.test(t.sub), "sub: " + t.sub);
+  ok(t.value === "Depth 20s old", "face: " + t.value);
   ok(/Depth: no reading for 20s/.test(t.why) && /Don't trust depth/.test(t.consider), t.why + " | " + t.consider);
   const d = dataTile({ available: true, status: "ok", flags: [], notes: [], reason: "ok" },
     { conditions: { available: true, dead_groups: [Object.assign({}, g[0], { age_s: 90, severity: "danger" })] } });

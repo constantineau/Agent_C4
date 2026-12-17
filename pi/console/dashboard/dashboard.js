@@ -96,7 +96,7 @@
      over-the-horizon position is never read as a live call. Live own-receiver AIS has no mark. */
   const srcMark = (b) => b.source === "tracker"
     ? " ⌛" + (b.age_s != null ? Math.round(b.age_s / 60) + "m" : "") + (b.dr_nm ? ", est." : "")
-    : b.source === "ais" ? "" : b.source === "own" ? "" : b.source == null ? " · no position" : "";
+    : b.source === "ais" ? "" : b.source === "own" ? "" : b.source == null ? "" : "";   // no position: the "—" in TO FIN says it
   const ordinal = (n) => { const v = n % 100; return n + (v >= 11 && v <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
 
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
@@ -236,13 +236,13 @@
         ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m, est.", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
         charge:  { status: "ok", value: '72<div class="t-val2">Stbd on</div>', energy: 72, level: "fresh", sub: "change 1.8h → Port · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1.8 h.", consider: "Driver fresh — no rotation needed. Next watch change 1.8h out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
         data:    { status: "ok", value: "5", sub: "5 sources live · 2 on backup", why: "5 sensor groups reporting. All sensor checks pass.", consider: "Instruments agree. Safe to use.", clears: "—", based: ["5 sources", "checks: all pass"], conf: "high" },
-        bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h · ~42 h to 11.0 V", why: "Bank 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Bank healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
+        bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h · ~42 h to 11.0 V", why: "Battery 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Battery healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
       },
       // the two SYSTEMS endpoints behind the DATA chip and the BANK tile, in their healthy shape
       power: { available: true, status: "ok", volts: 12.68, volts_decided: 12.69, volts_last: 12.66,
         volts_min: 12.61, sustain_min: 10,
         trend_v_per_h: -0.04, hours_to_floor: 42.0, charging: false, samples: 1890, window_min: 45,
-        path: "electrical.batteries.0.voltage", reason: "bank 12.68 V, -0.04 V/h",
+        path: "electrical.batteries.0.voltage", reason: "battery 12.68 V, -0.04 V/h",
         thresholds: { warn_v: 12.0, danger_v: 11.6, floor_v: 11.0, drain_warn_v_per_h: 0.15 } },
       // Note the standing `policy_unmet` note: the Orca Core is ranked first for heel and
       // heading and published neither during the Jul 18 race, so the calm scenario shows the
@@ -305,7 +305,7 @@
       notes: [
         { tile: "playbook", status: "act",   text: "Wind shifted right and is holding. Switch to the right side.", conf: "high" },
         { tile: "sail",     status: "act",   text: "Peel J1 → A3 before the bear-away at the gate (~4 min). Get it ready.", conf: "high" },
-        { tile: "bank",     status: "act",   text: "Bank 11.58 V, falling 0.22 V/h. 2.6 h to 11.0 V. Turn things off or charge.", conf: "high" },
+        { tile: "bank",     status: "act",   text: "Battery 11.58 V, falling 0.22 V/h. 2.6 h to 11.0 V. Turn things off or charge.", conf: "high" },
         { tile: "charge",   status: "act",   text: "Crew energy 28%. Change drivers in the next few minutes.", conf: "med" },
         { tile: "forecast", status: "watch", text: "Forecast is 2-3 kts light. Expect more wind.", conf: "med" },
       ],
@@ -327,13 +327,13 @@
         /* The Jul 18 bank, rehearsed: 11.58 V and falling 0.22 V/h with ~2.6 h to the 11.0 V
            floor. This is the state nobody could see during the real race, three hours before the
            archiver and the AIS transceiver died together at the bottom of the curve. */
-        bank:    { status: "act", value: "11.58 V", sub: "-0.22 V/h · ~2.6 h to 11.0 V", why: "Bank 11.58 V, at or under 11.6 V. At this rate, 11.0 V in about 2.6 h. Below 11.0 V the recorder and AIS can fail.", consider: "Turn things off and start charging. Recorder and AIS fail first.", clears: "bank above 11.6 V for over half of the last 10 min", based: ["11.58 V, -0.22 V/h", "⚠ voltage limits not checked on this boat. Trust the trend."], conf: "high" },
+        bank:    { status: "act", value: "11.58 V", sub: "-0.22 V/h · ~2.6 h to 11.0 V", why: "Battery 11.58 V, at or under 11.6 V. At this rate, 11.0 V in about 2.6 h. Below 11.0 V the recorder and AIS can fail.", consider: "Turn things off and start charging. Recorder and AIS fail first.", clears: "battery above 11.6 V for over half of the last 10 min", based: ["11.58 V, -0.22 V/h", "⚠ voltage limits not checked on this boat. Trust the trend."], conf: "high" },
       },
       power: { available: true, status: "danger", volts: 11.58, volts_decided: 11.57, volts_last: 11.52,
         volts_min: 11.31, sustain_min: 10,
         trend_v_per_h: -0.22, hours_to_floor: 2.64, charging: false, samples: 1890, window_min: 45,
         path: "electrical.batteries.0.voltage",
-        reason: "bank 11.58 V, at or under 11.60 V",
+        reason: "battery 11.58 V, at or under 11.60 V",
         thresholds: { warn_v: 12.0, danger_v: 11.6, floor_v: 11.0, drain_warn_v_per_h: 0.15 } },
       health: { available: true, status: "warn", window_min: 10,
         reason: "aws on Orca Core — ranked gnd went silent (78 s ago)",
@@ -508,8 +508,8 @@
       "<tbody>" + rows + "</tbody></table></div>" +
       "<div class='dc-foot'>Shore stations read light. Trust their direction more.</div>";
   }
-  /* a high / med / low confidence → a plain word; "" for the engine's own reads */
-  const CONF_WORD = { high: "sure", med: "fairly sure", medium: "fairly sure", low: "unsure" };
+  /* a med / low confidence → a plain word; "" when sure (the default) and for the engine's own reads */
+  const CONF_WORD = { high: "", med: "fairly sure", medium: "fairly sure", low: "unsure" };
   function confWord(c) { return CONF_WORD[String(c == null ? "" : c).toLowerCase()] || ""; }
   /* a BASED ON reference → plain words: the copilot grounds on `playbook:<variant>` and
      `play:<id>` refs; the crew reads "plan <variant>" and "what-if <id>" */
@@ -1126,10 +1126,13 @@
       // bare "1" for one flag reads like one sensor. The chips say what is wrong; the status
       // colour and word say how much it matters.
       const chips = deadG.map((g) => g.label.toLowerCase() + " " + fmtAge(g.age_s * 1000) + " old").concat(healthChips(h));
-      const face = String(count);
+      // A failed check puts the problem on the face ("Compass off"), the live count in the sub;
+      // otherwise the face reads "11 live". A bare count under ACT read as "11 failed".
+      const live = count + " sensor" + (count === 1 ? "" : "s") + " live";
+      const face = chips.length ? chipFace(chips[0]) : count + " live";
       const sub = chips.length
-        ? "⚑ " + chips.slice(0, 2).join(", ") + (chips.length > 2 ? " +" + (chips.length - 2) : "")
-        : (count + " source" + (count === 1 ? "" : "s") + " live"
+        ? live + (chips.length > 1 ? " · ⚑ " + chips.slice(1, 3).join(", ") + (chips.length > 3 ? " +" + (chips.length - 3) : "") : "")
+        : (live
            + (noHealth ? " · not checked"
               : backups.length ? " · " + backups.length + " on backup" : ""));
       // No provenance rows on the FACE: at half height the device names truncate to "GPS24…"
@@ -1162,14 +1165,14 @@
        the Pi's SD writes and the AIS transceiver start browning out. */
     bank(p) {
       const b = currentPower();
-      if (!b || b.available === false) return NA(b && b.note ? b.note : "no bank voltage");
+      if (!b || b.available === false) return NA(b && b.note ? b.note : "no battery voltage");
       if (b.stale) {
         // #247: past 60 s with no reading the engine withdraws the verdict; the last volts stay
         // with a red age, grey (not checked), never green
         return { status: "na", value: (b.volts_last != null ? Number(b.volts_last).toFixed(2) : "—") + " V " + deadAge(b.age_s || 0),
-          sub: "no fresh reading", why: "No bank reading for " + fmtAge((b.age_s || 0) * 1000) + ". Showing the last one.",
-          consider: "Check the battery monitor (Orca Core) is sending.", clears: "bank readings come back",
-          based: ["bank voltage, " + fmtAge((b.age_s || 0) * 1000) + " old"], conf: "engine" };
+          sub: "no fresh reading", why: "No battery reading for " + fmtAge((b.age_s || 0) * 1000) + ". Showing the last one.",
+          consider: "Check the battery monitor (Orca Core) is sending.", clears: "battery readings come back",
+          based: ["battery voltage, " + fmtAge((b.age_s || 0) * 1000) + " old"], conf: "engine" };
       }
       const st = b.status === "danger" ? "act" : b.status === "warn" ? "watch" : "ok";
       const trend = b.trend_v_per_h;
@@ -1193,12 +1196,12 @@
           + " Below " + r1(b.thresholds.floor_v) + " V the recorder and AIS can fail.",
         consider: st === "act" ? "Turn things off and start charging. Recorder and AIS fail first."
           : st === "watch" ? (b.charging ? "Charging but still low. Keep charging."
-              : "Bank draining. Plan a charge before " + r1(b.thresholds.floor_v) + " V.")
-          : "Bank healthy.",
+              : "Battery draining. Plan a charge before " + r1(b.thresholds.floor_v) + " V.")
+          : "Battery healthy.",
         // the release condition IS the decision condition now — the dwell median coming back
         // above the line it crossed. No separate band to explain (see power.py `_tripped`).
         clears: st === "ok" ? "—"
-          : "bank above "
+          : "battery above "
             + r1(b.status === "danger" ? b.thresholds.danger_v : b.thresholds.warn_v) + " V for over half of the last " + r0(b.sustain_min) + " min",
         based: [b.volts + " V, " + (trend == null ? "no trend yet" : trend.toFixed(2) + " V/h"),
                 "⚠ voltage limits not checked on this boat. Trust the trend."]
@@ -1224,7 +1227,7 @@
       const bits = [(act === "switch" ? "switch now" : act === "off_script" ? "off plan" : "on plan")];
       if (s.settling) bits.unshift("may " + (SEL_WORD[s.settling.to_action] || "change"));
       if (armed) bits.push(armed + " what-if" + (armed === 1 ? "" : "s") + " ready");
-      if (synOff) bits.push("off plan");
+      if (synOff && act !== "off_script") bits.push("off plan");
       if (conf) bits.push(conf);
       return { status: status, value: s.value || "—", sub: bits.join(" · "), rows: s.rows || [],
         why: (s.why || "") + (s.settling ? (s.why ? " " : "") + settleTxt(s) : ""),
@@ -1502,7 +1505,7 @@
   const CH_LABEL = { tws: "TWS", twd: "TWD", twa: "TWA", aws: "AWS", awa: "AWA", stw: "STW",
     sog: "SOG", cog: "COG", lat: "position", lon: "position", heel: "heel", pitch: "pitch",
     heading_true: "heading", heading_mag: "heading (mag)", rate_of_turn: "rate of turn",
-    depth: "depth", water_temp: "water temp", rudder_angle: "rudder", bank_voltage: "bank" };
+    depth: "depth", water_temp: "water temp", rudder_angle: "rudder", bank_voltage: "battery" };
   /* one "TWS Orca Core (rank 1) · TWD Orca Core" line for a tile's BASED ON slot */
   function provLine(key) {
     const chans = ((currentHealth() || {}).provenance || {}).channels;
@@ -1527,13 +1530,17 @@
   }
   /* Short labels for whatever the health checks are flagging — the DATA tile face has room for
      "⚑ aws, compass vs GPS", not for the engine's full sentence (which is in the detail). */
+  /* a chip → the INSTRUMENTS tile face: the problem, short */
+  const CHIP_FACE = { "compass vs GPS": "Compass off", "heel / pitch": "Heel off",
+    "sensor setup mismatch": "Setup mismatch", "sensor missing": "Sensor missing" };
+  function chipFace(c) { return CHIP_FACE[c] || (c.charAt(0).toUpperCase() + c.slice(1)); }
   function healthChips(h) {
     if (!h || !h.available) return [];
     const out = [];
     if (["warn", "danger"].indexOf((h.attitude || {}).status) >= 0) out.push("heel / pitch");
     if (["warn", "danger"].indexOf((h.heading || {}).status) >= 0) out.push("compass vs GPS");
     const c = (h.provenance || {}).checks || {};
-    for (const f of (c.lead_source || {}).went_silent || []) out.push(CH_LABEL[f.channel] || f.channel);
+    for (const f of (c.lead_source || {}).went_silent || []) out.push((CH_LABEL[f.channel] || f.channel) + " silent");
     for (const f of (c.own_ship || {}).ais_leading || []) out.push("AIS in " + (CH_LABEL[f.channel] || f.channel));
     if (((c.policy_binds || {}).unresolvable || []).length) out.push("sensor setup mismatch");
     // #185-4: a mapped sensor is off the bus and another device now holds its N2K address
@@ -2835,7 +2842,7 @@
         (e.sources > 1 ? " /" + e.sources : "") + '</span></div>';
     }
     out += '</div><div class="dc-legend">⚑ backup sensor · ƒ worked out · ≠ sensors disagree · ' +
-      '#n backup order · /n sensors sending</div>';
+      '#1 main, #2 backup · /n sensors sending</div>';
     return out;
   }
   /* the BANK detail: the number, the trend, and the projection, plus the unconfirmed-threshold
@@ -2843,7 +2850,7 @@
   function bankPanelHtml() {
     const b = currentPower();
     if (!b || b.available === false) {
-      return '<div class="dc-foot">No bank voltage' + (b && b.note ? " (" + esc2(b.note) + ")" : "") +
+      return '<div class="dc-foot">No battery voltage' + (b && b.note ? " (" + esc2(b.note) + ")" : "") +
         '. Check the battery monitor (Orca Core) is sending.</div>';
     }
     const st = b.stale ? "na" : b.status === "danger" ? "act" : b.status === "warn" ? "watch" : "ok";

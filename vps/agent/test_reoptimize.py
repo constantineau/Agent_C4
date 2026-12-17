@@ -49,7 +49,7 @@ check("upwind → it tacks (>=1)", r.get("tacks") >= 1)
 check("sailed > direct (tacking oversail)", r.get("sailed_nm") > 0.3 * 60 * (44.2 - 44.05) * 0.9)
 check("reaches the finish (last point near 44.2)", abs(r["path"][-1]["lat"] - 44.2) < 0.03)
 check("wind source is the forecast stub", r.get("wind_source") == "forecast")
-check("note flags off the gameplan", "off the gameplan" in r.get("note", ""))
+check("note flags off plan", "off plan" in r.get("note", ""))
 vs = r.get("vs_playbook") or {}
 check("divergence vs the frozen plan computed", vs.get("available") and vs.get("max_divergence_nm") >= 0)
 check("tacking route diverges from the straight plan (>0)", vs.get("max_divergence_nm") > 0.05)

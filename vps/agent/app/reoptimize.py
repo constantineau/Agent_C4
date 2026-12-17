@@ -434,7 +434,7 @@ def _chain(nav, remaining, slat, slon, wind, bundle, avoid, polys):
         **({"warnings": wind.warnings()} if wind.warnings() else {}),
         # Fresh route on the boat's own polars, through the forecast (or measured wind when there
         # is none), from here through the remaining marks. Off the frozen playbook; legal in-race.
-        "note": ("New route from here, off the gameplan"
+        "note": ("New route from here, off plan"
                  + (", avoiding " + " and ".join(
                      ([f"{len(avoid)} island(s)"] if avoid else [])
                      + ([f"{len(polys)} no-go zone(s)"] if polys else []))
