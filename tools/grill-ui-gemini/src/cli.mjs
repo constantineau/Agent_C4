@@ -117,6 +117,7 @@ async function main() {
     // locations), else the Developer API key.
     const vx = vertexConfig();
     const vertex = vx ? { ...vx, token: () => vertexToken() } : null;
+    if (vertex) vertex.token(); // fail now, with the reason, not later as "cost cap reached"
     const apiKey = vertex ? undefined : geminiKey();
     if (!vertex && !apiKey) throw new Error("no C4_VERTEX_PROJECT or C4_GEMINI_API_KEY (export it or put it in the repo's .env); or use --dry-run");
     console.log(`  Gemini via ${vertex ? `Vertex AI (${vertex.location})` : "the Developer API"}`);

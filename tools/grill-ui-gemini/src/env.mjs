@@ -57,10 +57,17 @@ export function vertexConfig(env = process.env, files = ENV_FILES) {
   return { project, location: secret("C4_VERTEX_LOCATION", env, files) ?? "global" };
 }
 
-/** A short-lived Vertex access token: C4_VERTEX_TOKEN if exported, else gcloud's (about 1 h). */
-export function vertexToken(env = process.env, run = execFileSync) {
-  if (env.C4_VERTEX_TOKEN) return env.C4_VERTEX_TOKEN;
-  return String(run("gcloud", ["auth", "print-access-token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).trim();
+/** A fresh Vertex access token from gcloud (lasts about 1 h). Throws with a plain reason. */
+export function vertexToken(run = execFileSync) {
+  let out;
+  try {
+    out = run("gcloud", ["auth", "print-access-token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    throw new Error("Vertex AI: no token from `gcloud auth print-access-token` (is gcloud installed and logged in?)");
+  }
+  const token = String(out).trim();
+  if (!token) throw new Error("Vertex AI: gcloud gave an empty token");
+  return token;
 }
 
 /** The dev Lab's container: <C4_DEV_PROJECT>-lab-1, the project as compose.dev.yml resolves it

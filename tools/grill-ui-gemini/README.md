@@ -135,5 +135,5 @@ walker tests drive headless Chromium against a tiny local page). Not in `make ci
 If the Developer API answers "User location is not supported" (it refuses some server
 locations), set `C4_VERTEX_PROJECT` (a Google Cloud project with the Vertex AI API on) and,
 optionally, `C4_VERTEX_LOCATION` (default `global`) in `.env`. The tool then calls the same
-Gemini models through Vertex AI, with a token from `gcloud auth print-access-token` (or
-`C4_VERTEX_TOKEN`), refreshed every 40 minutes. The project id stays in `.env`, not the repo.
+Gemini models through Vertex AI, with a fresh token from `gcloud auth print-access-token` every 40 minutes; the run
+stops at the start with the reason if gcloud can't give one. The project id stays in `.env`, not the repo.
