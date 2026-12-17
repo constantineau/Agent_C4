@@ -16,11 +16,11 @@
   "use strict";
 
   const CAUSE = { memory: "GPU low on memory.", heat: "GPU hot.", power: "GPU short of power." };
-  /* only the Boat Agent's written notes, forecast-chart updates and new re-route runs stop;
+  /* only the Boat Agent's full (LLM) notes (its basic notes keep coming), forecast-chart updates and new re-route runs stop;
      collision watch has its own OFF line, so this says nothing about alerts */
-  const WHAT = { 1: "Boat Agent notes paused.",
-    2: "Boat Agent notes and forecast updates paused.",
-    3: "Boat Agent notes, forecast updates, re-route paused." };
+  const WHAT = { 1: "Full Boat Agent notes paused.",
+    2: "Full Boat Agent notes and forecast updates paused.",
+    3: "Full Boat Agent notes, forecast updates, re-route paused." };
 
   /* the live shed level from a /health answer, or 0 (nothing shed, or nothing known) */
   function level(health) {

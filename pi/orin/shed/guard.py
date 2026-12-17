@@ -38,7 +38,7 @@ import time
 import urllib.request
 
 LEVEL_OF = {"narration": 1, "plume": 2, "reroute": 3}
-NAMES = {"narration": "Boat Agent notes", "plume": "Forecast updates", "reroute": "Re-route"}
+NAMES = {"narration": "Full Boat Agent notes", "plume": "Forecast updates", "reroute": "Re-route"}
 CAUSE_WORDS = {"memory": "GPU low on memory", "heat": "GPU running hot",
                "power": "GPU short of power"}
 PAUSED_AT = {1: ["narration"], 2: ["narration", "plume"], 3: ["narration", "plume", "reroute"]}
