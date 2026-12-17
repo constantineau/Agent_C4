@@ -156,7 +156,9 @@ const mediaLevel = (r) => ({ level: `MEDIA_RESOLUTION_${r.toUpperCase()}` });
 export class GeminiModel {
   /**
    * `apiKey` for the Developer API, or `vertex` ({project, location, token()}) for Vertex AI.
-   * A Vertex token lasts about an hour, so the client is rebuilt with a fresh one every 40 min.
+   * A Vertex token's remaining life isn't known here (gcloud may hand back a cached one near
+   * its end), so with Vertex the client is rebuilt with gcloud's current token on every call.
+   * A run makes tens of calls, so the extra gcloud runs cost nothing that matters.
    */
   constructor({ apiKey, vertex = null, model, thinking = "low", resolution = "high" }) {
     this.model = model;
@@ -166,8 +168,7 @@ export class GeminiModel {
     this.vertex = vertex;
   }
   async client() {
-    const stale = this.vertex && this._made && Date.now() - this._made > 40 * 60 * 1000;
-    if (!this._client || stale) {
+    if (!this._client || this.vertex) {
       const { GoogleGenAI } = await import("@google/genai");
       if (this.vertex) {
         const { OAuth2Client } = await import("google-auth-library");
@@ -180,7 +181,6 @@ export class GeminiModel {
       } else {
         this._client = new GoogleGenAI({ apiKey: this.apiKey });
       }
-      this._made = Date.now();
     }
     return this._client;
   }
