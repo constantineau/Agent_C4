@@ -10,9 +10,9 @@
      again. A mark the course rounds twice moves as one place; each rounding keeps its own side
      (#447). Longitudes past the dateline are wrapped to -180..180 (#438).
    - Waypoints: the race's own points ("Add waypoint here" on the map menu, tap one to rename or
-     delete). Kept per race in the race definition (`waypoints`), written by POST /api/races with
-     {"only": "waypoints"}: that write changes nothing else, and no other save changes them
-     (server: _save_waypoints / _write_race). They are not course marks: the router and the boat
+     delete). Kept per race in the race definition (`waypoints`). POST /api/races/{rid}/waypoints
+     makes one edit at a time (add / rename / delete by id), so two people editing at once both
+     keep theirs; no other save changes them (server: race_waypoints_edit / _write_race). They are not course marks: the router and the boat
      never read them.
    - Studies on the chart: a study's "Show on chart" draws its result as a layer, with a legend
      and a Hide button here (venue study: the area, its stations and each station's usual wind;
@@ -136,29 +136,6 @@ const ChartTools = (function () {
     while (used.has("WP " + n)) n++;
     return "WP " + n;
   }
-  function wpNewId(list) {
-    const used = new Set((list || []).map((w) => w.id));
-    let n = (list || []).length + 1;
-    while (used.has("wp" + n)) n++;
-    return "wp" + n;
-  }
-  function wpAdd(list, lat, lon, name) {
-    const l = (list || []).slice();
-    l.push({ id: wpNewId(l), name: wpCleanName(name) || wpNextName(l), lat: r6(lat), lon: r6(wrapLon(lon)) });
-    return l;
-  }
-  function wpRemove(list, id) { return (list || []).filter((w) => w.id !== id); }
-  function wpRename(list, id, name) {
-    const nm = wpCleanName(name);
-    return (list || []).map((w) => (w.id === id && nm ? Object.assign({}, w, { name: nm }) : w));
-  }
-  // where a removed waypoint goes back on Undo: its old place in the list
-  function wpPutBack(list, w, at) {
-    const l = (list || []).filter((x) => x.id !== w.id);
-    l.splice(Math.max(0, Math.min(at, l.length)), 0, w);
-    return l;
-  }
-
   // ---------------- studies as chart layers ----------------
   // A layer: {id, title, note, bounds: [[s, w], [n, e]], items, legend: [{tone, text, hollow}]}.
   // items: {t: "area", lat, lon, radius_m, tone} | {t: "dot", lat, lon, r, tone, hollow, tip, label}
@@ -470,22 +447,30 @@ const ChartTools = (function () {
 
   // ---------- waypoints ----------
   function wpAllowed() { return !!curRace(); }
+  // The race as stored, or null: a failed read, an error answer or anything that isn't this race's
+  // definition. No write happens until a read succeeds.
+  async function readRace(id) {
+    try {
+      const res = await apiGet("/api/races/" + encodeURIComponent(id));
+      if (!res || res.ok === false) return null;
+      const d = await res.json();
+      return d && d.race_id === id && Array.isArray(d.courses) ? d : null;
+    } catch (e) { return null; }
+  }
   function wpLoad() {
     const id = curRace(), gen = ++T.wp.gen;
     T.wp.raceId = id; T.wp.list = []; T.wp.ok = false;
     T.wp.loading = (async () => {
-      if (!id || typeof Shell === "undefined" || !Shell.raceDef) return;
-      let d = null;
-      try { d = await Shell.raceDef(id); } catch (e) { d = null; }
-      if (gen !== T.wp.gen || curRace() !== id) return;               // a newer race or write meanwhile
+      if (!id) return;
+      const d = await readRace(id);
+      if (gen !== T.wp.gen || T.wp.raceId !== id) return;              // a newer race or write meanwhile
       T.wp.ok = !!d;
       T.wp.list = (d && Array.isArray(d.waypoints)) ? d.waypoints : [];
       redrawAll();
     })();
     return T.wp.loading;
   }
-  // A write starts from the race's stored list, never from an empty one still loading (that
-  // would wipe the others). A read that failed is tried once more.
+  // Writes only once this race's stored list has been read. A read that failed is tried once more.
   async function wpReady(id) {
     if (T.wp.raceId !== id) await wpLoad();
     else if (T.wp.loading) await T.wp.loading;
@@ -505,27 +490,31 @@ const ChartTools = (function () {
     if (typeof Shell !== "undefined" && Shell.forgetDefs) Shell.forgetDefs();
     if (typeof syncDirty === "function") syncDirty();
   }
-  // One write at a time, in order, each an edit of the list as it is when its turn comes; a write
-  // for a race no longer picked doesn't repaint.
-  function wpWrite(edit, done) {
+  // One edit (add / rename / delete one waypoint) applied by the server to the list as stored, so two
+  // people editing at once both keep their change. One at a time, in order. The answer is the
+  // whole list as stored now. A save for a race no longer shown touches only that race's copies.
+  function wpWrite(edit) {
     const id = curRace();
     if (!id) return Promise.resolve(false);
     const p = T.wp.chain.then(async () => {
       if (!(await wpReady(id))) { setRead("Couldn't read this race's waypoints. Try again."); return false; }
-      const next = edit(T.wp.list);
       let r;
-      try { r = await (await apiPost("/api/races", { definition: { race_id: id, waypoints: next }, only: "waypoints" })).json(); }
+      try { r = await (await apiPost("/api/races/" + encodeURIComponent(id) + "/waypoints", edit)).json(); }
       catch (e) { r = { detail: "Could not reach the Lab." }; }
+      const list = r && Array.isArray(r.waypoints) ? r.waypoints : null;
+      if (list) {
+        wpShare(id, list);
+        if (T.wp.raceId === id) {                                      // only this race's read is old now
+          T.wp.gen++; T.wp.list = list; T.wp.ok = true; T.wp.loading = null; redrawAll();
+        }
+      }
       if (!r || !r.saved) { setRead(h("Waypoint not saved. " + ((r && r.detail) || ""))); return false; }
-      const list = r.waypoints || [];
-      T.wp.gen++;                                                      // a read sent before this is old
-      wpShare(id, list);
-      if (curRace() === id) { T.wp.raceId = id; T.wp.list = list; T.wp.ok = true; T.wp.loading = null; redrawAll(); if (done) done(list); }
-      return true;
+      return r.waypoint || true;
     });
     T.wp.chain = p.catch(() => false);
     return p;
   }
+
   function askName(title, value) {
     return new Promise((resolve) => {
       const el = document.createElement("div");
@@ -547,7 +536,7 @@ const ChartTools = (function () {
     const id = curRace();
     const name = await askName("New waypoint", wpNextName(T.wp.list));
     if (name == null || curRace() !== id) return;
-    await wpWrite((l) => wpAdd(l, lat, lon, name));
+    await wpWrite({ op: "add", name: wpCleanName(name), lat: r6(lat), lon: r6(wrapLon(lon)) });
   }
   async function wpRenameId(wid) {
     const w = T.wp.list.find((x) => x.id === wid);
@@ -555,15 +544,15 @@ const ChartTools = (function () {
     const id = curRace();
     const name = await askName("Rename waypoint", w.name);
     if (name == null || !wpCleanName(name) || curRace() !== id) return;
-    await wpWrite((l) => wpRename(l, wid, name));
+    await wpWrite({ op: "rename", id: wid, name: wpCleanName(name) });
   }
   async function wpDeleteId(wid) {
     const at = T.wp.list.findIndex((x) => x.id === wid);
     if (at < 0) return;
     const w = T.wp.list[at], id = curRace();
-    const ok = await wpWrite((l) => wpRemove(l, wid));
+    const ok = await wpWrite({ op: "delete", id: wid });
     if (ok && typeof undoToast === "function") undoToast(`Deleted ${w.name}.`, () => {
-      if (curRace() === id) wpWrite((l) => wpPutBack(l, w, at));
+      if (curRace() === id) wpWrite({ op: "add", id: w.id, at, name: w.name, lat: w.lat, lon: w.lon });
     });
   }
   function wpMarker(w) {
@@ -698,7 +687,7 @@ const ChartTools = (function () {
   return {
     // plain logic (tests)
     fmtNm, measure, nearLon, dragTargets, applyMove, undoMove, moveText, getRef,
-    wpAdd, wpRemove, wpRename, wpPutBack, wpNextName, wpCleanName, venueLayer, manLayer, boundsOf,
+    wpNextName, wpCleanName, venueLayer, manLayer, boundsOf,
     // the page
     sync, attach, baseDrawn, raceChanged, showStudy, hideStudy, wantsChart, setMeasure, setMove,
     renameWp: (id) => { closePopups(); return wpRenameId(id); },

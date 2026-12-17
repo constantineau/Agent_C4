@@ -1,8 +1,9 @@
 """#388: the race's own chart waypoints, and a mark moved on the chart.
 
-  1) {"only": "waypoints"} on POST /api/races replaces the waypoints and nothing else;
-  2) the waypoints are cleaned: longitude to -180..180, a blank name gets "WP n", ids kept or made,
-     off-the-map or too many refused with a plain reason; an empty list removes them;
+  1) POST /api/races/{rid}/waypoints makes one edit (add / rename / delete by id), so two people
+     adding at once both keep their point; Undo of a delete puts it back in place;
+  2) each point is cleaned: longitude to -180..180, a blank name gets "WP n", a taken id a new one;
+     off the map, an unknown id, a blank rename, too many, a bad op: refused with a plain reason;
   3) every other save keeps the stored waypoints (a tab's older copy, a re-ingest draft);
   4) a mark moved on the chart saves through the ordinary course save, keeps its rounding side
      (each rounding of a repeated mark its own), and the course hash changes only with the course;
@@ -59,44 +60,64 @@ def save(defn, **extra):
     return client.post("/api/races", headers=TEAM, json=dict({"definition": copy.deepcopy(defn)}, **extra))
 
 
-def wps(defn):
-    return client.post("/api/races", headers=TEAM,
-                       json={"definition": {"race_id": "wp-race", "waypoints": defn}, "only": "waypoints"})
+def wp(body, rid="wp-race"):
+    return client.post(f"/api/races/{rid}/waypoints", headers=TEAM, json=body)
 
 
-print("1) a waypoints save changes the waypoints only")
+def stored():
+    return store.get_race("wp-race").get("waypoints") or []
+
+
+print("1) one edit at a time: add, rename, delete by id")
 r = save(RACE)
 check("race saved", r.status_code == 200 and r.json().get("saved"), r.text[:200])
 stale_copy = store.get_race("wp-race")             # a tab's copy, loaded before any waypoint
-r = wps([{"name": "Shoal  check ", "lat": 45.1, "lon": -82.45}])
-check("200 + saved", r.status_code == 200 and r.json().get("saved"), r.text[:200])
-got = store.get_race("wp-race")
-check("stored", got.get("waypoints") == [{"id": "wp1", "name": "Shoal check", "lat": 45.1, "lon": -82.45}],
-      got.get("waypoints"))
-check("the course is untouched", got["courses"] == RACE["courses"])
-check("the name is untouched", got["name"] == "Waypoint test")
-r = client.post("/api/races", headers=TEAM, json={"definition": {"race_id": "wp-race", "name": "Hacked",
-                "waypoints": []}, "only": "waypoints"})
-check("other fields sent with it are ignored", store.get_race("wp-race")["name"] == "Waypoint test")
-check("an empty list removes them", "waypoints" not in store.get_race("wp-race"))
+r = wp({"op": "add", "name": "Shoal  check ", "lat": 45.1, "lon": -82.45})
+check("add: 200 + saved", r.status_code == 200 and r.json().get("saved"), r.text[:200])
+check("stored", stored() == [{"id": "wp1", "name": "Shoal check", "lat": 45.1, "lon": -82.45}], stored())
+check("answers the whole list and the new point", r.json()["waypoint"]["id"] == "wp1" and len(r.json()["waypoints"]) == 1)
+check("the course is untouched", store.get_race("wp-race")["courses"] == RACE["courses"])
+# two people, each with an old copy of the list, add at the same time: both points stay
+wp({"op": "add", "name": "From Ann", "lat": 45.2, "lon": -82.3})
+wp({"op": "add", "name": "From Bob", "lat": 45.3, "lon": -82.2})
+check("two adds from two clients both kept", [w["name"] for w in stored()] == ["Shoal check", "From Ann", "From Bob"], stored())
+check("each gets its own id", len({w["id"] for w in stored()}) == 3)
+r = wp({"op": "rename", "id": "wp2", "name": "  Ann's  turn "})
+check("rename one", r.status_code == 200 and stored()[1]["name"] == "Ann's turn", stored())
+r = wp({"op": "delete", "id": "wp1"})
+check("delete one, the others stay", [w["id"] for w in stored()] == ["wp2", "wp3"], stored())
+r = wp({"op": "add", "id": "wp1", "at": 0, "name": "Shoal check", "lat": 45.1, "lon": -82.45})
+check("undo of a delete puts it back with its id, in its place", [w["id"] for w in stored()] == ["wp1", "wp2", "wp3"], stored())
 
 print("2) cleaning and refusals")
-r = wps([{"id": "keep-me", "name": "", "lat": 10, "lon": 190},
-         {"id": "keep-me", "name": "x" * 60, "lat": -10, "lon": -181}])
-w = r.json().get("waypoints") or []
-check("lon past the dateline wraps", len(w) == 2 and w[0]["lon"] == -170.0 and w[1]["lon"] == 179.0, w)
-check("blank name -> WP n", w and w[0]["name"] == "WP 1", w)
-check("long name cut to 40", len(w) == 2 and len(w[1]["name"]) == main.WAYPOINT_NAME_MAX, w)
-check("id kept, a repeat gets a new one", [x["id"] for x in w] == ["keep-me", "wp2"], w)
-for bad, why in (([{"lat": 91, "lon": 0}], "off the map"), ([{"lat": "x", "lon": 0}], "no position"),
-                 ({"lat": 1}, "must be a list"), ([1], "not a point"),
-                 ([{"lat": 1, "lon": 1}] * (main.MAX_WAYPOINTS + 1), "at most")):
-    r = wps(bad)
-    check(f"refused: {why}", r.status_code == 422 and why in r.json().get("detail", ""), r.text[:120])
-check("a refused save keeps what was there", len(store.get_race("wp-race").get("waypoints") or []) == 2)
-r = client.post("/api/races", headers=TEAM, json={"definition": {"race_id": "nope", "waypoints": []},
-                                                  "only": "waypoints"})
-check("unknown race 404", r.status_code == 404)
+r = wp({"op": "add", "id": "wp1", "name": "", "lat": 10, "lon": 190})
+w = r.json().get("waypoint") or {}
+check("lon past the dateline wraps", w.get("lon") == -170.0, w)
+check("a taken id gets a new one", w.get("id") not in ("wp1", "wp2", "wp3"), w)
+check("blank name -> WP n", w.get("name") == "WP 4", w)
+r = wp({"op": "add", "name": "x" * 60, "lat": -10, "lon": -181})
+check("long name cut to 40", len(r.json()["waypoint"]["name"]) == main.WAYPOINT_NAME_MAX)
+check("-181 wraps to 179", r.json()["waypoint"]["lon"] == 179.0)
+n_before = len(stored())
+for body, code, why in (({"op": "add", "lat": 91, "lon": 0}, 422, "position"),
+                        ({"op": "add", "lat": "x", "lon": 0}, 422, "position"),
+                        ({"op": "rename", "id": "nope", "name": "x"}, 404, "gone"),
+                        ({"op": "delete", "id": "nope"}, 404, "gone"),
+                        ({"op": "rename", "id": "wp2", "name": "   "}, 422, "name"),
+                        ({"op": "replace", "waypoints": []}, 422, "op must be")):
+    r = wp(body)
+    check(f"refused {code}: {why}", r.status_code == code and why in r.json().get("detail", ""), r.text[:120])
+check("a refused edit changes nothing", len(stored()) == n_before)
+check("unknown race 404", wp({"op": "add", "lat": 1, "lon": 1}, rid="nope").status_code == 404)
+d = store.get_race("wp-race")
+d["waypoints"] = [{"id": f"x{i}", "name": "n", "lat": 1, "lon": 1} for i in range(main.MAX_WAYPOINTS)]
+main._write_race(d, waypoints=True)
+r = wp({"op": "add", "lat": 1, "lon": 1})
+check("refused: too many", r.status_code == 422 and "at most" in r.json()["detail"])
+d["waypoints"] = [{"id": "wp1", "name": "A", "lat": 1, "lon": 1}, {"id": "wp2", "name": "B", "lat": 2, "lon": 2}]
+main._write_race(d, waypoints=True)
+r = save(dict(RACE, waypoints=[]), only="waypoints")
+check("the old whole-list write is gone: an ordinary save keeps them", len(stored()) == 2, stored())
 
 print("3) every other save keeps the stored waypoints")
 r = save(stale_copy)
@@ -104,7 +125,7 @@ check("a tab's older copy (no waypoints key) keeps them", len(store.get_race("wp
 older = dict(stale_copy, waypoints=[{"id": "old", "name": "Old", "lat": 1, "lon": 1}])
 save(older)
 check("an older copy with other waypoints doesn't replace them",
-      [x["id"] for x in store.get_race("wp-race")["waypoints"]] == ["keep-me", "wp2"])
+      [x["id"] for x in store.get_race("wp-race")["waypoints"]] == ["wp1", "wp2"])
 save(dict(stale_copy, waypoints=[]), draft=True)
 check("a re-ingest draft keeps them", len(store.get_race("wp-race").get("waypoints") or []) == 2)
 
@@ -128,7 +149,7 @@ check("the course hash changed", race_def.course_hash(after, "c1") != h0)
 
 print("5) waypoints are not part of the course")
 h1 = race_def.course_hash(after, "c1")
-wps([{"name": "Anywhere", "lat": 44, "lon": -83}])
+wp({"op": "add", "name": "Anywhere", "lat": 44, "lon": -83})
 check("the course hash ignores waypoints", race_def.course_hash(store.get_race("wp-race"), "c1") == h1)
 
 print("ALL OK" if ok else "FAILURES")

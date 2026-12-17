@@ -59,8 +59,8 @@ check("the buttons say what they do", ">Measure<" in HTML and ">Move marks<" in 
 
 print("writes go through existing routes:")
 check("marks: the course's own save (saveCourse)", "await saveCourse()" in CT and "askModal(" in CT)
-check("waypoints: POST /api/races with only: waypoints",
-      'apiPost("/api/races", { definition: { race_id: id, waypoints: next }, only: "waypoints" })' in CT)
+check("waypoints: one edit at a time on the race's own route",
+      'apiPost("/api/races/" + encodeURIComponent(id) + "/waypoints", edit)' in CT and "only: \"waypoints\"" not in CT)
 check("no other write in the chart tools", len(re.findall(r"apiPost\(", CT)) == 1 and "fetch(" not in CT)
 
 print("ALL OK" if ok else "FAILURES")

@@ -106,17 +106,11 @@ test("the confirm text: distance, bearing, new position, both roundings, other e
   assert.doesNotMatch(CT.moveText(evil, { lat: 1, lon: 1 }, { lat: 1, lon: 2 }).html, /<img>/, "names are escaped");
 });
 
-test("waypoint list: names, ids, rename, remove and put back in place", () => {
+test("waypoint names: the next free WP n, cleaned and cut to 40", () => {
   const CT = plain();
-  let l = CT.wpAdd([], 45, -82, "");
-  l = CT.wpAdd(l, 45.1, 190, "  Shoal   check ");
-  assert.deepEqual(plainObj(l), [{ id: "wp1", name: "WP 1", lat: 45, lon: -82 }, { id: "wp2", name: "Shoal check", lat: 45.1, lon: -170 }]);
-  const gone = CT.wpRemove(l, "wp1");
-  const l3 = CT.wpAdd(gone, 1, 1, "");
-  assert.equal(new Set(l3.map((w) => w.id)).size, l3.length, "ids stay unique after a delete");
-  assert.equal(CT.wpRename(l, "wp2", "  ")[1].name, "Shoal check", "a blank rename changes nothing");
-  assert.equal(CT.wpRename(l, "wp2", "Turn here")[1].name, "Turn here");
-  assert.deepEqual(CT.wpPutBack(gone, l[0], 0).map((w) => w.id), ["wp1", "wp2"]);
+  assert.equal(CT.wpNextName([]), "WP 1");
+  assert.equal(CT.wpNextName([{ name: "WP 2" }]), "WP 3");
+  assert.equal(CT.wpCleanName("  Shoal   check "), "Shoal check");
   assert.equal(CT.wpCleanName("x".repeat(60)).length, 40);
 });
 
@@ -194,18 +188,42 @@ function fakeMap(id) {
     addLayer(l) { layers.add(l); }, removeLayer(l) { layers.delete(l); }, layers, getContainer: () => box,
     getCenter: () => ({ lat: 45, lng: -82 }), getZoom: () => 9, setView() {}, fitBounds(b) { this.fitted = b; }, closePopup() {} };
 }
+// A fake Lab server holding the stored races; its waypoint route applies one edit, as the real one.
+function fakeServer(waypoints) {
+  const races = { r1: { race_id: "r1", name: "Race", courses: [course()] }, r2: { race_id: "r2", name: "Race 2", courses: [course()] } };
+  if (waypoints) races.r1.waypoints = waypoints;
+  let n = 0;
+  return { races,
+    edit(rid, b) {
+      const d = races[rid], wps = (d.waypoints || []).slice();
+      if (b.op === "add") { const w = { id: b.id && !wps.some((x) => x.id === b.id) ? b.id : "s" + (++n), name: b.name || "WP", lat: b.lat, lon: b.lon };
+        if (Number.isInteger(b.at)) wps.splice(b.at, 0, w); else wps.push(w); d.waypoints = wps; return { saved: true, waypoint: w, waypoints: wps }; }
+      const hit = wps.find((x) => x.id === b.id);
+      if (!hit) return { detail: "That waypoint is gone.", waypoints: wps };
+      if (b.op === "delete") d.waypoints = wps.filter((x) => x !== hit); else hit.name = b.name;
+      return { saved: true, waypoint: hit, waypoints: d.waypoints };
+    } };
+}
 function page(opts = {}) {
   const Lf = fakeL();
   const map = fakeMap("baseMap");
-  const def = { race_id: "r1", name: "Race", courses: [course()] };
-  if (opts.waypoints) def.waypoints = opts.waypoints;
-  const calls = { saves: 0, paints: 0, posts: [], toasts: [], modals: [] };
+  const server = opts.server || fakeServer(opts.waypoints);
+  const def = JSON.parse(JSON.stringify(server.races.r1));
+  const calls = { saves: 0, paints: 0, posts: [], gets: [], toasts: [], modals: [], pending: [] };
   const els = {};
   const el = (id) => (els[id] = els[id] || { id, hidden: true, innerHTML: "", attrs: {}, classList: { toggle() {} },
     setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, getBoundingClientRect: () => ({ bottom: 500 }), scrollIntoView() {} });
+  const answer = (status, body) => ({ ok: status < 400, status, json: async () => JSON.parse(JSON.stringify(body)) });
+  // opts.read: "error" (a 500), "other" (200 but not a race), "slow" (held until calls.release())
+  const reply = (u) => {
+    const rid = decodeURIComponent(u.split("/").pop());
+    if (opts.read === "error") return answer(500, { detail: "Internal Server Error" });
+    if (opts.read === "other") return answer(200, { detail: "not found" });
+    return answer(server.races[rid] ? 200 : 404, server.races[rid] || { detail: "not found" });
+  };
   const ctx = {
     L: Lf, console, setTimeout: (fn) => fn(), clearTimeout() {}, requestAnimationFrame: (fn) => fn(), Promise, JSON, Math, Date, Set, Map, WeakMap,
-    getComputedStyle: () => ({ getPropertyValue: () => "#123456" }),
+    encodeURIComponent, getComputedStyle: () => ({ getPropertyValue: () => "#123456" }),
     document: { getElementById: (id) => el(id), documentElement: {}, addEventListener() {}, querySelector: () => null,
       body: { appendChild(n) { calls.modal = n; } },
       createElement: () => {
@@ -218,22 +236,36 @@ function page(opts = {}) {
       } },
     Lab: { sel: "r1", editDef: def, cleanDef: JSON.stringify(def) },
     activeSec: "course",
-    Shell: { activeMap: () => map,
-      raceDef: () => (opts.slowLoad ? new Promise((ok) => { calls.resolveLoad = () => ok(def); }) : Promise.resolve(def)), forgetDefs() { calls.forgot = (calls.forgot || 0) + 1; }, syncChart() {} },
+    Shell: { activeMap: () => map, forgetDefs() { calls.forgot = (calls.forgot || 0) + 1; }, syncChart() {} },
     raceDirty: () => false,
     askModal: async (title, html) => { calls.modals.push({ title, html }); return opts.pick || "save"; },
     paintCourse: () => { calls.paints++; },
     saveCourse: async () => { calls.saves++; calls.saved = plainObj(def.courses[0]); return opts.saveOk !== false; },
     undoToast: (text, fn) => calls.toasts.push({ text, fn }),
     syncDirty() {},
-    apiPost: async (u, body) => { calls.posts.push([u, plainObj(body)]);
-      return { json: async () => (opts.postFail ? { detail: "nope" } : { saved: true, waypoints: body.definition.waypoints }) }; },
+    apiGet: (u) => { calls.gets.push(u);
+      if (opts.hold && opts.hold.get) return new Promise((ok) => calls.pending.push(() => ok(reply(u))));
+      return Promise.resolve(reply(u)); },
+    apiPost: (u, body) => { calls.posts.push([u, plainObj(body)]);
+      const run = () => { const rid = u.split("/")[3];
+        if (opts.postFail) return answer(422, { detail: "nope" });
+        const r = server.edit(rid, plainObj(body)); return answer(r.saved ? 200 : 404, r); };
+      if (opts.hold && opts.hold.post) return new Promise((ok) => calls.pending.push(() => ok(run())));
+      return Promise.resolve(run()); },
   };
+  calls.release = () => { const f = calls.pending.shift(); if (f) f(); };
   vm.createContext(ctx);
   // the real map hooks (menu items) load first, as on the page
   vm.runInContext(read("maphooks.js") + "\n" + read("chartread.js") + "\n" + read("charttools.js")
     + "\nthis.CT = ChartTools; this.MH = MapHooks;", ctx);
-  return { CT: ctx.CT, MH: ctx.MH, ctx, map, def, calls, Lf, els };
+  return { CT: ctx.CT, MH: ctx.MH, ctx, map, def, calls, Lf, els, server, opts };
+}
+async function addVia(p, lat, lon, name) {
+  p.MH.runMenuItem("add-waypoint", lat, lon, null);
+  await tick();
+  p.calls.modal.input.value = name;
+  p.calls.modal.submit({ preventDefault() {} });
+  for (let i = 0; i < 6; i++) await tick();
 }
 const handles = (Lf) => Lf.made.filter((o) => o.kind === "marker" && o.opts.draggable);
 const tick = () => new Promise((r) => setImmediate(r));
@@ -327,32 +359,60 @@ test("the map menu: Measure from here and Add waypoint here", () => {
   assert.ok(!p.MH.menuItems(null).some((m) => m.id === "add-waypoint"), "no race, no waypoint");
 });
 
-test("waypoints: add (named), delete with Undo; each write sends only the waypoints", async () => {
+test("waypoints: add (named), delete with Undo; each is one edit on the race's own route", async () => {
   const p = page();
   p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
-  await tick();
+  await tick(); await tick();
   p.MH.runMenuItem("add-waypoint", 45.05, -82.05, null);
   await tick();
-  const modal = p.calls.modal;
-  assert.match(modal.innerHTML, /New waypoint/);
-  assert.match(modal.innerHTML, /value="WP 1"/);
-  modal.input.value = "Shoal";
-  modal.submit({ preventDefault() {} });
-  await tick(); await tick();
+  assert.match(p.calls.modal.innerHTML, /New waypoint/);
+  assert.match(p.calls.modal.innerHTML, /value="WP 1"/);
+  p.calls.modal.input.value = "Shoal";
+  p.calls.modal.submit({ preventDefault() {} });
+  for (let i = 0; i < 6; i++) await tick();
   assert.equal(p.calls.posts.length, 1);
   const [url, body] = p.calls.posts[0];
-  assert.equal(url, "/api/races");
-  assert.deepEqual(body, { definition: { race_id: "r1", waypoints: [{ id: "wp1", name: "Shoal", lat: 45.05, lon: -82.05 }] }, only: "waypoints" });
-  assert.deepEqual(plainObj(p.def.waypoints), body.definition.waypoints, "the editor holds them");
+  assert.equal(url, "/api/races/r1/waypoints");
+  assert.deepEqual(body, { op: "add", name: "Shoal", lat: 45.05, lon: -82.05 });
+  assert.deepEqual(plainObj(p.def.waypoints).map((w) => w.name), ["Shoal"], "the editor holds them");
   assert.equal(JSON.stringify(p.def), p.ctx.Lab.cleanDef, "and they don't look unsaved");
   assert.ok(p.Lf.made.some((o) => o.kind === "marker" && o.opts.alt === "Waypoint Shoal"), "drawn on the chart");
-  await p.CT.deleteWp("wp1");
-  assert.deepEqual(p.calls.posts[1][1].definition.waypoints, []);
-  assert.equal(p.calls.toasts.pop().text, "Deleted Shoal.");
+  const wid = p.server.races.r1.waypoints[0].id;
+  await p.CT.deleteWp(wid);
+  assert.deepEqual(p.calls.posts[1][1], { op: "delete", id: wid });
+  assert.equal(p.server.races.r1.waypoints.length, 0);
+  const t = p.calls.toasts.pop();
+  assert.equal(t.text, "Deleted Shoal.");
+  t.fn();
+  for (let i = 0; i < 6; i++) await tick();
+  assert.deepEqual(p.calls.posts[2][1], { op: "add", id: wid, at: 0, name: "Shoal", lat: 45.05, lon: -82.05 }, "Undo puts it back as it was");
+  assert.equal(p.server.races.r1.waypoints[0].id, wid);
 });
 
-test("waypoints: a write while the race is still loading waits for it (never wipes the others)", async () => {
-  const p = page({ waypoints: [{ id: "wp1", name: "A", lat: 1, lon: 1 }], slowLoad: true });
+test("waypoints: two people add at once, from old copies of the list: both points stay", async () => {
+  const server = fakeServer([{ id: "wp1", name: "A", lat: 1, lon: 1 }]);
+  const ann = page({ server }), bob = page({ server });
+  for (const p of [ann, bob]) { p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 }); await tick(); await tick(); }
+  await addVia(ann, 2, 2, "From Ann");
+  await addVia(bob, 3, 3, "From Bob");                 // Bob's list is from before Ann's add
+  assert.deepEqual(server.races.r1.waypoints.map((w) => w.name), ["A", "From Ann", "From Bob"]);
+  assert.deepEqual(bob.CT._T.wp.list.map((w) => w.name), ["A", "From Ann", "From Bob"], "Bob now sees Ann's too");
+});
+
+test("waypoints: a failed or wrong read of the race blocks every write", async () => {
+  for (const read of ["error", "other"]) {
+    const p = page({ read, waypoints: [{ id: "wp1", name: "A", lat: 1, lon: 1 }] });
+    p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
+    await tick(); await tick();
+    await addVia(p, 2, 2, "B");
+    assert.equal(p.calls.posts.length, 0, read + ": nothing sent");
+    assert.match(p.els.ctRead.innerHTML, /Couldn't read this race's waypoints/, read);
+    assert.ok(p.calls.gets.length >= 2, read + ": the read was tried again first");
+  }
+});
+
+test("waypoints: a write while the race is still loading waits for the read", async () => {
+  const p = page({ waypoints: [{ id: "wp1", name: "A", lat: 1, lon: 1 }], hold: { get: true } });
   p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
   p.MH.runMenuItem("add-waypoint", 2, 2, null);
   await tick();
@@ -360,18 +420,39 @@ test("waypoints: a write while the race is still loading waits for it (never wip
   p.calls.modal.submit({ preventDefault() {} });
   await tick();
   assert.equal(p.calls.posts.length, 0, "not sent before the race is read");
-  p.calls.resolveLoad();
-  await tick(); await tick(); await tick();
+  p.calls.release();
+  for (let i = 0; i < 6; i++) await tick();
   assert.equal(p.calls.posts.length, 1);
-  assert.deepEqual(p.calls.posts[0][1].definition.waypoints.map((w) => w.name), ["A", "B"]);
+  assert.deepEqual(p.server.races.r1.waypoints.map((w) => w.name), ["A", "B"]);
 });
 
-test("waypoints: a refused write keeps the list and says why", async () => {
+test("waypoints: a save for race A landing after a switch to B leaves B's read alone", async () => {
+  const server = fakeServer([{ id: "wp1", name: "A1", lat: 1, lon: 1 }]);
+  server.races.r2.waypoints = [{ id: "wp1", name: "B1", lat: 2, lon: 2 }];
+  const p = page({ server, hold: { post: true } });
+  p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
+  await tick(); await tick();
+  p.CT.deleteWp("wp1");                                 // A's delete, held at the server
+  for (let i = 0; i < 4; i++) await tick();
+  p.ctx.Lab.sel = "r2"; p.CT.raceChanged("r2");
+  p.opts.hold.get = true;
+  p.CT.sync();                                          // B's read starts, held
+  assert.equal(p.calls.pending.length, 2, "A's save and B's read both in flight");
+  p.calls.release();                                    // A's save lands first
+  for (let i = 0; i < 4; i++) await tick();
+  p.calls.release();                                    // ...then B's read
+  for (let i = 0; i < 6; i++) await tick();
+  assert.deepEqual(p.CT._T.wp.list.map((w) => w.name), ["B1"], "B's waypoints show");
+  assert.equal(p.CT._T.wp.raceId, "r2");
+  assert.equal(server.races.r1.waypoints.length, 0, "A's delete still saved");
+});
+
+test("waypoints: a refused write says why", async () => {
   const p = page({ waypoints: [{ id: "wp1", name: "A", lat: 1, lon: 1 }], postFail: true });
   p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
-  await tick();
+  await tick(); await tick();
   await p.CT.deleteWp("wp1");
-  assert.equal(p.def.waypoints.length, 1);
+  assert.equal(p.server.races.r1.waypoints.length, 1);
   assert.match(p.els.ctRead.innerHTML, /Waypoint not saved\. nope/);
 });
 

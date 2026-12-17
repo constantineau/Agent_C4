@@ -2415,8 +2415,6 @@ async def save_race(body: dict):
     definition = (body or {}).get("definition") or body
     if not definition.get("race_id"):
         return JSONResponse({"detail": "definition.race_id required"}, status_code=400)
-    if (body or {}).get("only") == "waypoints":
-        return _save_waypoints(definition)
     report = {}
     rid = _write_race(definition, draft=bool((body or {}).get("draft")), report=report)
     errors, warnings = race_def.validate(definition)
@@ -2428,57 +2426,92 @@ async def save_race(body: dict):
 
 
 # The race's own chart waypoints (#388): [{id, name, lat, lon}], added on the chart. Not course
-# marks: the router and the boat never read them. A save with {"only": "waypoints"} changes them
-# and nothing else; every other save keeps the stored ones (see _write_race).
+# marks: the router, the course hash and the boat never read them. Only POST
+# /api/races/{rid}/waypoints changes them, one edit at a time (add / rename / delete by id), so two
+# people editing at once each keep their change; every other save keeps the stored ones
+# (see _write_race).
 MAX_WAYPOINTS = 200
 WAYPOINT_NAME_MAX = 40
+_WAYPOINT_LOCK = threading.Lock()      # one read-edit-write at a time
 
 
-def clean_waypoints(rows):
-    """(clean list, error or None). Longitude goes to -180..180 (a chart panned past the dateline);
-    a blank name gets "WP n"; ids are kept (a new one is made when missing or repeated)."""
-    if not isinstance(rows, list):
-        return None, "waypoints must be a list."
-    if len(rows) > MAX_WAYPOINTS:
-        return None, f"{MAX_WAYPOINTS} waypoints at most."
-    out, seen = [], set()
-    for i, w in enumerate(rows):
-        if not isinstance(w, dict):
-            return None, f"Waypoint {i + 1} is not a point."
-        try:
-            lat, lon = float(w.get("lat")), float(w.get("lon"))
-        except (TypeError, ValueError):
-            return None, f"Waypoint {i + 1} has no position."
-        if not (math.isfinite(lat) and math.isfinite(lon)) or abs(lat) > 90:
-            return None, f"Waypoint {i + 1} is off the map."
-        lon = ((lon + 180.0) % 360.0) - 180.0
-        name = re.sub(r"\s+", " ", str(w.get("name") or "")).strip()[:WAYPOINT_NAME_MAX] or f"WP {i + 1}"
-        wid = re.sub(r"[^A-Za-z0-9_-]", "", str(w.get("id") or ""))[:24]
-        if not wid or wid in seen:
-            wid = f"wp{i + 1}"
-            while wid in seen:
-                wid += "x"
-        seen.add(wid)
-        out.append({"id": wid, "name": name, "lat": round(lat, 6), "lon": round(lon, 6)})
-    return out, None
+def _wp_name(v):
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:WAYPOINT_NAME_MAX]
 
 
-def _save_waypoints(definition):
-    """POST /api/races {definition: {race_id, waypoints}, only: "waypoints"}: the stored race with
-    just its waypoints replaced. The rest of what was sent is ignored."""
-    rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
-    d = store.get_race(rid)
-    if not d:
-        return JSONResponse({"detail": "unknown race"}, status_code=404)
-    wps, err = clean_waypoints(definition.get("waypoints"))
-    if err:
-        return JSONResponse({"detail": err}, status_code=422)
-    if wps:
-        d["waypoints"] = wps
-    else:
-        d.pop("waypoints", None)
-    _write_race(d, waypoints=True)
-    return {"saved": True, "race_id": rid, "waypoints": wps}
+def _wp_point(lat, lon):
+    """(lat, lon) or None. Longitude goes to -180..180 (a chart panned past the dateline)."""
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon)) or abs(lat) > 90:
+        return None
+    return round(lat, 6), round(((lon + 180.0) % 360.0) - 180.0, 6)
+
+
+def _wp_new_id(have):
+    n = len(have) + 1
+    while f"wp{n}" in have:
+        n += 1
+    return f"wp{n}"
+
+
+def edit_waypoints(current, body):
+    """Apply one edit to a waypoint list. Returns (new list, the waypoint touched, None) or
+    (None, None, (status, plain reason))."""
+    wps = [dict(w) for w in (current or []) if isinstance(w, dict) and w.get("id")]
+    ids = {w["id"] for w in wps}
+    op = (body or {}).get("op")
+    if op == "add":
+        if len(wps) >= MAX_WAYPOINTS:
+            return None, None, (422, f"{MAX_WAYPOINTS} waypoints at most.")
+        pt = _wp_point(body.get("lat"), body.get("lon"))
+        if pt is None:
+            return None, None, (422, "The waypoint needs a position on the map.")
+        # Undo of a delete puts it back with its old id, at its old place in the list
+        wid = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("id") or ""))[:24]
+        if not wid or wid in ids:
+            wid = _wp_new_id(ids)
+        w = {"id": wid, "name": _wp_name(body.get("name")) or f"WP {len(wps) + 1}", "lat": pt[0], "lon": pt[1]}
+        at = body.get("at")
+        if isinstance(at, int) and not isinstance(at, bool) and 0 <= at <= len(wps):
+            wps.insert(at, w)
+        else:
+            wps.append(w)
+        return wps, w, None
+    if op in ("rename", "delete"):
+        hit = next((w for w in wps if w["id"] == body.get("id")), None)
+        if hit is None:
+            return None, None, (404, "That waypoint is gone. Someone may have deleted it.")
+        if op == "delete":
+            return [w for w in wps if w is not hit], hit, None
+        name = _wp_name(body.get("name"))
+        if not name:
+            return None, None, (422, "Give the waypoint a name.")
+        hit["name"] = name
+        return wps, hit, None
+    return None, None, (422, "op must be add, rename or delete.")
+
+
+@app.post("/api/races/{rid}/waypoints")
+def race_waypoints_edit(rid: str, body: dict):
+    """One edit to the race's chart waypoints. Body {op: "add", name, lat, lon, id?, at?} |
+    {op: "rename", id, name} | {op: "delete", id}. Answers the whole list as stored now."""
+    with _WAYPOINT_LOCK:
+        d = store.get_race(rid)
+        if not d:
+            return JSONResponse({"detail": "unknown race"}, status_code=404)
+        wps, hit, err = edit_waypoints(d.get("waypoints"), body)
+        if err:
+            return JSONResponse({"detail": err[1], "waypoints": d.get("waypoints") or []},
+                                status_code=err[0])
+        if wps:
+            d["waypoints"] = wps
+        else:
+            d.pop("waypoints", None)
+        _write_race(d, waypoints=True)
+    return {"saved": True, "race_id": rid, "waypoint": hit, "waypoints": wps}
 
 
 # Fields OWNED by other tabs / built up over prep — a re-ingested draft (e.g. the SIs landing
