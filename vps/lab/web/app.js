@@ -2320,7 +2320,7 @@ function renderOptResult(r) {
         <div><b>${r.total_direct_nm}</b><span>nm direct</span></div>
         <div><b>${r.total_tacks}</b><span>tacks/gybes</span></div>
         ${r.total_peels != null ? `<div title="Sail changes on the route. Skips a change when it doesn't pay."><b>${r.total_peels}</b><span>sail changes</span></div>` : ""}
-        <div title="Do the weather models agree? Why this route says where they don't."><b class="conf ${confCls}">${typeof RouteWhy !== "undefined" ? esc(RouteWhy.confidenceWord(r)) : conf == null ? "—" : conf}</b><span>models</span></div>
+        <div title="Do the weather models agree? Why this route says where they don't."><b class="conf ${typeof RouteWhy !== "undefined" ? RouteWhy.confidenceClass(r) : confCls}">${typeof RouteWhy !== "undefined" ? esc(RouteWhy.confidenceWord(r)) : conf == null ? "—" : conf}</b><span>models</span></div>
         <div><b class="conf ${covCls}">${cov == null ? "—" : Math.round(cov * 100) + "%"}</b><span>wind data</span></div>
         ${optCurrentStat(r)}
         ${optRealizedStat(r)}

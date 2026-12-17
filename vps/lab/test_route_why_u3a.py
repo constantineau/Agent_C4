@@ -39,10 +39,10 @@ fresh = json.loads(json.dumps(RF.trimmed(RF.build())))   # through JSON, as the 
 saved = json.load(open(RF.FIXTURE))
 
 print("1. the committed fixture is a real optimizer result:")
-legs = lambda r: [(lg["to"], lg["point_of_sail"], (lg.get("wind") or {}).get("confidence"))  # noqa: E731
-                  for lg in r["legs"]]
+legs = lambda r: [(lg["to"], lg["point_of_sail"], (lg.get("wind") or {}).get("confidence"),  # noqa: E731
+                   (lg.get("wind") or {}).get("models")) for lg in r["legs"]]
 check("legs: names, points of sail and model agreement match a fresh run", legs(fresh) == legs(saved))
-for key in ("route_confidence", "min_confidence", "wind_coverage", "complete", "forecast_end",
+for key in ("route_confidence", "min_confidence", "wind_coverage", "held", "complete", "forecast_end",
             "limits", "start_epoch", "finish_epoch", "run_id", "race_id"):
     check(f"{key} matches", fresh.get(key) == saved.get(key))
 check("windfield.models match", fresh["windfield"]["models"] == saved["windfield"]["models"])
@@ -67,12 +67,31 @@ check("all five route checks, each with a state",
 check("the limits summary is there (a boat limit was set)", fresh["limits"]["set"] == {"max_tws_up_kn": 30.0})
 check("steps carry the time the slider moves to", all("t" in s for s in fresh["steps"]))
 
+print("2b. Codex on #549, the second real run (both forecasts start late, HRRR stops at 1.5 h):")
+gfresh = json.loads(json.dumps(RF.trimmed(RF.build("gaps"))))
+gsaved = json.load(open(RF.FIXTURE_GAPS))
+check("the gaps fixture matches a fresh run (legs, held, coverage, warnings)",
+      legs(gfresh) == legs(gsaved) and all(gfresh.get(k) == gsaved.get(k) for k in
+                                           ("held", "wind_coverage", "forecast_end", "warnings")))
+gw = [lg["wind"] for lg in gfresh["legs"]]
+check("legs on GFS alone carry models == 1 (and the 1.0 a lone sample gives)",
+      [w["models"] for w in gw][2:] == [1, 1] and all(w["confidence"] == 1.0 for w in gw[2:]))
+check("legs with both models carry models == 2", [w["models"] for w in gw][:2] == [2, 2])
+check("wind_coverage still counts the held start as covered (100%)", gfresh["wind_coverage"] == 1.0)
+check("held.start says how much of the route sailed before the forecast",
+      0 < gfresh["held"]["start"] < 1 and gfresh["held"]["end"] == 0.0)
+check("the split run has nothing held", fresh["held"] == {"start": 0.0, "end": 0.0})
+check("a fixed test wind (no model list) gives models None, not 0",
+      RF.O._leg_models(RF.F.steady(10, 0), [{"lat": 44.0, "lon": -82.0, "t": 0}]) is None)
+
 print("3. the page:")
 app = read("app.js")
 render = app[app.index("function renderOptResult("):app.index("function optLegRow(")]
 check("Why this route sits in the Route rail", "RouteWhy.paneHtml(r, Date.now() / 1000)" in render)
 check("the stats tile says the confidence in a word, not 0.73",
       "RouteWhy.confidenceWord(r)" in render and "confidence (low" not in render)
+check("the tile's colour comes from the same verdict as its word (Codex on #549)",
+      'class="conf ${typeof RouteWhy !== "undefined" ? RouteWhy.confidenceClass(r) : confCls}"' in render)
 check("the route's safety panel leaves the check pills to Why this route",
       re.search(r'safetyPanel\(r\.safety, "route", \{[^}]*\}, \{ checks: typeof RouteWhy === "undefined" \}\)',
                 render))

@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const RW = require(path.join(here, "..", "..", "vps", "lab", "web", "routewhy.js"));
 const REAL = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a.json"), "utf8"));
 const T0 = REAL.start_epoch;                     // 2027-01-15 08:00Z
+const GAPS = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a_gaps.json"), "utf8"));
 const clone = () => JSON.parse(JSON.stringify(REAL));
 
 test("the real result: models split on the second beat and the second run, by name", () => {
@@ -35,7 +36,7 @@ test("leg names count by point of sail; a lone one is just 'the reach'", () => {
 test("every leg agreeing, partly agreeing, one model, no figure", () => {
   const r = clone();
   r.legs.forEach((l) => { l.wind.confidence = 0.9; });
-  assert.deepEqual(RW.confidence(r), { level: "ok", text: "Models agree on every leg." });
+  assert.deepEqual(RW.confidence(r), { level: "ok", word: "Agree", text: "Models agree on every leg.", more: "" });
   assert.equal(RW.confidenceWord(r), "Agree");
   r.legs[2].wind.confidence = 0.5;
   assert.equal(RW.confidence(r).text, "Models partly agree on the second beat (to M3).");
@@ -121,4 +122,72 @@ test("the pane escapes what it shows", () => {
   r.safety.checks[0].texts = ['Land <script>'];
   const html = RW.paneHtml(r, T0);
   assert.ok(!html.includes("<b>x</b>") && !html.includes("<script>"));
+});
+
+// ---- Codex on #549 ---------------------------------------------------------------------------
+test("real run, HRRR stops partway: legs on GFS alone are 'one model', never 'agree'", () => {
+  // the optimizer gives those legs confidence 1.0: one sample has nothing to disagree with
+  assert.deepEqual(GAPS.legs.map((l) => [l.wind.models, l.wind.confidence]), [[2, 0.93], [2, 0.93], [1, 1], [1, 1]]);
+  const c = RW.confidence(GAPS);
+  assert.equal(c.level, "watch");
+  assert.equal(c.word, "One model");
+  assert.equal(c.text, "Only one model on the second beat (to M3) and the second run (to Finish). Nothing to check it against.");
+  assert.equal(c.more, "Models agree on the other legs.");
+  assert.equal(RW.confidenceClass(GAPS), "warn");
+  assert.doesNotMatch(RW.paneHtml(GAPS, T0), /Models agree on every leg/);
+});
+
+test("a one-model leg beside a split one is said too; a leg with no figure is said", () => {
+  const r = clone();
+  r.legs[0].wind.models = 1;
+  const c = RW.confidence(r);
+  assert.equal(c.text, "Models split on the second beat (to M3) and the second run (to Finish).");
+  assert.equal(c.more, "Only one model on the first beat (to M1). Nothing to check it against.");
+  const u = clone();
+  u.legs.forEach((l) => { l.wind.confidence = 0.9; });
+  u.legs[1].wind = null;
+  assert.equal(RW.confidence(u).text, "Models agree where there is a figure.");
+  assert.equal(RW.confidence(u).more, "No agreement figure for the first run (to M2).");
+  assert.notEqual(RW.confidence(u).level, "ok");
+});
+
+test("a result from before the per-leg model count never says 'every leg'", () => {
+  const r = clone();
+  r.legs.forEach((l) => { l.wind.confidence = 0.9; delete l.wind.models; });
+  const c = RW.confidence(r);
+  assert.equal(c.level, "watch");
+  assert.equal(c.text, "Models agree.");
+  assert.match(c.more, /Run it again/);
+});
+
+test("the stats tile's colour comes from the same verdict as its word", () => {
+  assert.deepEqual([RW.confidenceWord(REAL), RW.confidenceClass(REAL)], ["Split", "warn"]);
+  // the average (0.58) would have been near-green; the worst leg decides
+  const r = clone();
+  r.route_confidence = 0.9;
+  assert.equal(RW.confidenceClass(r), "warn");
+  r.legs.forEach((l) => { l.wind.confidence = 0.9; });
+  assert.deepEqual([RW.confidenceWord(r), RW.confidenceClass(r)], ["Agree", "ok"]);
+});
+
+test("real run, forecast starts after the gun: coverage fails though wind_coverage says 100%", () => {
+  assert.equal(GAPS.wind_coverage, 1);
+  assert.equal(GAPS.forecast_end, null);
+  assert.ok(GAPS.held.start > 0);
+  const cov = RW.checks(GAPS).find((c) => c.id === "coverage");
+  assert.equal(cov.state, "act");
+  assert.equal(cov.text, `Forecast starts after the gun: the first ${Math.round(GAPS.held.start * 100)}% of the route uses the first forecast hour, held.`);
+});
+
+test("held end without a forecast_end, and an old result with only the warning", () => {
+  const r = clone();
+  r.held = { start: 0, end: 0.2 };
+  assert.deepEqual(RW.checks(r).filter((c) => c.id === "coverage").map((c) => [c.state, c.text]),
+    [["act", "Past the forecast's end for 20% of the route: the last hour is held."]]);
+  const old = clone();
+  delete old.held;
+  old.warnings = ["Forecast starts after the gun: first hours use the first forecast."];
+  assert.equal(RW.checks(old).find((c) => c.id === "coverage").text,
+    "Forecast starts after the gun: the start uses the first forecast hour, held.");
+  assert.equal(RW.checks(REAL).find((c) => c.id === "coverage").state, "ok");   // nothing held
 });

@@ -5,8 +5,9 @@
    2. Which model runs it used, and how old each run is (windfield.models).
    3. The checks it passed or failed: the route checks (safety.checks, #405), the wind and wave
       limits (limits, #474) and how much of the route the forecast covers (wind_coverage,
-      forecast_end, complete).
-   Everything is read from the optimizer result as it comes back; nothing new from the server.
+      held, forecast_end, complete).
+   Two small optimizer fields feed it: legs[].wind.models (the fewest models giving wind on the
+   leg) and held ({start, end}: the share of the route sailed on a held edge frame).
    Plain functions, no DOM: node tests load this file (tools/lab-web/route_why.test.mjs).
    app.js's renderOptResult puts RouteWhy.paneHtml(r, now) in the Route rail. */
 "use strict";
@@ -46,34 +47,56 @@ const RouteWhy = (function () {
       m && m.model && !m.note && !m.skipped && (m.frames == null || m.frames > 0));
   }
 
-  // {level: ok|watch|na, text, more?}: the confidence in words
+  // {level: ok|watch|na, word, text, more}: the confidence in words. A leg's agreement counts only
+  // where two or more models gave wind all along it (wind.models, U3a): one model has nothing to
+  // disagree with, so its 1.0 is never "agree". A leg with no figure is said, never skipped.
   function confidence(r) {
     const legs = (r && r.legs) || [];
-    const n = usedModels(r).length;
-    if (n === 1) {
-      return { level: "watch", text: "One model only. Nothing to check it against." };
+    if (usedModels(r).length === 1) {
+      return { level: "watch", word: "One model", text: "One model only. Nothing to check it against.", more: "" };
     }
-    const scored = legs.map((l, i) => ({ i, c: l && l.wind ? l.wind.confidence : null }))
-      .filter((x) => x.c != null && isFinite(x.c));
-    if (!scored.length) return { level: "na", text: "No model agreement for this route." };
     const names = legNames(legs);
+    const legacy = !legs.some((l) => l && l.wind && l.wind.models != null);   // a result from before U3a
+    const one = [], unknown = [], scored = [];
+    legs.forEach((l, i) => {
+      const w = l && l.wind, c = w ? w.confidence : null;
+      if (w && w.models === 1) one.push(names[i]);
+      else if (c == null || !isFinite(c) || (w.models != null && w.models < 1)) unknown.push(names[i]);
+      else scored.push({ i, c });
+    });
+    if (!scored.length && !one.length) {
+      return { level: "na", word: "—", text: "No model agreement for this route.", more: "" };
+    }
     const split = scored.filter((x) => x.c < SPLIT).map((x) => names[x.i]);
     const part = scored.filter((x) => x.c >= SPLIT && x.c < AGREE).map((x) => names[x.i]);
-    if (!split.length && !part.length) return { level: "ok", text: "Models agree on every leg." };
+    const extra = [];
+    if (one.length) extra.push("Only one model on " + joinAnd(one) + ". Nothing to check it against.");
+    if (unknown.length) extra.push("No agreement figure for " + joinAnd(unknown) + ".");
     if (split.length) {
-      return { level: "watch", text: "Models split on " + joinAnd(split) + ".",
-        more: part.length ? "They partly agree on " + joinAnd(part) + "." : "" };
+      if (part.length) extra.unshift("They partly agree on " + joinAnd(part) + ".");
+      return { level: "watch", word: "Split", text: "Models split on " + joinAnd(split) + ".", more: extra.join(" ") };
     }
-    return { level: "watch", text: "Models partly agree on " + joinAnd(part) + "." };
+    if (part.length) {
+      return { level: "watch", word: "Partly", text: "Models partly agree on " + joinAnd(part) + ".", more: extra.join(" ") };
+    }
+    if (one.length) {
+      return { level: "watch", word: "One model", text: extra.shift(),
+        more: [scored.length ? "Models agree on the other legs." : ""].concat(extra).filter(Boolean).join(" ") };
+    }
+    if (unknown.length) {
+      return { level: "watch", word: "Partly", text: "Models agree where there is a figure.", more: extra.join(" ") };
+    }
+    if (legacy) {
+      return { level: "watch", word: "Agree", text: "Models agree.",
+        more: "This route doesn't say how many models cover each leg. Run it again to check." };
+    }
+    return { level: "ok", word: "Agree", text: "Models agree on every leg.", more: "" };
   }
 
-  // one word for the stats tile
-  function confidenceWord(r) {
-    const c = confidence(r);
-    if (c.level === "ok") return "Agree";
-    if (c.level === "na") return "—";
-    if (/^One model/.test(c.text)) return "One model";
-    return /split/.test(c.text) ? "Split" : "Partly";
+  // one word for the stats tile, and its colour class (the same verdict: never a green "Split")
+  function confidenceWord(r) { return confidence(r).word; }
+  function confidenceClass(r) {
+    return { ok: "ok", watch: "warn", na: "" }[confidence(r).level] || "";
   }
 
   // GRIB cycles read "2027-01-15 06Z"; an Open-Meteo run is words (no age)
@@ -133,11 +156,21 @@ const RouteWhy = (function () {
         text: notes || "Route stays inside them." });
     }
     // how much of the route the forecast covers
+    // wind_coverage counts a held edge frame as covered: `held` (U3a) says how much was held
     const cov = r && r.wind_coverage;
+    const held = (r && r.held) || {};
+    const hs = +held.start || 0, he = +held.end || 0;
+    const lateWarn = ((r && r.warnings) || []).some((w) => /^Forecast starts after the gun/.test(w));
+    const pctOf = (x) => Math.max(1, Math.round(x * 100));
     let cs = "na", ct = "Not known.";
     if (r && r.complete === false) { cs = "act"; ct = "Route doesn't reach the finish."; }
     else if (r && r.forecast_end && r.forecast_end.hours_short != null) {
       cs = "act"; ct = "Forecast ends " + r.forecast_end.hours_short + " h before the finish.";
+    } else if (he > 0) {
+      cs = "act"; ct = "Past the forecast's end for " + pctOf(he) + "% of the route: the last hour is held.";
+    } else if (hs > 0 || lateWarn) {
+      cs = "act"; ct = "Forecast starts after the gun: " + (hs > 0 ? "the first " + pctOf(hs) + "% of the route" : "the start")
+        + " uses the first forecast hour, held.";
     } else if (cov != null && isFinite(cov)) {
       const pct = Math.round(cov * 100);
       cs = cov >= 0.9 ? "ok" : cov >= 0.6 ? "watch" : "act";
@@ -178,7 +211,7 @@ const RouteWhy = (function () {
     </details>`;
   }
 
-  return { AGREE, SPLIT, legNames, usedModels, confidence, confidenceWord, cycleEpoch, models,
+  return { AGREE, SPLIT, legNames, usedModels, confidence, confidenceWord, confidenceClass, cycleEpoch, models,
     checks, checksSummary, paneHtml };
 })();
 

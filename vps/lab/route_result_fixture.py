@@ -3,11 +3,14 @@ real WindField with two models that agree for the first beat and run, then split
 beat. Nothing here is hand-written route data: what the tests read is what `optimize_course`
 returns (plus the `run_id` and `race_id` the /api/optimize job adds).
 
-`build()` runs it (lab image: numpy). `trimmed(r)` keeps what the route panes read and drops the
+`build()` runs it (lab image: numpy). `build("gaps")` is the second case: both forecasts start
+half an hour after the gun (the first minutes sail on a held frame) and HRRR stops after 1.5 h,
+so the later legs have one model only (confidence 1.0, nothing to agree with). `trimmed(r)` keeps what the route panes read and drops the
 big grids, so the JSON fixture the node tests load stays small:
     tools/lab-web/fixtures/route_result_u3a.json
-Regenerate it (lab image) with:
+Regenerate them (lab image) with:
     python3 /repo/vps/lab/route_result_fixture.py > tools/lab-web/fixtures/route_result_u3a.json
+    python3 /repo/vps/lab/route_result_fixture.py gaps > tools/lab-web/fixtures/route_result_u3a_gaps.json
 test_route_why_u3a.py checks the committed file still has the shape a fresh run has."""
 import json
 import math
@@ -30,7 +33,9 @@ LAT = np.arange(F.LAT0 - 0.5, F.LAT0 + 0.51, 0.25)
 LON = np.arange(F.LON0 - 0.5, F.LON0 + 0.51, 0.25)
 BBOX = (float(LAT[-1]), float(LAT[0]), float(LON[0]), float(LON[-1]))
 SPLIT_H = 1.0               # the models part ways an hour in: the second beat is the split one
-FIXTURE = os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures", "route_result_u3a.json")
+FIXTURES = os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures")
+FIXTURE = os.path.join(FIXTURES, "route_result_u3a.json")
+FIXTURE_GAPS = os.path.join(FIXTURES, "route_result_u3a_gaps.json")
 
 # windward-leeward twice: beat, run, beat, run (3 nm legs)
 TOP = (F.LAT0 + 0.05, F.LON0)
@@ -44,9 +49,9 @@ def _uv(tws_kn, twd):
     return -s * math.sin(r), -s * math.cos(r)
 
 
-def _series(model, hours, wind_of_h):
+def _series(model, hours, wind_of_h, from_h=0.0):
     out = []
-    for k in range(hours * 4 + 1):           # a frame every 15 min
+    for k in range(int(from_h * 4), int(hours * 4) + 1):     # a frame every 15 min
         h = k / 4.0
         u, v = _uv(*wind_of_h(h))
         out.append(grib.GribFrame(model, "det", T0 + h * H, LAT, LON,
@@ -72,9 +77,18 @@ def field(hours=6):
     return WindField({("gfs", "det"): gfs, ("hrrr", "det"): hrrr}, meta, BBOX, T0, T0 + hours * H)
 
 
-def build():
+def field_gaps(hours=6):
+    """Both start 30 min after the gun; HRRR stops at 1.5 h. GFS alone after that."""
+    gfs = _series("gfs", hours, lambda h: (12.0, 0.0), from_h=0.5)
+    hrrr = _series("hrrr", 1.5, lambda h: (12.0, 10.0), from_h=0.5)
+    meta = [_meta("gfs", 8, len(gfs)), _meta("hrrr", 2, len(hrrr))]
+    return WindField({("gfs", "det"): gfs, ("hrrr", "det"): hrrr}, meta, BBOX, T0, T0 + hours * H)
+
+
+def build(case="split"):
     P = F.polar("keelboat")
-    r = O.optimize_course(COURSE, "c", T0, field(), polar=P, avoid=False, time_budget_s=300,
+    wf = field_gaps() if case == "gaps" else field()
+    r = O.optimize_course(COURSE, "c", T0, wf, polar=P, avoid=False, time_budget_s=300,
                           emit_exploration=False, steps=True,
                           route_limits={"max_tws_up_kn": 30})
     r["race_id"] = COURSE["race_id"]          # the /api/optimize job adds these two
@@ -84,7 +98,7 @@ def build():
 
 KEEP = ("available", "course_id", "race_id", "run_id", "safety", "start_epoch", "finish_epoch",
         "total_minutes", "total_hours", "total_sailed_nm", "total_direct_nm", "total_tacks",
-        "route_confidence", "min_confidence", "wind_coverage", "degraded", "forecast_end",
+        "route_confidence", "min_confidence", "wind_coverage", "held", "degraded", "forecast_end",
         "complete", "incomplete", "warnings", "data", "legs", "leg_end_idx", "path", "steps",
         "windfield", "limits", "marks")
 
@@ -97,5 +111,6 @@ def trimmed(r):
 
 
 if __name__ == "__main__":
-    json.dump(trimmed(build()), sys.stdout, indent=1, sort_keys=True)
+    json.dump(trimmed(build(sys.argv[1] if len(sys.argv) > 1 else "split")), sys.stdout, indent=1,
+              sort_keys=True)
     sys.stdout.write("\n")
