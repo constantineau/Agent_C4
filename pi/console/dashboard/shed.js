@@ -16,8 +16,11 @@
   "use strict";
 
   const CAUSE = { memory: "GPU low on memory.", heat: "GPU hot.", power: "GPU short of power." };
-  const WHAT = { 1: "Boat Agent paused.", 2: "Boat Agent and forecast chart paused.",
-    3: "Boat Agent, forecast chart and re-route paused." };
+  /* alerts (collision watch, callouts) keep running at every level; only the Boat Agent's
+     written notes, forecast-chart updates and new re-route runs stop */
+  const WHAT = { 1: "Boat Agent notes paused. Alerts on.",
+    2: "Boat Agent notes and forecast updates paused. Alerts on.",
+    3: "Boat Agent notes, forecast updates, re-route paused. Alerts on." };
 
   /* the live shed level from a /health answer, or 0 (nothing shed, or nothing known) */
   function level(health) {

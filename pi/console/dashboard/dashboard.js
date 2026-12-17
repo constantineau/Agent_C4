@@ -2849,9 +2849,9 @@
     const st = b.stale ? "na" : b.status === "danger" ? "act" : b.status === "warn" ? "watch" : "ok";
     const rows = [
       b.stale ? ["last reading", (b.volts_last != null ? Number(b.volts_last).toFixed(2) + " V " : "— ") + deadAge(b.age_s || 0), "no fresh reading"]
-        : ["now", b.volts != null ? b.volts.toFixed(2) + " V" : "—", "5-min average"],
+        : ["now", b.volts != null ? b.volts.toFixed(2) + " V" : "—", "5-min smoothed"],
       ["status uses", b.volts_decided != null ? b.volts_decided.toFixed(2) + " V" : "—",
-       r0(b.sustain_min) + "-min average"],
+       r0(b.sustain_min) + "-min smoothed"],
       ["last sample", b.volts_last != null ? b.volts_last + " V" : "—", "raw"],
       ["lowest", b.volts_min != null ? b.volts_min + " V" : "—",
        "in the last " + r0(b.window_min) + " min"],

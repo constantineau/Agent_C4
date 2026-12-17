@@ -160,7 +160,7 @@ def main():
           and guard.read_state(path, now=5100)["guard"] == "stale")
     guard.write_state({"level": 1, "cause": "heat", "updated": 5000.0}, path)
     check("level 1 → only narration paused",
-          guard.paused("narration", path, now=5001) == "Boat Agent paused: GPU running hot."
+          guard.paused("narration", path, now=5001) == "Boat Agent notes paused: GPU running hot."
           and guard.paused("plume", path, now=5001) is None
           and guard.paused("reroute", path, now=5001) is None)
     with open(path, "w") as f:

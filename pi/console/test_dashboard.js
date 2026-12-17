@@ -613,7 +613,7 @@ test("#295 shedding: one plain line under the top bar; the Re-route offer sees t
     : Promise.reject(new Error("down")));
   await T.D.fetchCopilotHealth();
   const el = T.ctx.document.getElementById("shedWarn");
-  ok(el.hidden === false && el.textContent === "GPU low on memory. Boat Agent, forecast chart and re-route paused.",
+  ok(el.hidden === false && el.textContent === "GPU low on memory. Boat Agent notes, forecast updates, re-route paused. Alerts on.",
     "line: " + el.hidden + " " + el.textContent);
   T.D.App.rtPress = { phase: "paused", engine: "orin", at: T.now() - 1000, armAt: 0, until: T.now() + 60000,
     detail: "Re-route paused: GPU low on memory." };
@@ -652,7 +652,7 @@ test("#295 overlapping health polls: an older one finishing late doesn't hide th
   await T.D.fetchCopilotHealth();
   failOld(); await a;
   const el = T.ctx.document.getElementById("shedWarn");
-  ok(el.hidden === false && el.textContent === "GPU hot. Boat Agent, forecast chart and re-route paused.", "line: " + el.textContent);
+  ok(el.hidden === false && el.textContent === "GPU hot. Boat Agent notes, forecast updates, re-route paused. Alerts on.", "line: " + el.textContent);
 });
 test("#295 no Orin / no copilot (any boat): no line, no error", async () => {
   const T = load();
