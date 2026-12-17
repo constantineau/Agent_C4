@@ -284,10 +284,17 @@ function vsResults(s) {
     ${notes}
     <div class="t-sm mt-6 muted">A race within 30 nm uses these weights. Venue key ${esc(s.key)}.</div>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      ${typeof ChartTools !== "undefined" ? `<button class="ghost" onclick="vsShowOnChart()">Show on chart</button>` : ""}
       <button class="ghost" onclick="vsRerun()">Run again</button>
       <button class="ghost" onclick="vsDelete('${attr(s.key)}')">Delete</button></div>
   </div>
   ${vsClimate(r.climate || [])}`;
+}
+
+// The study on the chart (#388, charttools.js): its area, its stations and each one's usual wind.
+function vsShowOnChart() {
+  if (typeof ChartTools === "undefined" || !Vs.open) return;
+  ChartTools.showStudy(ChartTools.venueLayer(Vs.open));
 }
 
 /* What the wind is usually like: a rose (share of hours by direction, stacked by speed — one hue,

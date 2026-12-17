@@ -62,6 +62,12 @@ the Lab's course plus the crew's edits (skip to a mark, finish at a mark, change
 Every re-route names the revision it sailed. `course_revision` in the RaceDefinition.
 _Avoid_: course version, course update
 
+**Chart waypoint**:
+A point the team puts on the Lab chart for a race (a shoal to check, a turn to look at),
+with a name. Kept per race (`waypoints` in the RaceDefinition), never a course mark: the
+router, the course hash and the boat don't read it. Its own write changes it, no other save.
+_Avoid_: user mark, custom mark
+
 ### Live signals (the executor stack)
 
 **Deviation**:

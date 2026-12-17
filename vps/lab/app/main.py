@@ -12,6 +12,7 @@ the dual-input ingestion (auto-find URL / paste-link / upload PDF → Opus extra
 import contextlib
 import datetime
 import json
+import math
 import os
 import re
 import threading
@@ -2414,6 +2415,8 @@ async def save_race(body: dict):
     definition = (body or {}).get("definition") or body
     if not definition.get("race_id"):
         return JSONResponse({"detail": "definition.race_id required"}, status_code=400)
+    if (body or {}).get("only") == "waypoints":
+        return _save_waypoints(definition)
     report = {}
     rid = _write_race(definition, draft=bool((body or {}).get("draft")), report=report)
     errors, warnings = race_def.validate(definition)
@@ -2422,6 +2425,60 @@ async def save_race(body: dict):
     if report.get("rating_fixes"):
         out["rating_fixes"] = report["rating_fixes"]
     return out
+
+
+# The race's own chart waypoints (#388): [{id, name, lat, lon}], added on the chart. Not course
+# marks: the router and the boat never read them. A save with {"only": "waypoints"} changes them
+# and nothing else; every other save keeps the stored ones (see _write_race).
+MAX_WAYPOINTS = 200
+WAYPOINT_NAME_MAX = 40
+
+
+def clean_waypoints(rows):
+    """(clean list, error or None). Longitude goes to -180..180 (a chart panned past the dateline);
+    a blank name gets "WP n"; ids are kept (a new one is made when missing or repeated)."""
+    if not isinstance(rows, list):
+        return None, "waypoints must be a list."
+    if len(rows) > MAX_WAYPOINTS:
+        return None, f"{MAX_WAYPOINTS} waypoints at most."
+    out, seen = [], set()
+    for i, w in enumerate(rows):
+        if not isinstance(w, dict):
+            return None, f"Waypoint {i + 1} is not a point."
+        try:
+            lat, lon = float(w.get("lat")), float(w.get("lon"))
+        except (TypeError, ValueError):
+            return None, f"Waypoint {i + 1} has no position."
+        if not (math.isfinite(lat) and math.isfinite(lon)) or abs(lat) > 90:
+            return None, f"Waypoint {i + 1} is off the map."
+        lon = ((lon + 180.0) % 360.0) - 180.0
+        name = re.sub(r"\s+", " ", str(w.get("name") or "")).strip()[:WAYPOINT_NAME_MAX] or f"WP {i + 1}"
+        wid = re.sub(r"[^A-Za-z0-9_-]", "", str(w.get("id") or ""))[:24]
+        if not wid or wid in seen:
+            wid = f"wp{i + 1}"
+            while wid in seen:
+                wid += "x"
+        seen.add(wid)
+        out.append({"id": wid, "name": name, "lat": round(lat, 6), "lon": round(lon, 6)})
+    return out, None
+
+
+def _save_waypoints(definition):
+    """POST /api/races {definition: {race_id, waypoints}, only: "waypoints"}: the stored race with
+    just its waypoints replaced. The rest of what was sent is ignored."""
+    rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
+    d = store.get_race(rid)
+    if not d:
+        return JSONResponse({"detail": "unknown race"}, status_code=404)
+    wps, err = clean_waypoints(definition.get("waypoints"))
+    if err:
+        return JSONResponse({"detail": err}, status_code=422)
+    if wps:
+        d["waypoints"] = wps
+    else:
+        d.pop("waypoints", None)
+    _write_race(d, waypoints=True)
+    return {"saved": True, "race_id": rid, "waypoints": wps}
 
 
 # Fields OWNED by other tabs / built up over prep — a re-ingested draft (e.g. the SIs landing
@@ -2486,7 +2543,7 @@ def _keep_rating_config(definition, prior):
 
 
 def _write_race(definition, draft=False, overrides=False, report=None, stations=False,
-                limits=False, sail_chart=False):
+                limits=False, sail_chart=False, waypoints=False):
     """Persist a RaceDefinition. A preserved field is restored from the stored copy when the save
     omits the key, or — for a re-ingest `draft` only — sends it empty. An ordinary save that sends
     an empty value (the user cleared the notes / emptied the roster) is stored as sent.
@@ -2497,12 +2554,12 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 
     The race's weather-station picks (`stations`) work the same way: only the stations route
     (`stations=True`) changes them, so a re-ingest or another tab's save keeps them. So do the
-    race's wind + wave limits (#474, `limits=True`) and its locked sail chart (#501,
-    `sail_chart=True`)."""
+    race's wind + wave limits (#474, `limits=True`), its locked sail chart (#501,
+    `sail_chart=True`) and its chart waypoints (#388, `waypoints=True`)."""
     rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
     prior = store.get_race(rid)
     for key, mine in (("stations", stations), ("route_limits", limits),
-                      ("sail_chart", sail_chart)):
+                      ("sail_chart", sail_chart), ("waypoints", waypoints)):
         if not mine:
             if (prior or {}).get(key):
                 definition[key] = prior[key]
