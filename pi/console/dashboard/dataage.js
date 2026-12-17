@@ -49,12 +49,14 @@
     if (pollMs === Infinity) return { state: "none", why: "link", ms: Infinity, text: "no data", say: "No data." };
     const p = num(pollMs) ? Math.max(0, pollMs) : 0;
     let ms = p, why = "link", state = pollOld ? "old" : "ok";
+    // A late or dead channel makes the tile old (or dead) whatever the other ages are: a 3 s late
+    // GPS under a 6 s poll is still late. The age shown is the oldest of the tile's inputs; `why`
+    // stays "link" when the link already held the value, else "sensor".
     for (const x of sensors || []) {
       const a = x.ms;
-      if (x.state === "dead") { if (state !== "dead" || a > ms) { state = "dead"; why = "sensor"; ms = a; } continue; }
-      if (state === "dead") continue;
-      if (x.state === "late" && a >= ms) { state = "old"; why = "sensor"; ms = a; }
-      else if (a > ms && state === "ok") ms = a;
+      if (x.state === "dead") { state = "dead"; why = "sensor"; ms = Math.max(ms, a); continue; }
+      if (a > ms) ms = a;
+      if (x.state === "late" && state !== "dead") { if (state === "ok") why = "sensor"; state = "old"; }
     }
     const t = short(ms);
     if (state === "ok") return { state: state, why: why, ms: ms, text: t, say: "Updated " + t + " ago." };

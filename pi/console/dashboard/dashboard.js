@@ -632,9 +632,16 @@
     if (!lt) { if (App.rrLine) { App.rrLine = null; drawChart(); } return; }
     const L = App.rrLine;
     if (L && L.id === lt.id) { L.old = !!lt.r.old_course; L.ageS = lt.r.age_s; L.at = App.rrAt; return; }
+    // a newer route than the one drawn: the old line goes NOW, so it is never shown under the new
+    // route's name while (or if) its own line can't be read
+    if (L) { App.rrLine = null; drawChart(true); }
     if (App.rrLineTry && App.rrLineTry.id === lt.id && Date.now() - App.rrLineTry.at < 30000) return;
     App.rrLineTry = { id: lt.id, at: Date.now() };
     const full = await fetchJSON(lt.src === "pi" ? "/reoptimize" : "/reroute", 12000);
+    // generation guard: by the time the read lands the poll may report a newer route (or none);
+    // an older read must never overwrite it
+    const now = rrLatest();
+    if (!now || now.id !== lt.id) return;
     const r = full && (lt.src === "pi" ? full : full.result);
     const pts = r && (lt.src === "pi" ? r.path : r.points);
     if (!Array.isArray(pts) || pts.length < 2) return;

@@ -41,6 +41,7 @@
   --ok: #1f6fae; --watch: #a86f00; --act: #c04018; --na: #8794a1;
   --ok-fill: rgba(31,111,174,.12); --watch-fill: rgba(168,111,0,.14); --act-fill: rgba(192,64,24,.16);
   --own: #8a5a00;   /* our boat on lists + map labels */
+  --chart-current: #6a3fb0;   /* laylines with current on the console chart: not red (red = act) */
   --shadow: 0 2px 10px rgba(25,45,65,.16);
   --scrim: rgba(12,17,22,.45);
 }
@@ -54,6 +55,7 @@
   --ok: #5aa9e6; --watch: #f4b740; --act: #ff5a4a; --na: #6b7f8f;
   --ok-fill: rgba(90,169,230,.14); --watch-fill: rgba(244,183,64,.14); --act-fill: rgba(255,90,74,.16);
   --own: #f4b740;
+  --chart-current: #c39bf0;
   --shadow: 0 1px 2px rgba(0,0,0,.25);
   --scrim: rgba(0,0,0,.6);
 }
@@ -67,6 +69,7 @@
   --ok: #9e4040; --watch: #ff9a3a; --act: #ffe7dd; --na: #5a2a2a;
   --ok-fill: rgba(158,64,64,.18); --watch-fill: rgba(255,154,58,.22); --act-fill: rgba(255,231,221,.16);
   --own: #ffb38a;
+  --chart-current: #ffcf7a;   /* bright, unlike the dim dashed plain lines; act is near-white */
   --shadow: none;
   --scrim: rgba(0,0,0,.7);
 }

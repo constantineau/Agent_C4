@@ -248,13 +248,16 @@ async function main() {
               // (longer than the poll), never a fixed time; a miss is reported by the tap below
               await page.waitForSelector("#sbChart:not([hidden])", { state: "visible", timeout: 12000 }).catch(() => {});
             }
+            let routeProblem = null;
             if (state.route) {
               const frame = await (await fetch(`${replay.url}/replay/frame?i=${mo.index}`)).json();
               const extra = routeExtras(frame);
-              if (extra) {
+              if (!extra) routeProblem = { check: "chart", what: "no position or next mark in this frame: no route to draw" };
+              else {
                 await pushFrame(page, mo.index, extra);
                 // the console reads /reroute on its own ~10 s timer, then the route's line once
-                await page.waitForSelector("#rchMap .rc-route", { timeout: 20000 }).catch(() => {});
+                const shown = await page.waitForSelector("#rchMap .rc-route", { timeout: 20000 }).then(() => true, () => false);
+                if (!shown) routeProblem = { check: "chart", what: "the GPU route never appeared on the chart (20 s)" };
               }
               if (state.night) await setTheme(page, "NIGHT");
               await page.waitForTimeout(1200);
@@ -323,6 +326,7 @@ async function main() {
                 await page.waitForSelector("#rchMap .rc-route", { state: "detached", timeout: 20000 }).catch(() => {});
               }
             }
+            if (routeProblem) row.problems.push(routeProblem);
             row.problems.push(...errorProblems(errors), ...requestProblems(requests));
             errors = [];
             requests = [];

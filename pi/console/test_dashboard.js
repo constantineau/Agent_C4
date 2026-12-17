@@ -868,6 +868,36 @@ test("#391 the GPU's route line is read in full once per new route, never per po
   await T.D.syncRouteLine();
   ok(full === 2 && T.D.App.rrLine.id === "orin:j2", "a new route was not read");
 });
+test("Codex #552: a new route whose line can't be read takes the old line off (never shown under the new name)", async () => {
+  const T = load();
+  T.ctx.fetchImpl = (url) => (url === "/api/reroute" ? json({ result: { job_id: "j1", points: PTS391 } }) : Promise.reject(new Error("down")));
+  T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
+  await T.D.syncRouteLine();
+  ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j1", "first route");
+  T.ctx.fetchImpl = () => Promise.reject(new Error("down"));
+  T.D.App.rr = RR391("j2");
+  await T.D.syncRouteLine();
+  ok(T.D.App.rrLine === null, "j1's line still drawn as the new route: " + JSON.stringify(T.D.App.rrLine && T.D.App.rrLine.id));
+  ok(T.D.chartInputs("leg", 300, 200).route === null, "chart still gets a route");
+});
+test("Codex #552: an older read that lands late never overwrites a newer route (generation guard)", async () => {
+  const T = load();
+  let release;
+  T.ctx.fetchImpl = (url) => {
+    if (url !== "/api/reroute") return Promise.reject(new Error("down"));
+    const id = T.D.App.rr.result.job_id;
+    if (id === "j1") return new Promise((res) => { release = () => res({ ok: true, status: 200, json: () => Promise.resolve({ result: { job_id: "j1", points: PTS391 } }) }); });
+    return json({ result: { job_id: "j2", points: PTS391.slice(0, 2) } });
+  };
+  T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
+  const slow = T.D.syncRouteLine();          // j1's read hangs
+  await flush();
+  T.D.App.rr = RR391("j2");
+  await T.D.syncRouteLine();                // j2's read lands first
+  ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j2", "j2 not drawn");
+  release(); await slow; await flush();
+  ok(T.D.App.rrLine && T.D.App.rrLine.id === "orin:j2" && T.D.App.rrLine.points.length === 2, "the late j1 read overwrote j2: " + JSON.stringify(T.D.App.rrLine && T.D.App.rrLine.id));
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];

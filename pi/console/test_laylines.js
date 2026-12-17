@@ -42,7 +42,7 @@ test("current lines: solid, a different colour, along the ground bearings", () =
   const s = L.svg(LAY, [0, 0], 10);
   const g = [...s.matchAll(/<line class="ll-ground"[^>]*style="([^"]+)"/g)];
   ok(g.length === 2, "want 2 ground lines");
-  ok(!/dasharray/.test(g[0][1]) && /--act/.test(g[0][1]), "ground line style: " + g[0][1]);
+  ok(!/dasharray/.test(g[0][1]) && /--chart-current/.test(g[0][1]), "ground line style: " + g[0][1]);
 });
 
 test("no current: no solid lines, the legend says why", () => {
@@ -75,6 +75,11 @@ test("a rough current says so (#469)", () => {
 test("nothing to draw: empty", () => {
   ok(L.svg(null, [0, 0], 10) === "" && L.legend(null) === "", "drew without laylines");
   ok(L.svg(LAY, [NaN, 0], 10) === "", "drew at a bad point");
+});
+
+test("the current laylines are never red (red only means act, U1)", () => {
+  const s = L.svg(LAY, [100, 100], 100);
+  ok(/class="ll-ground"[^>]*stroke:var\(--chart-current\)/.test(s) && !/var\(--act\)/.test(s), "current line colour: " + s);
 });
 
 console.log(failed ? "FAILED" : "ALL OK");

@@ -65,5 +65,15 @@ test("the link held longer than a late sensor: the link's age and why", () => {
   ok(a.state === "old" && a.why === "link" && a.text === "1 min old", JSON.stringify(a));
 });
 
+test("Codex #552: a late channel is old even when a poll age is larger (3 s late GPS, 6 s poll)", () => {
+  const a = DA.of(6000, false, [{ ch: "lat", ms: 3000, state: "late" }, { ch: "lon", ms: 1000, state: "ok" }]);
+  ok(a.state === "old" && a.why === "sensor" && a.text === "6 s old" && /Sensor late/.test(a.say), JSON.stringify(a));
+});
+
+test("a dead channel shows the oldest age it has, not a smaller poll's", () => {
+  const a = DA.of(9000, false, [{ ch: "lat", ms: 4000, state: "dead" }]);
+  ok(a.state === "dead" && a.text === "9 s old", JSON.stringify(a));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

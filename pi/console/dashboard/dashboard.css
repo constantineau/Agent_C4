@@ -421,7 +421,7 @@ body {
 .rc-sw-plan { border-top-width:2.5px; }
 .rc-sw-plan-old { border-top:2px dashed var(--na); }
 .rc-sw-lay { border-top:2px dashed var(--text); opacity:.7; }
-.rc-sw-lay-cur { border-top:2px solid var(--act); }
+.rc-sw-lay-cur { border-top:3px solid var(--chart-current); }
 .rc-sw-wake { border-top:2px dotted var(--muted); }
 .rc-svg.rc-big { width:100%; height:auto; display:block; background:var(--panel2); border-radius:8px; }
 @media (orientation:portrait) {
