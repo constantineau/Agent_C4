@@ -154,16 +154,33 @@ const mediaLevel = (r) => ({ level: `MEDIA_RESOLUTION_${r.toUpperCase()}` });
  * as JSON. Stateless (store: false): each screen is its own call, so cost per screen is flat.
  */
 export class GeminiModel {
-  constructor({ apiKey, model, thinking = "low", resolution = "high" }) {
+  /**
+   * `apiKey` for the Developer API, or `vertex` ({project, location, token()}) for Vertex AI.
+   * A Vertex token lasts about an hour, so the client is rebuilt with a fresh one every 40 min.
+   */
+  constructor({ apiKey, vertex = null, model, thinking = "low", resolution = "high" }) {
     this.model = model;
     this.thinking = thinking;
     this.resolution = resolution;
     this.apiKey = apiKey;
+    this.vertex = vertex;
   }
   async client() {
-    if (!this._client) {
+    const stale = this.vertex && this._made && Date.now() - this._made > 40 * 60 * 1000;
+    if (!this._client || stale) {
       const { GoogleGenAI } = await import("@google/genai");
-      this._client = new GoogleGenAI({ apiKey: this.apiKey });
+      if (this.vertex) {
+        const { OAuth2Client } = await import("google-auth-library");
+        const auth = new OAuth2Client();
+        auth.setCredentials({ access_token: this.vertex.token() });
+        this._client = new GoogleGenAI({
+          vertexai: true, project: this.vertex.project, location: this.vertex.location,
+          googleAuthOptions: { authClient: auth },
+        });
+      } else {
+        this._client = new GoogleGenAI({ apiKey: this.apiKey });
+      }
+      this._made = Date.now();
     }
     return this._client;
   }

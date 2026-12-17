@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { capture, labToken, launchBrowser, startReplay } from "./capture.mjs";
 import { contextSummary, loadContext } from "./context.mjs";
-import { REPO_DIR, geminiKey, labPassword } from "./env.mjs";
+import { REPO_DIR, geminiKey, labPassword, vertexConfig, vertexToken } from "./env.mjs";
 import { REVIEW_OUT_MAX, estimateReview, estimateWalk } from "./estimate.mjs";
 import { FindingsError, numberFindings, parseFindings, reportMd } from "./findings.mjs";
 import { CostMeter, DEFAULT_MODEL, FakeModel, FakeWalker, GeminiModel, IMAGE_TOKENS, PRICES, budgetedCall, resolveModel, textTokens } from "./models.mjs";
@@ -113,13 +113,18 @@ async function main() {
     model = new FakeModel({ resolution: o.resolution });
     walker = new FakeWalker({ resolution: o.resolution });
   } else if (!o["capture-only"]) {
-    const apiKey = geminiKey();
-    if (!apiKey) throw new Error("no C4_GEMINI_API_KEY (export it or put it in the repo's .env); or use --dry-run");
+    // Vertex AI when C4_VERTEX_PROJECT is set (the Developer API refuses some server
+    // locations), else the Developer API key.
+    const vx = vertexConfig();
+    const vertex = vx ? { ...vx, token: () => vertexToken() } : null;
+    const apiKey = vertex ? undefined : geminiKey();
+    if (!vertex && !apiKey) throw new Error("no C4_VERTEX_PROJECT or C4_GEMINI_API_KEY (export it or put it in the repo's .env); or use --dry-run");
+    console.log(`  Gemini via ${vertex ? `Vertex AI (${vertex.location})` : "the Developer API"}`);
     const id = resolveModel(o.model);
     const tid = resolveModel(o["task-model"] ?? o.model);
     for (const m of new Set([id, tid])) if (!PRICES[m]) console.warn(`! ${m} is not in the price list; the cost is estimated at the strongest model's prices`);
-    model = new GeminiModel({ apiKey, model: id, thinking: o.thinking, resolution: o.resolution });
-    walker = new GeminiModel({ apiKey, model: tid, thinking: o["task-thinking"], resolution: o.resolution });
+    model = new GeminiModel({ apiKey, vertex, model: id, thinking: o.thinking, resolution: o.resolution });
+    walker = new GeminiModel({ apiKey, vertex, model: tid, thinking: o["task-thinking"], resolution: o.resolution });
   }
   const meter = new CostMeter(model?.model ?? "none", capUsd);
 
