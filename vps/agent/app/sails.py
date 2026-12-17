@@ -418,7 +418,7 @@ class _ChartCall:
             if best is not None:
                 return best
         z = next((z for z in self.guide if z["twa_min"] <= a <= z["twa_max"]), None)
-        return z["sail"] if z else None
+        return z["sail"] if z and str(z["sail"]).upper() not in self.gone else None
 
     def pick(self, a):
         """(sail, kind, allowed): kind as shared/chart_route.choose ("uncovered" / "unsailable"
@@ -491,6 +491,15 @@ def _next_on(zones, a_twa, cur):
             "ok": down.get("ok") or [down["sail"]]}
 
 
+def _change(out, to, rec, fit="wrong_angle"):
+    out.update(fit=fit, change_to=to, wrong_sail=True, in_range=False, recommendation=rec)
+
+
+def _keep(out, rec):
+    out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True,
+               recommendation=rec)
+
+
 def _with_chart(out, tws, twa, src=None):
     if not isinstance(out, dict) or not out.get("available") or tws is None or twa is None:
         return out
@@ -501,33 +510,64 @@ def _with_chart(out, tws, twa, src=None):
     from shared import sail_chart as SC
     a_twa = SC.fold(units.signed_twa(twa))
     call = _ChartCall(chart, tws, _chart_speeds(src), _out_of_service(), out.get("zones"))
+    # every judgement below is on the chart WITHOUT the sails out of service (as the router)
+    view = dict(chart, sails=[s for s in chart.get("sails") or []
+                              if str(s.get("name")).upper() not in call.gone])
     tol = _hold_tol()
     zones = call.zones(tol, src)
     pick, kind, allowed = call.pick(a_twa)
     crew = out.get("crew_sail")
-    on_chart = bool(crew) and any(str(s.get("name")).upper() == str(crew).upper()
-                                  for s in chart.get("sails") or [])
+    crew_out = bool(crew) and str(crew).upper() in call.gone
+    on_chart = bool(crew) and not crew_out and any(
+        str(s.get("name")).upper() == str(crew).upper() for s in view["sails"])
     out.update(zones=zones, next_crossover=_next_on(zones, a_twa, crew if on_chart else pick),
                overlaps=[])
-    polar = call.polar(a_twa) or out.get("optimal_sail")
+    polar = call.polar(a_twa)
+    if polar is None and str(out.get("optimal_sail")).upper() not in call.gone:
+        polar = out.get("optimal_sail")
     lk = chart.get("locked") or {}
     info = {"version": chart.get("version"), "race": lk.get("race_name") or lk.get("race_id"),
             "allowed": allowed}
     if kind in ("uncovered", "unsailable"):
-        # the route flies the polar's fastest sail here; the crew-set sail's fit stays the polar's
+        # the route flies the polar's fastest sail here: the call, the change and the words are
+        # all about that sail (Codex on #550)
         if kind == "uncovered":
             line = CHART_NONE_HERE
             out["chart"] = dict(info, note=line)
         else:
             line = CR.unsailable_line(allowed, tws, a_twa, f"Polar says {polar}." if polar else None)
             out["chart"] = dict(info, note=line, unsailable=True)
-        if polar:
-            out["optimal_sail"] = polar
-        out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
+        out.update(source="chart", tossup_with=[])
+        if not polar:
+            # nothing sailable here with what's left: no call, no change
+            out.update(optimal_sail=None, fit=None if crew else out.get("fit"), change_to=None,
+                       wrong_sail=False, in_range=None, recommendation=f"No sail call here. {line}")
+            return out
+        out["optimal_sail"] = polar
+        if crew_out:
+            _change(out, polar, f"Change to {polar}. {crew} is out of service. {line}")
+        elif not call.spd:
+            # no curves aboard: the polar's sail IS the guide's, and so are its fit and words
+            out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
+        elif not crew:
+            out["recommendation"] = f"{polar} for {round(a_twa)}° TWA, {round(tws)} kts. {line}"
+        elif call.same_curve(crew, polar):
+            # one curve (a jib change-down): the guide's jib bands still judge it, as long as
+            # its change stays on that curve
+            to = out.get("change_to")
+            if out.get("fit") in ("overpowered", "underpowered", "wrong_angle") and to \
+                    and call.same_curve(to, polar) and str(to).upper() not in call.gone:
+                out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
+            else:
+                _keep(out, f"{crew} is right here. {line}")
+        elif call.holds(crew, polar, a_twa, tol):
+            _keep(out, f"{crew} is fine. {polar} is a little faster. {line}")
+        else:
+            _change(out, polar, f"Change to {polar}. {polar} is faster here. {line}")
         return out
     optimal = pick
     tossup = [n for n in allowed if n != optimal and call.holds(n, optimal, a_twa, tol)]
-    adv = SC.advice(chart, tws, a_twa, [crew] if on_chart else [])
+    adv = SC.advice(view, tws, a_twa, [crew] if on_chart else [])
     crew_here = next((n for n in allowed if on_chart and n.upper() == str(crew).upper()), None)
     if on_chart and not (crew_here == optimal and adv.get("overlap") and not tossup):
         rec = adv["line"]
@@ -540,20 +580,21 @@ def _with_chart(out, tws, twa, src=None):
     out.update(optimal_sail=optimal, tossup_with=tossup, source="chart", recommendation=rec,
                chart=dict(info, advice=adv["line"], level=adv["level"],
                           overlap=len(allowed) > 1, polar_sail=polar))
-    if crew and not on_chart:
+    if crew_out:
+        _change(out, optimal, f"Change to {optimal}. {crew} is out of service.")
+    elif crew and not on_chart:
         # a sail the chart doesn't draw (the main, a staysail on its own) is not judged by it,
         # the same rule as shared/sail_chart.advice: no call, so the tile and the text agree
         out.update(fit="no_model", change_to=None, wrong_sail=False, in_range=None)
     elif on_chart:
         if crew_here and crew_here != optimal and not call.holds(crew_here, optimal, a_twa, tol):
             # allowed, but the route would change: its curve is past the hold tolerance
-            out.update(fit="wrong_angle", change_to=optimal, wrong_sail=True, in_range=False,
-                       recommendation=f"Change to {optimal}. {optimal} is faster here.")
+            _change(out, optimal, f"Change to {optimal}. {optimal} is faster here.")
         elif adv.get("in_range"):
             # in range, or in an overlap within the hold tolerance: no change call
             out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
         else:
-            out.update(fit=_fit_on_chart(chart, crew, tws, a_twa),
+            out.update(fit=_fit_on_chart(view, crew, tws, a_twa),
                        change_to=(optimal if optimal.upper() != str(crew).upper() else
                                   next((n for n in allowed if n.upper() != str(crew).upper()),
                                        optimal)),

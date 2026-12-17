@@ -182,3 +182,81 @@ def test_no_chart_is_the_old_advice(aboard):
         r = sails.get_sail_advice(tws, twa, up, BOAT)
         assert "chart" not in r and r.get("source") is None
         assert all("ok" not in z for z in r["zones"])
+
+
+# ---- Codex on #550: the call, the change and the words never contradict each other -----------
+def test_a_gap_judges_the_sail_up_against_the_polars_pick(aboard):
+    """6 kn / 100° in the gap: the polar flies the A3. With the A3 up, no 'change to J1'."""
+    aboard["put"](GAP)
+    r = sails.get_sail_advice(6, 100, "A3", BOAT)
+    assert r["optimal_sail"] == "A3"
+    assert r["fit"] == "in_range" and r["change_to"] is None and r["wrong_sail"] is False
+    assert "Change to" not in r["recommendation"] and "J1" not in r["recommendation"]
+    assert r["recommendation"].endswith(sails.CHART_NONE_HERE)
+    # the J1 up there, well off the A3's curve: a change to the A3, said so
+    r = sails.get_sail_advice(12, 100, "J1", BOAT)
+    if not (SPD("J1", 12, 100) >= SPD("A3", 12, 100) * 0.94):
+        assert r["change_to"] == "A3" and r["recommendation"].startswith("Change to A3.")
+
+
+def test_a_sail_out_of_service_up_is_a_change_call(aboard):
+    """A3 up and marked out of service at 12 kn / 120°: the chart calls the J1 and says change."""
+    aboard["put"](OVERLAP)
+    aboard["oos"] = {"A3"}
+    r = sails.get_sail_advice(12, 120, "A3", BOAT)
+    assert r["optimal_sail"] == "J1" and r["tossup_with"] == []
+    assert r["change_to"] == "J1" and r["wrong_sail"] is True and r["fit"] != "in_range"
+    assert r["recommendation"] == "Change to J1. A3 is out of service."
+    assert "either is fine" not in r["recommendation"]
+
+
+def _consistent(r, crew, gone, where):
+    rec = r.get("recommendation") or ""
+    opt, to = r.get("optimal_sail"), r.get("change_to")
+    g = {x.upper() for x in gone}
+    assert opt is None or opt.upper() not in g, where
+    assert not {t.upper() for t in r.get("tossup_with") or ()} & g, where
+    if "either is fine" in rec:
+        named = rec.split(":")[0].split(" or ")
+        assert not {n.strip().upper() for n in named} & g, where
+        assert opt in named, where
+    if crew and crew.upper() in g and opt:
+        assert to, where                                  # a sail out of service up: change
+    if to:
+        # `fit` carries the change (the tile reads it); `wrong_sail` keeps its old meaning (a
+        # wrong sail family), so a jib change-down by the guide's bands may leave it False
+        assert r.get("fit") not in (None, "in_range", "no_model"), where
+        assert to.upper() != str(crew).upper() and to.upper() not in g, where
+        assert to in rec, where
+        assert "either is fine" not in rec and " is fine" not in rec, where
+        if "Change to " in rec:
+            assert rec.split("Change to ", 1)[1].startswith(to) or \
+                rec.split("Change to ", 1)[1].startswith(sails.label(to, BOAT)), where
+    else:
+        assert not r.get("wrong_sail"), where
+        assert "Change to" not in rec and "out of range" not in rec, where
+    if crew and r.get("fit") == "in_range" and r.get("source") == "chart" \
+            and crew in SPD.sails and opt in SPD.sails and crew != opt:
+        # the route would keep it (its hold rule), unless the chart's edge stickiness holds it
+        here = SC.sails_at(r["_chart"], r["_tws"], r["_twa"])
+        if crew in here or not here:
+            v, b = SPD(crew, r["_tws"], r["_twa"]), SPD(opt, r["_tws"], r["_twa"])
+            assert v >= b * 0.94 - 1e-9, where
+
+
+def test_advice_never_contradicts_itself(aboard):
+    for chart in (OVERLAP, GAP):
+        aboard["put"](chart)
+        for gone in ((), ("A3",), ("J1",)):
+            aboard["oos"] = set(gone)
+            for tws in (6, 9, 12, 16, 22):
+                for twa in range(40, 181, 10):
+                    for crew in (None, "J1", "J2", "A3", "S1", "C0"):
+                        r = sails.get_sail_advice(tws, twa, crew, BOAT)
+                        if not r.get("available"):
+                            continue
+                        r.update(_chart=chart, _tws=tws, _twa=twa)
+                        _consistent(r, r.get("crew_sail"), gone,
+                                    (chart["sails"][1]["polygon"][0], gone, tws, twa, crew,
+                                     r.get("optimal_sail"), r.get("fit"), r.get("change_to"),
+                                     r.get("recommendation")))
