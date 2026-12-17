@@ -111,15 +111,16 @@ export class CostMeter {
 export async function budgetedCall(meter, model, kind, args, { estInput, minOut, maxOut, reserveUsd = 0 }) {
   // The real input size from the API (free), not the guess: a guess that runs short let a
   // $0.02 cap reach $0.027. If counting fails, no paid call is made: a guess can't bound the
-  // input. Only the fake model, which costs nothing, goes on the guess.
+  // input. Only the fake model, which costs nothing, goes on the guess. A failed count throws
+  // with its reason (no token, no network), so it isn't reported as "cost cap reached".
   let input = estInput;
   let headroom = 2;
   if (model.countInput) {
     try {
       input = await model.countInput(args);
       headroom = 1.05;
-    } catch {
-      return null;
+    } catch (e) {
+      throw new Error(`token count failed, no call made: ${e?.message ?? e}`);
     }
   }
   const priced = model.model ?? meter.model;
