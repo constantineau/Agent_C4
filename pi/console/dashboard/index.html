@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>C4 Crew Dashboard</title>
   <link rel="stylesheet" href="tokens.css?v=u1a">
-  <link rel="stylesheet" href="dashboard.css?v=u1a">
+  <link rel="stylesheet" href="dashboard.css?v=u4a">
 </head>
 <body>
   <!-- ===== top bar ===== -->
@@ -66,9 +66,26 @@
     <span id="chkItems"></span>
   </section>
 
-  <!-- ===== main: fixed tile grid + commentary ===== -->
+  <!-- ===== main: fixed tile grid | the side column: the race chart (#391) over the commentary ===== -->
   <main class="dash">
     <section class="grid" id="grid" aria-label="Status tiles"><!-- tiles injected by JS --></section>
+
+    <div class="side">
+    <!-- the race chart (#391): course, marks, laylines, the new route, our boat. Tap it for the
+         Time to Mark detail. Leg = us and the next mark; Course = every mark. -->
+    <section class="racechart" id="raceChart" aria-label="Chart">
+      <div class="rch-head">
+        <span class="rch-title">CHART</span>
+        <span class="rch-agebox" id="rchAge"></span>
+      </div>
+      <div class="rch-views" role="group" aria-label="Chart view">
+        <button class="rch-view" data-view="leg" aria-pressed="true">Leg</button>
+        <button class="rch-view" data-view="course" aria-pressed="false">Course</button>
+      </div>
+      <div class="rch-map" id="rchMap" role="button" tabindex="0" aria-label="Open the chart"></div>
+      <div class="rch-key" id="rchKey"></div>
+      <div class="rch-foot" id="rchFoot"></div>
+    </section>
 
     <aside class="commentary" id="commentary" aria-label="Copilot commentary">
       <div class="comm-head">
@@ -88,6 +105,7 @@
         <button class="briefme" id="briefBtn">Brief me ↻</button>
       </div>
     </aside>
+    </div>
   </main>
 
   <!-- ===== tap-a-tile detail slide-over ===== -->
@@ -158,10 +176,12 @@
   <script src="shed.js?v=sh1110a"></script>
   <script src="lonaxis.js?v=la1204a"></script>
   <script src="laylines.js?v=ll1210a"></script>
+  <script src="racechart.js?v=rc1217a"></script>
+  <script src="dataage.js?v=da1217a"></script>
   <script src="reroute.js?v=ce1124a"></script>
   <script src="coursedit.js?v=ce1124a"></script>
   <script src="reclog.js?v=bp1110a"></script>
   <script src="sailchart.js?v=sc1211b"></script>
-  <script src="dashboard.js?v=sc1211a"></script>
+  <script src="dashboard.js?v=u4a1217"></script>
 </body>
 </html>

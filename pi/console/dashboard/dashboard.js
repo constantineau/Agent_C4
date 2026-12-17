@@ -75,6 +75,8 @@
   const LONAXIS = window.C4LonAxis; // one longitude axis for the course map across 180° (#444)
   const LAYLINES = window.C4Laylines; // laylines, their wind-range fan and current lines on the course map (#390)
   const SHED = window.C4Shed;     // the Orin's load shed (#295): one plain line while it sheds
+  const RC = window.C4RaceChart;  // the race chart beside the tiles and in the Time to Mark detail (#391)
+  const DA = window.C4DataAge;    // the data age on every tile (#391)
   // the re-route status poll: ~every 10 s, every 3 s while one runs (RT.pollEvery)
   const boatName = (r) => { const n = r.boat || r.name || ("MMSI " + (r.mmsi || "?")); return n.length > 14 ? n.slice(0, 13) + "…" : n; };
   const aisName = (t) => { const n = t.name || ("MMSI " + t.mmsi); return n.length > 12 ? n.slice(0, 11) + "…" : n; };
@@ -525,91 +527,189 @@
     const r = await fetchJSON("/playbook/track", 8000);
     App.pbTrack = r && r.available && (r.points || []).length >= 2 ? r : null;
   }
+  /* the Time to Mark detail's map: the race chart (racechart.js, the one beside the tiles too)
+     drawn bigger, over the whole course, with the leg-line offset and the full laylines legend */
   function courseMapHtml() {
     const c = App.courseMap, nav = App.nav;
     if (!c || !nav || !nav.position || nav.position.lat == null) return "";
-    // #444: every point on one longitude axis round the course centre, so a course across 180°
-    // draws as one piece (a course away from 180° keeps its exact values)
-    const ref = LONAXIS.centre(c.marks.map((m) => m.lon));
-    const marks = LONAXIS.onAxis(c.marks, ref), boat = LONAXIS.onAxis([nav.position], ref)[0];
-    const trk = LONAXIS.onAxis(App.pbTrack ? App.pbTrack.points : [], ref);   // the optimizer route, when loaded
-    const lats = marks.map((m) => m.lat).concat([boat.lat], trk.map((p) => p.lat));
-    const lons = marks.map((m) => m.lon).concat([boat.lon], trk.map((p) => p.lon));
-    const midLat = (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2;
-    const KX = Math.cos(midLat * Math.PI / 180) * 60;                 // nm per °lon here
-    const nm = (lat, lon) => [lon * KX, -lat * 60];                   // planar nm coords
-    const ptsNm = marks.map((m) => nm(m.lat, m.lon)).concat([nm(boat.lat, boat.lon)]);
-    const minX = Math.min.apply(null, ptsNm.map((p) => p[0])), maxX = Math.max.apply(null, ptsNm.map((p) => p[0]));
-    const minY = Math.min.apply(null, ptsNm.map((p) => p[1])), maxY = Math.max.apply(null, ptsNm.map((p) => p[1]));
-    const spanX = Math.max(maxX - minX, 0.5), spanY = Math.max(maxY - minY, 0.5);
-    const W = 512, PAD = 40;
-    const H = Math.round(Math.min(430, Math.max(220, (W - 2 * PAD) * spanY / spanX + 2 * PAD)));
-    const s = Math.min((W - 2 * PAD) / spanX, (H - 2 * PAD) / spanY);
-    const ox = (W - s * spanX) / 2, oy = (H - s * spanY) / 2;
-    const P = (lat, lon) => { const q = nm(lat, lon); return [ox + (q[0] - minX) * s, oy + (q[1] - minY) * s]; };
-    // active leg = marks[ni-1]→[ni]. The navigator and /course can disagree for a moment after a
-    // course change; an index past this course's marks draws no leg rather than throwing (#184-5).
-    const rawNi = (nav.next_mark && nav.next_mark.index) || 0;
-    const ni = rawNi >= 0 && rawNi < marks.length ? rawNi : -1;
-    let svg = "";
-    for (let i = 1; i < marks.length; i++) {
-      const a = P(marks[i - 1].lat, marks[i - 1].lon), b = P(marks[i].lat, marks[i].lon);
-      const on = i === ni && !trk.length;   // with a plan line aboard, accent belongs to it
-      svg += '<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + b[0].toFixed(1) +
-        '" y2="' + b[1].toFixed(1) + '" style="stroke:var(--' + (on ? "accent" : "na") + ');stroke-width:' +
-        (on ? 3 : 2) + ';opacity:' + (on ? 1 : 0.55) + '" />';
-    }
-    if (trk.length) {                       // the frozen variant's optimizer route
-      const pts = trk.map((p) => P(p.lat, p.lon).map((x) => x.toFixed(1)).join(",")).join(" ");
-      svg += '<polyline points="' + pts + '" style="fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round" />';
-    }
-    const bp = P(boat.lat, boat.lon);
-    if (nav.next_mark && ni >= 0) {                                   // dashed: us → the next mark
-      const t = P(marks[ni].lat, marks[ni].lon);
-      svg += '<line x1="' + bp[0].toFixed(1) + '" y1="' + bp[1].toFixed(1) + '" x2="' + t[0].toFixed(1) +
-        '" y2="' + t[1].toFixed(1) + '" style="stroke:var(--text);stroke-width:1.5;stroke-dasharray:5 4;opacity:.7" />';
-    }
-    // #390: laylines into the next mark (fan = wind range, dashed = plain, solid = with current)
-    const lay = nav.leg && nav.leg.laylines && ni >= 0 ? nav.leg.laylines : null;
-    if (lay) {
-      const len = Math.min(W, Math.max(60, (1.2 * ((nav.next_mark && nav.next_mark.distance_nm) || 1) + 0.3) * s));
-      svg += LAYLINES.svg(lay, P(marks[ni].lat, marks[ni].lon), len);
-    }
-    marks.forEach((m, i) => {
-      const p = P(m.lat, m.lon);
-      const name = m.name.length > 14 ? m.name.slice(0, 13) + "…" : m.name;
-      const left = p[0] > W - 110;                                    // keep labels on-canvas
-      svg += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4.5" style="fill:var(--panel);stroke:var(--text);stroke-width:1.6" />' +
-        '<text x="' + (p[0] + (left ? -9 : 9)).toFixed(1) + '" y="' + (p[1] + 4).toFixed(1) +
-        '" text-anchor="' + (left ? "end" : "start") + '" style="fill:var(--muted);font:11px system-ui">' + esc2(name) + '</text>';
-    });
-    svg += '<circle cx="' + bp[0].toFixed(1) + '" cy="' + bp[1].toFixed(1) + '" r="5.5" style="fill:var(--accent);stroke:var(--bg);stroke-width:2" />' +
-      '<text x="' + (bp[0] + (bp[0] > W - 70 ? -10 : 10)).toFixed(1) + '" y="' + (bp[1] - 8).toFixed(1) +
-      '" text-anchor="' + (bp[0] > W - 70 ? "end" : "start") + '" style="fill:var(--text);font:bold 11px system-ui">C4</text>';
-    // north tick + a round-number scale bar so distances read at a glance
-    const nice = [5, 10, 20, 50, 100].reduce((a, v) => (v * s <= (W - 2 * PAD) / 3 ? v : a), 5);
-    svg += '<text x="10" y="18" style="fill:var(--muted);font:11px system-ui">N ↑</text>' +
-      '<line x1="12" y1="' + (H - 12) + '" x2="' + (12 + nice * s).toFixed(1) + '" y2="' + (H - 12) +
-      '" style="stroke:var(--muted);stroke-width:2" />' +
-      '<text x="' + (16 + nice * s).toFixed(1) + '" y="' + (H - 8) + '" style="fill:var(--muted);font:10px system-ui">' + nice + ' nm</text>';
-    // foot line: engine-computed range/bearing + our planar offset from the active leg line
-    let foot = "";
-    if (nav.next_mark && nav.next_mark.distance_nm != null)
-      foot = r1(nav.next_mark.distance_nm) + " nm @ " + r0(nav.next_mark.bearing_deg) + "° to " +
-        esc2(ni >= 0 ? marks[ni].name : nav.next_mark.name || "next mark");
-    if (ni >= 1) {
-      const a = nm(marks[ni - 1].lat, marks[ni - 1].lon), b = nm(marks[ni].lat, marks[ni].lon), q = nm(boat.lat, boat.lon);
-      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-      const cross = (dx * (q[1] - a[1]) - dy * (q[0] - a[0])) / len;  // +ve = right of the leg (screen y down)
+    const W = 512, H = 400;
+    const b = RC.build(chartInputs("course", W, H));
+    if (b.empty != null) return "";
+    let foot = b.foot;
+    const ni = nav.next_mark && nav.next_mark.index;
+    if (!b.foot && nav.next_mark && nav.next_mark.distance_nm != null) foot = esc2(nav.next_mark.name || "next mark");
+    if (typeof ni === "number" && ni >= 1 && ni < c.marks.length) {
+      // our planar offset from the active leg line (+ve = right of it, screen y down)
+      const ref = LONAXIS.centre(c.marks.map((m) => m.lon));
+      const mk = LONAXIS.onAxis(c.marks, ref), q0 = LONAXIS.onAxis([nav.position], ref)[0];
+      const KX = Math.cos(q0.lat * D2R) * 60, nm = (p) => [p.lon * KX, -p.lat * 60];
+      const a = nm(mk[ni - 1]), z = nm(mk[ni]), q = nm(q0);
+      const dx = z[0] - a[0], dy = z[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      const cross = (dx * (q[1] - a[1]) - dy * (q[0] - a[0])) / len;
       foot += " · " + r1(Math.abs(cross)) + " nm " + (cross > 0 ? "right" : "left") + " of the leg line";
     }
-    if (trk.length) foot += (foot ? " · " : "") + "line = plan route (" +
-      esc2(App.pbTrack.variant_label || App.pbTrack.variant) + ")";
+    if (App.pbTrack) foot += (foot ? " · " : "") + "plan = " + esc2(App.pbTrack.variant_label || App.pbTrack.variant);
+    const lay = nav.leg && nav.leg.laylines;
     return '<div class="rc-title" style="margin-top:10px">Course and plan</div>' +
-      '<svg viewBox="0 0 ' + W + " " + H + '" style="width:100%;height:auto;display:block;background:var(--panel2);border-radius:8px">' + svg + "</svg>" +
+      RC.wrap(b, W, H, "rc-svg rc-big") +
+      (b.key.length ? '<div class="rc-key">' + RC.keyHtml(b.key) + "</div>" : "") +
       (foot ? '<div class="dc-foot">' + foot + "</div>" : "") +
-      (lay && LAYLINES.legend(lay) ? '<div class="dc-foot ll-legend">' + esc2(LAYLINES.legend(lay)) + "</div>" : "");
+      (lay && LAYLINES.legend(lay) ? '<div class="dc-foot ll-legend">' + esc2(LAYLINES.legend(lay)) + "</div>" : "") +
+      '<div class="dc-foot">' + NO_LAND + "</div>";
   }
+  /* ============ THE RACE CHART beside the tiles (#391, UX U4) ============
+     The same drawing as the Time to Mark map (racechart.js), sized to its panel: the course and
+     marks, the plan route, the new route from the last Re-route now, our track, the laylines
+     (plain and with current) and our boat, with the position's age in its head. Tap it for the
+     Time to Mark detail. Smooth on the iPad: it is rebuilt at most once a second, the page is only
+     touched when the drawing changed, and nothing is drawn while the page is hidden. */
+  const NO_LAND = "No land on this chart.";
+  const CHART_MIN_MS = 1000;
+  const COURSE_EVERY = 30000;     // the course and the plan route: re-read so a mid-day push shows
+  const TRACK_EVERY = 120000;
+  const WAKE_EVERY_MS = 15000;    // our track: one point every 15 s, the last 2 h
+  const WAKE_KEEP_MS = 2 * 3600 * 1000;
+  function pushWake(pos, at) {
+    if (!validPos(pos)) return;
+    const w = App.wake, last = w[w.length - 1];
+    if (last && at - last.t < WAKE_EVERY_MS) return;
+    w.push({ lat: pos.lat, lon: pos.lon, t: at });
+    while (w.length && at - w[0].t > WAKE_KEEP_MS) w.shift();
+  }
+  /* how old one poll source is NOW (ms); Infinity = dropped; undefined = never asked */
+  function liveAge(src, now) {
+    if (SRC_EVERY[src]) return App.at[src] ? now - App.at[src] : undefined;
+    if (App.ages[src] === Infinity) return Infinity;
+    return App.fresh[src] ? now - App.fresh[src].t : undefined;
+  }
+  /* a tile's data age (dataage.js): its oldest poll input, and for the instrument tiles the
+     engine's own channel ages. null in demo (the scenarios have no clock). */
+  function tileDataAge(key, staleMs) {
+    if (App.src !== "live") return null;
+    const now = Date.now();
+    let worst;
+    for (const src of (key === "route" ? [] : TILE_SRC[key] || [])) {
+      const a = liveAge(src, now);
+      if (a === undefined) continue;
+      if (a === Infinity) { worst = Infinity; break; }
+      worst = worst === undefined ? a : Math.max(worst, a);
+    }
+    if (key === "route") worst = App.rrAt ? now - App.rrAt : undefined;
+    if (worst === undefined) return null;
+    const condMs = liveAge("conditions", now);
+    return DA.of(worst, !!staleMs, DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs));
+  }
+  /* the age chip on a tile face: quiet while current, "40 s old" once not. `data-why` says which
+     clock made it old (the link, or the engine calling a sensor late or dead). */
+  function ageChipHtml(a) {
+    if (!a) return "";
+    // current (or nothing yet): quiet, in the tile's foot corner, so it never squeezes the name
+    if (a.state === "ok" || a.state === "none")
+      return '<span class="t-dage ' + a.state + '" title="' + esc2(a.say) + '">' + esc2(a.text) + "</span>";
+    return '<span class="t-age ' + a.state + '" data-why="' + a.why + '" title="' + esc2(a.say) + '">⏱ ' +
+      esc2(a.text) + "</span>";
+  }
+  function chartHeading() {
+    const c = App.cond;
+    if (!c || c.available === false) return null;
+    return typeof c.heading === "number" ? c.heading : typeof c.cog === "number" ? c.cog : null;
+  }
+  /* the newest route from Re-route now (the GPU's, or the sensor computer's own), from the status
+     poll: {src, r, id}, or null */
+  function rrLatest() {
+    const rr = App.rr;
+    if (!rr || (rr.latest !== "orin" && rr.latest !== "pi")) return null;
+    const r = rr.latest === "pi" ? (rr.pi || {}).result : rr.result;
+    if (!r || typeof r !== "object") return null;
+    return { src: rr.latest, r: r, id: rr.latest + ":" + (r.job_id || r.computed_at || r.finished_at || r.depart_epoch || "") };
+  }
+  /* The status poll drops the route's track (compact=1). Its line is read in full ONCE per new
+     route (GET /reroute for the GPU's, GET /reoptimize for the sensor computer's), never per poll;
+     a failed read is tried again after 30 s. */
+  async function syncRouteLine() {
+    if (App.src !== "live") return;
+    const lt = rrLatest();
+    if (!lt) { if (App.rrLine) { App.rrLine = null; drawChart(); } return; }
+    const L = App.rrLine;
+    if (L && L.id === lt.id) { L.old = !!lt.r.old_course; L.ageS = lt.r.age_s; L.at = App.rrAt; return; }
+    if (App.rrLineTry && App.rrLineTry.id === lt.id && Date.now() - App.rrLineTry.at < 30000) return;
+    App.rrLineTry = { id: lt.id, at: Date.now() };
+    const full = await fetchJSON(lt.src === "pi" ? "/reoptimize" : "/reroute", 12000);
+    const r = full && (lt.src === "pi" ? full : full.result);
+    const pts = r && (lt.src === "pi" ? r.path : r.points);
+    if (!Array.isArray(pts) || pts.length < 2) return;
+    // the full read must be the route the poll saw: a newer one may have landed in between
+    if (lt.src + ":" + (r.job_id || r.computed_at || r.finished_at || r.depart_epoch || "") !== lt.id) return;
+    App.rrLine = { id: lt.id, points: pts, by: lt.src === "pi" ? "sensor computer" : "GPU",
+      old: !!lt.r.old_course, ageS: lt.r.age_s, at: App.rrAt };
+    drawChart(true);
+  }
+  /* the route line to draw, or null: a route made for an old course is not drawn (its tile says so) */
+  function chartRoute() {
+    const L = App.rrLine;
+    if (!L || L.old || App.src !== "live") return null;
+    const age = typeof L.ageS === "number" ? L.ageS + (Date.now() - L.at) / 1000 : null;
+    return { points: L.points, by: L.by, age: age == null ? "" : RT.agoTxt(age) };
+  }
+  function positionAge() {
+    return tileDataAge("eta", (liveAge("navigator", Date.now()) || 0) >= STALE_AFTER_MS);
+  }
+  function chartInputs(view, W, H, padTop) {
+    const pa = positionAge();
+    return { course: App.courseMap, nav: App.nav, plan: App.pbTrack, route: chartRoute(), wake: App.wake,
+      heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0 };
+  }
+  function setHtml(el, html, cacheKey) {
+    if (!el || App.chartCache[cacheKey] === html) return;
+    App.chartCache[cacheKey] = html;
+    el.innerHTML = html;
+  }
+  function drawChart(force) {
+    const box = document.getElementById("rchMap");
+    if (!box || document.hidden) return;
+    const now = Date.now();
+    if (!force && now - App.chartAt < CHART_MIN_MS) {
+      if (!App.chartTimer) App.chartTimer = setTimeout(() => { App.chartTimer = null; drawChart(true); }, CHART_MIN_MS);
+      return;
+    }
+    App.chartAt = now;
+    const W = Math.round(Number(box.clientWidth) || 0), H = Math.round(Number(box.clientHeight) || 0);
+    if (!(W > 40 && H > 40)) return;           // hidden (a narrow screen) or not laid out yet
+    let map, key = "", foot = "", age = "";
+    if (App.src !== "live") map = '<p class="rch-empty">No chart in demo.</p>';
+    else {
+      const b = RC.build(chartInputs(App.chartView, W, H, 56));   // 56: clear of the Leg / Course buttons
+      if (b.empty != null) map = '<p class="rch-empty">' + esc2(b.empty) + "</p>";
+      else {
+        map = RC.wrap(b, W, H);
+        key = RC.keyHtml(b.key);
+        foot = b.foot ? b.foot + " · " + NO_LAND : NO_LAND;
+      }
+      const pa = positionAge();
+      if (pa) age = '<span class="rch-age ' + (pa.state === "ok" ? "ok" : "old") + '" title="' + esc2(pa.say) + '">Position ' +
+        esc2(pa.text) + "</span>";
+    }
+    setHtml(box, map, "map");
+    setHtml(document.getElementById("rchKey"), key, "key");
+    setHtml(document.getElementById("rchFoot"), foot, "foot");
+    setHtml(document.getElementById("rchAge"), age, "age");
+  }
+  function setChartView(v) {
+    App.chartView = v === "course" ? "course" : "leg";
+    store.set("chartView", App.chartView);
+    document.querySelectorAll(".rch-view").forEach((b) => {
+      const on = b.dataset.view === App.chartView;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    drawChart(true);
+  }
+  async function fetchChartData(withTrack) {
+    if (App.src !== "live") return;
+    await Promise.all([fetchCourse(), withTrack ? fetchTrack() : null]);
+    drawChart();
+  }
+
   /* ============ NAVIGATOR CONTROLS (Time-to-Mark detail, #246) ============
      Start = a new run from the first mark (tap twice: a stray tap mid-race costs nothing, and
      Undo puts it back anyway). Undo last mark = back one mark change. The picker sets the next
@@ -1934,6 +2034,7 @@
       const r = await fetchJSON("/reroute?compact=1", 12000);
       if (r) { App.rr = r; App.rrAt = Date.now(); }
       render();
+      syncRouteLine();
     }
     App.rrTimer = setTimeout(fetchReroute, RT.pollEvery(rerouteView(), App.rtPress, Date.now()));
   }
@@ -2006,8 +2107,9 @@
     el.dataset.tile = "route";
     el.setAttribute("role", "button"); el.setAttribute("tabindex", "0");
     el.setAttribute("aria-label", "Route. " + v.say);
-    const age = v.stale ? '<span class="t-age" title="No update for ' + fmtAge(v.ageMs) +
-      '. Last good reading.">⏱ ' + fmtAge(v.ageMs) + "</span>" : "";
+    const da = tileDataAge("route", v.stale ? v.ageMs : 0);   // #391: the age of this read, on the face
+    const age = ageChipHtml(da);
+    if (da && da.state !== "ok") el.classList.add("aged");
     const bar = v.progress ? '<div class="rt-bar"><span style="width:' + v.progress.pct + '%"></span></div>' : "";
     el.innerHTML =
       '<div class="t-head"><span class="t-name">' + NAME.route + "</span>" + age +
@@ -2452,6 +2554,8 @@
     dwell: {}, fresh: {}, ages: {}, data: null, windHist: [], fcstHist: [], seriesHist: [], lastPersist: 0, brief: null, track: BG.newTrack(),
     coach: null, deviation: null, forecastDrift: null, selector: null, synAt: 0,
     rr: null, rrAt: 0, rrTimer: null, rtPress: {},
+    rrLine: null, rrLineTry: null, wake: [], chartView: store.get("chartView") === "course" ? "course" : "leg",
+    chartAt: 0, chartTimer: null, chartCache: {},
     cpHealth: null, cpHealthAt: 0, cpHealthTimer: null,
     plangap: null, trend: null, briefBusy: {}, gps: null, gpsBusy: false, gpsNote: "",
     checklist: null, chkTimer: null,
@@ -2519,22 +2623,24 @@
     el.className = "tile s-" + (t.status || "na") + (mini ? " mini" : "");
     el.dataset.tile = key;
     el.setAttribute("role", "button"); el.setAttribute("tabindex", "0");
-    el.setAttribute("aria-label", NAME[key] + " " + st.word + " " + stripTags(t.value || ""));
+    // #391: every tile says how old its numbers are; greyed once they are old (dataage.js)
+    const age = tileDataAge(key, t.staleMs);
+    el.setAttribute("aria-label", NAME[key] + " " + st.word + " " + stripTags(t.value || "") + (age ? " " + age.say : ""));
     const valHtml = (t.value != null && t.value !== "") ? '<div class="t-val">' + t.value + '</div>' : "";
-    const ageHtml = t.staleMs
-      ? '<span class="t-age" title="No update for ' + fmtAge(t.staleMs)
-        + '. Last good reading.">⏱ ' + fmtAge(t.staleMs) + '</span>'
-      : "";
+    const ageHtml = ageChipHtml(age);
+    if (age && (age.state === "old" || age.state === "dead")) el.classList.add("aged");
     // PROVENANCE, on the tile face: a number coming off a backup sensor is still a number, and
     // the crew is entitled to know which sensor it came from before they steer on it.
     const flagged = provFlagged(key);         // demo-aware: currentHealth() serves the scenario
     const flagHtml = flagged
       ? '<span class="t-flag" title="On a backup sensor: ' + esc2(flagged) + '">⚑</span>'
       : "";
+    const quiet = /^<span class="t-dage/.test(ageHtml);   // the quiet age sits in the foot corner
     el.innerHTML =
-      '<div class="t-head"><span class="t-name">' + NAME[key] + '</span>' + flagHtml + ageHtml +
+      '<div class="t-head"><span class="t-name">' + NAME[key] + '</span>' + flagHtml + (quiet ? "" : ageHtml) +
       '<span class="t-chip"><span class="t-icon">' + st.icon + '</span><span class="t-word">' + st.word + '</span></span></div>' +
-      valHtml + (t.chart ? t.chart : "") + (t.sub ? '<div class="t-sub">' + t.sub + '</div>' : "") + (t.chart ? "" : rowsHtml(t.rows));
+      valHtml + (t.chart ? t.chart : "") + (t.sub ? '<div class="t-sub">' + t.sub + '</div>' : "") + (t.chart ? "" : rowsHtml(t.rows)) +
+      (quiet ? ageHtml : "");
     el.addEventListener("click", () => openDetail(key));
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(key); } });
     return el;
@@ -3160,6 +3266,7 @@
       App.watch = p.watch;               // the CREW detail panel + quick actions read it
       App.cond = p.conditions;           // the provenance table colours dead ages from it (#247)
       App.nav = p.navigator;             // the eta-detail course map reads position live
+      if (res[keys.indexOf("navigator")] != null && p.navigator) pushWake(p.navigator.position, at[keys.indexOf("navigator")]);
       // the wind history takes only a reading THIS poll got, at the time it is from: a held value
       // is the old reading again, not a new one (#184-4)
       if (res[0] != null) pushWind(res[0], at[0] / 1000);
@@ -3172,7 +3279,7 @@
         if (names.join() !== (App.sailList || []).join()) { App.sailList = names; renderSailsBar(); }
       }
       App.data = buildLive(p);
-      if (App.src === "live") render();
+      if (App.src === "live") { render(); drawChart(); }
     } finally { if (gen === App.pollGen) App.polling = false; }
   }
   function startPolling() { poll(); if (!App.pollTimer) App.pollTimer = setInterval(poll, 3000); }
@@ -3245,6 +3352,7 @@
     if (App.src === "live") fetchSession();
     if (!document.getElementById("detail").hidden) closeDetail();
     render();
+    drawChart(true);
   }
   function briefMe() {
     const b = document.getElementById("briefBtn");
@@ -3301,7 +3409,21 @@
     document.getElementById("chkTag").addEventListener("click", () => openDetail("checklist"));
     App.playsTimer = setInterval(fetchPlays, SYN_EVERY);
     document.getElementById("themeBtn").addEventListener("click", cycleTheme);
-    fetchCourse().then(() => { if (App.theme === "auto") applyTheme(); });   // day/night fallback
+    fetchCourse().then(() => { if (App.theme === "auto") applyTheme(); drawChart(true); });   // day/night fallback
+    // the race chart beside the tiles (#391): its own slow reads, its view buttons, a tap opens
+    // the Time to Mark detail, and a redraw when its panel changes size (rotation)
+    fetchTrack().then(() => drawChart(true));
+    App.courseTimer = setInterval(() => fetchChartData(false), COURSE_EVERY);
+    App.trackTimer = setInterval(() => fetchChartData(true), TRACK_EVERY);
+    document.querySelectorAll(".rch-view").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation(); setChartView(b.dataset.view);
+    }));
+    setChartView(App.chartView);
+    const rchMap = document.getElementById("rchMap");
+    rchMap.addEventListener("click", () => openDetail("eta"));
+    rchMap.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail("eta"); } });
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => drawChart(true)).observe(rchMap);
+    else window.addEventListener("resize", () => drawChart(true));
     // Demo scenarios are a bench/dev surface — on the boat the crew wants LIVE only (user call,
     // 2026-07-15). Opt back in with ?demo in the URL (the Playwright harness + bench walkthroughs).
     if (new URLSearchParams(location.search).has("demo")) {
@@ -3348,6 +3470,8 @@
   if (typeof window.__C4DashTest === "function")
     window.__C4DashTest({ App: App, store: store, BUILD: BUILD, observedAt: observedAt, hold: hold, tileAge: tileAge,
       oldTag: oldTag, poll: poll, onWake: onWake, courseMapHtml: courseMapHtml, selectorHtml: selectorHtml,
+      drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
+      tileEl: tileEl, routeTileEl: routeTileEl, setChartView: setChartView, fetchReroute: fetchReroute,
       provenanceTableHtml: provenanceTableHtml, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,

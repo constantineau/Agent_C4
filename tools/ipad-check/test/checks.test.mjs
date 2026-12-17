@@ -1,7 +1,7 @@
 // Unit tests for the pure iPad-check rules (no browser): node --test tools/ipad-check/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkTimes, clipProblems, detailProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, spill, staleProblems, tapProblems } from "../src/checks.mjs";
+import { checkTimes, clipProblems, detailProblems, errorProblems, isClipped, isKnownGap, overflowProblems, pickMoments, requestProblems, routeExtras, NO_ROUTE, spill, staleProblems, tapProblems } from "../src/checks.mjs";
 import { groupProblems, reportMd } from "../src/report.mjs";
 
 test("overflow: wider than the screen fails, sub-pixel rounding does not", () => {
@@ -130,4 +130,19 @@ test("detailProblems: the tapped tile's detail must be open; closed or another t
   assert.equal(p.check, "detail");
   assert.match(p.what, /eta tile: detail didn't open \(shows "Fleet", wanted "Time to Mark"\)/);
   assert.equal(detailProblems({ visible: true, name: "" }, { tile: "eta", name: "" }).length, 1);
+});
+
+test("routeExtras: a GPU route from the boat to the next mark, and a current on the laylines", () => {
+  const frame = { data: {
+    "/navigator": { position: { lat: 45, lon: -82 }, next_mark: { index: 1 }, leg: { laylines: { starboard_from_mark: 219, port_from_mark: 147 } } },
+    "/course": { marks: [{ name: "S", lat: 44.9, lon: -82 }, { name: "T", lat: 45.3, lon: -81.9 }] } } };
+  const x = routeExtras(frame);
+  const pts = x["/reroute"].result.points;
+  assert.equal(x["/reroute"].latest, "orin");
+  assert.deepEqual(pts[0], { lat: 45, lon: -82 });
+  assert.deepEqual(pts[pts.length - 1], { lat: 45.3, lon: -81.9 });
+  assert.equal(x["/navigator"].leg.laylines.ground.starboard_from_mark, 225);
+  assert.equal(frame.data["/navigator"].leg.laylines.ground, undefined, "the frame itself is not changed");
+  assert.equal(routeExtras({ data: { "/navigator": { position: { lat: 45, lon: -82 } } } }), null);
+  assert.equal(NO_ROUTE["/reroute"].latest, null);
 });

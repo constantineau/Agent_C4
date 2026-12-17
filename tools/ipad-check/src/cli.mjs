@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { devices, webkit } from "playwright";
 import { pushFrame, startReplay } from "../../replay/rig.mjs";
-import { checkTimes, clipProblems, detailProblems, errorProblems, overflowProblems, pickMoments, requestProblems, staleProblems, tapProblems } from "./checks.mjs";
+import { checkTimes, clipProblems, detailProblems, errorProblems, NO_ROUTE, overflowProblems, pickMoments, requestProblems, routeExtras, staleProblems, tapProblems } from "./checks.mjs";
 import { reportHtml, reportMd } from "./report.mjs";
 
 const DEFAULT_TIMELINE = "/home/constantineau/backups/replay-jul18/timeline-fullrace";
@@ -31,7 +31,12 @@ const GRID_CONTROLS = [
   ["theme button", "#themeBtn"],
   ["alert button", "#alertBtn"],
   ["Brief me button", "#briefBtn"],
+  // the race chart beside the tiles (#391)
+  ["chart Leg button", '.rch-view[data-view="leg"]'],
+  ["chart Course button", '.rch-view[data-view="course"]'],
+  ["chart", "#rchMap"],
 ];
+const GRID_TEXTS = [["commentary line", "#commFocus"], ["chart position age", "#rchAge"]];
 const DETAIL_CONTROLS = [
   ["detail back button", "#detBack"],
   ["detail ask box", "#detAsk"],
@@ -44,7 +49,10 @@ const TILE_TEXTS = [".t-name", ".t-val", ".t-word", ".t-sub", ".rt-say", ".rt-la
 
 // grid, then the detail slide-over of three tiles that carry the most text, then the race-locked
 // sail chart (#501: the timeline has none, so the check adds SAIL_CHART to the frame)
-export const STATES = [{ id: "grid" }, { id: "detail-wind", tile: "wind" }, { id: "detail-data", tile: "data" }, { id: "detail-eta", tile: "eta" }, { id: "sail-chart", chart: true }];
+// then the race chart (#391) with a made-up GPU route and current (routeExtras), in day and in
+// night; the route screens come last so the next moment starts clean (NO_ROUTE)
+export const STATES = [{ id: "grid" }, { id: "detail-wind", tile: "wind" }, { id: "detail-data", tile: "data" }, { id: "detail-eta", tile: "eta" }, { id: "sail-chart", chart: true },
+  { id: "route-day", route: true }, { id: "route-night", route: true, night: true }];
 
 // a made-up locked chart in the shape GET /sail/chart answers (sail names as the replayed boat's)
 const sq = (a0, a1, t0, t1) => [[a0, t0], [a0, t1], [a1, t1], [a1, t0]];
@@ -106,11 +114,13 @@ function probe({ controls, tileSel, texts, tileTexts, innerControls }) {
       const box = R(t);
       for (const sel of tileTexts) {
         for (const el of t.querySelectorAll(sel)) {
+          if (!el.getClientRects().length) continue;   // display:none (e.g. the ROUTE tile's last line in portrait)
           out.texts.push({ name: `${key} tile ${sel}`, text: el.textContent, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, rect: R(el), box });
         }
       }
       for (const b of t.querySelectorAll(innerControls)) out.controls.push(control(`${key} tile button "${b.textContent.trim().slice(0, 30)}"`, b));
-      if (t.querySelector(".t-age")) out.aged.push(key);
+      // a value the LINK held (#391: a sensor the engine calls late is the timeline's truth, not a stall)
+      if (t.querySelector('.t-age[data-why="link"]')) out.aged.push(key);
     }
     out.tiles = [...document.querySelectorAll(tileSel)].map((t) => t.dataset.tile);
   }
@@ -150,9 +160,19 @@ function readDetail() {
   return { visible, name: document.getElementById("detName")?.textContent ?? "" };
 }
 
+/** Tap the theme button until its label starts with `want` ("NIGHT", "AUTO"); at most 3 taps. */
+async function setTheme(page, want) {
+  for (let i = 0; i < 3; i++) {
+    const lbl = await page.evaluate(() => document.getElementById("themeLbl")?.textContent ?? "");
+    if (lbl.toUpperCase().startsWith(want)) return;
+    await tapCenter(page, "#themeBtn");
+    await page.waitForTimeout(300);
+  }
+}
+
 function judge(state, m) {
   const problems = [...overflowProblems(m)];
-  if (state.id === "grid") {
+  if (state.id === "grid" || state.route) {
     const have = new Set(m.tiles);
     const missing = MUST_TILES.filter((k) => !have.has(k)).map((k) => ({ name: `${k} tile`, found: false }));
     problems.push(...tapProblems([...missing, ...m.controls]));
@@ -228,6 +248,17 @@ async function main() {
               // (longer than the poll), never a fixed time; a miss is reported by the tap below
               await page.waitForSelector("#sbChart:not([hidden])", { state: "visible", timeout: 12000 }).catch(() => {});
             }
+            if (state.route) {
+              const frame = await (await fetch(`${replay.url}/replay/frame?i=${mo.index}`)).json();
+              const extra = routeExtras(frame);
+              if (extra) {
+                await pushFrame(page, mo.index, extra);
+                // the console reads /reroute on its own ~10 s timer, then the route's line once
+                await page.waitForSelector("#rchMap .rc-route", { timeout: 20000 }).catch(() => {});
+              }
+              if (state.night) await setTheme(page, "NIGHT");
+              await page.waitForTimeout(1200);
+            }
             const label = `${devId} ${mo.id} ${state.id}`;
             const file = `shots/${devId}__${mo.id}__${state.id}.png`;
             const row = { label, device: devId, moment: mo.id, state: state.id, frame: mo.index, frame_t: mo.t, file, problems: [] };
@@ -261,7 +292,7 @@ async function main() {
                   ? { controls: [...CHART_CONTROLS, ...Array.from({ length: chips }, (_, i) => [`sail chart button ${i + 1}`, `#scChips .sb-chip:nth-child(${i + 1})`])], tileSel: null, texts: [["sail chart advice", "#scAdvice"], ["sail chart footer", "#scFoot"]], tileTexts: [], innerControls: "" }
                   : state.tile
                   ? { controls: DETAIL_CONTROLS, tileSel: null, texts: [["detail title", "#detName"], ["detail status", "#detStatus"]], tileTexts: [], innerControls: "" }
-                  : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: [["commentary line", "#commFocus"]], tileTexts: TILE_TEXTS, innerControls: ".rt-btn" });
+                  : { controls: GRID_CONTROLS, tileSel: "#grid .tile", texts: GRID_TEXTS, tileTexts: TILE_TEXTS, innerControls: ".rt-btn" });
                 row.problems = judge(state, m);
                 writeFileSync(join(dir, file), await page.screenshot({ type: "png" }));
                 if (state.tile) {
@@ -284,6 +315,13 @@ async function main() {
               await page.evaluate(() => document.getElementById("scBack")?.click()).catch(() => {});
               await pushFrame(page, mo.index, { "/sail/chart": { available: false, note: "No sail chart aboard." } });
               await page.waitForTimeout(800);
+            }
+            if (state.route) {
+              if (state.night) await setTheme(page, "AUTO");
+              if (state.id === STATES[STATES.length - 1].id) {
+                await pushFrame(page, mo.index, NO_ROUTE);
+                await page.waitForSelector("#rchMap .rc-route", { state: "detached", timeout: 20000 }).catch(() => {});
+              }
             }
             row.problems.push(...errorProblems(errors), ...requestProblems(requests));
             errors = [];

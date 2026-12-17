@@ -1,0 +1,69 @@
+// pi/console/dashboard/dataage.js (#391, UX U4): the data age on every tile. Pins: current reads
+// show a quiet age, a value the link held past its bar is "old" (why: link), a channel the engine
+// calls late is "old" (why: sensor), a dead channel is "dead", nothing at all is "none"; a
+// negative engine age counts as 0; the words are short and plain ("40 s old").
+// Run: node pi/console/test_dataage.js (no deps).
+"use strict";
+const DA = require("./dashboard/dataage.js");
+
+let failed = 0;
+function test(name, fn) {
+  try { fn(); console.log("  ok  " + name); } catch (e) { failed++; console.log("  FAIL " + name + ": " + e.message); }
+}
+function ok(c, msg) { if (!c) throw new Error(msg); }
+
+test("short words: s, min, h", () => {
+  ok(DA.short(3200) === "3 s" && DA.short(40000) === "40 s", "seconds");
+  ok(DA.short(5 * 60000) === "5 min" && DA.short(3 * 3600000) === "3 h", "minutes/hours");
+  ok(DA.short(-500) === "0 s", "negative");
+});
+
+test("current: a quiet age, no 'old'", () => {
+  const a = DA.of(2000, false, []);
+  ok(a.state === "ok" && a.text === "2 s" && /Updated 2 s ago/.test(a.say), JSON.stringify(a));
+});
+
+test("held by the link past its bar: old, why link, '40 s old'", () => {
+  const a = DA.of(40000, true, []);
+  ok(a.state === "old" && a.why === "link" && a.text === "40 s old", JSON.stringify(a));
+});
+
+test("nothing from the engine: none", () => {
+  const a = DA.of(Infinity, false, []);
+  ok(a.state === "none" && a.text === "no data", JSON.stringify(a));
+});
+
+const COND = { available: true, raw: {
+  tws: { value: 12, age_s: 1.2, state: "ok" }, twd: { value: 220, age_s: 25, state: "late" },
+  twa: { value: 40, age_s: -1, state: "ok" }, lat: { value: 45, age_s: 400, state: "dead" }, lon: { value: -82, age_s: 1, state: "ok" } } };
+
+test("sensor ages come from the engine's /conditions raw, aged by the poll since", () => {
+  const s = DA.sensorsFor("wind", COND, 2000);
+  ok(s.length === 2 && s[0].ms === 3200 && s[1].ms === 27000 && s[1].state === "late", JSON.stringify(s));
+  ok(DA.sensorsFor("sail", COND, 0).find((x) => x.ch === "twa").ms === 0, "negative engine age is 0");
+  ok(DA.sensorsFor("ais", COND, 0).length === 0, "a tile with no channels has no sensor clock");
+  ok(DA.sensorsFor("wind", { available: false }, 0).length === 0 && DA.sensorsFor("wind", null, 0).length === 0, "no conditions");
+});
+
+test("a late channel makes the tile old (why sensor), with the channel's age", () => {
+  const a = DA.of(2000, false, DA.sensorsFor("wind", COND, 2000));
+  ok(a.state === "old" && a.why === "sensor" && a.text === "27 s old" && /Sensor late/.test(a.say), JSON.stringify(a));
+});
+
+test("a dead channel wins: dead, don't trust", () => {
+  const a = DA.of(2000, true, DA.sensorsFor("eta", COND, 2000));
+  ok(a.state === "dead" && a.why === "sensor" && a.text === "7 min old" && /Sensor not sending/.test(a.say), JSON.stringify(a));
+});
+
+test("current channels older than the poll show the channel's age, still ok", () => {
+  const a = DA.of(1000, false, [{ ch: "tws", ms: 4000, state: "ok" }]);
+  ok(a.state === "ok" && a.text === "4 s", JSON.stringify(a));
+});
+
+test("the link held longer than a late sensor: the link's age and why", () => {
+  const a = DA.of(60000, true, [{ ch: "twd", ms: 30000, state: "late" }]);
+  ok(a.state === "old" && a.why === "link" && a.text === "1 min old", JSON.stringify(a));
+});
+
+if (failed) { console.log(failed + " failed"); process.exit(1); }
+console.log("all passed");
