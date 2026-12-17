@@ -1744,7 +1744,7 @@ function optModelChecks() {
   return Object.keys(m).map((k) => {
     const on = Opt.chosen.includes(k);
     const ens = m[k].kind === "ensemble" ? ` <span class="muted">(${m[k].members} runs)</span>` : "";
-    return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> <span title="${attr(modelPlain(k))}">${esc(k.toUpperCase())}</span>${modelPlain(k) ? ` <span class="t-sm muted">${esc(modelPlain(k))}</span>` : ""}${ens}</label>`;
+    return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> <span class="mdl" title="${attr(modelPlain(k))}"><span>${esc(k.toUpperCase())}${ens}</span>${modelPlain(k) ? `<small>${esc(modelPlain(k))}</small>` : ""}</span></label>`;
   }).join("");
 }
 function optToggle(k, on) {
@@ -2476,7 +2476,7 @@ function optRealizedStat(r) {
   // reshape gate: did the sea bend the route (⤳) or only tax the ETA (=)?
   const rsh = (hs > 0.05 && "wave_reshape" in rz)
     ? ` <span class="muted" title="${attr(rz.wave_reshape_note || "")}">${rz.wave_reshape ? "⤳ waves change route" : "= waves slow only"}</span>` : "";
-  return `<div title="Route speed as % of the full polar (crew pace and waves). The gap is speed left to find."><b class="conf ${cls}">${pct}%</b><span>of polar · crew sails ${helm}% of Polar${sea}${rsh}</span></div>`;
+  return `<div title="Route speed as % of the full polar (crew pace and waves). The gap is speed left to find."><b class="conf ${cls}">${pct}%</b><span>boat speed vs polar · crew sails ${helm}% of Polar${sea}${rsh}</span></div>`;
 }
 
 // #308: what sea data a route, playbook or debrief used. Missing data is said plainly; tidal water
@@ -3093,7 +3093,7 @@ function paintDeploy() {
         <div class="t-sm mb-6 muted">Each lock makes a new version. Only the one in use is sent.</div>
         <div class="dep-grid" id="depPbs">${pbs.map(pbRow).join("")}</div>
         ${pbWarnings(selPb)}` : `<div class="muted">No locked race plan yet. Build one in <a href="#gameplan">Find route</a> and lock it. Then pick it here.</div>`}
-      ${lock ? `<div class="mt-10 banner ok">● In use: ${lockPb ? `v${lockPb.rev || "?"}${lockPb.headline ? " · " + esc(lockPb.headline.slice(0, 60)) : ""}` : "race plan"}${lock.signed ? "" : " · <b>not checked</b>"} · ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="mt-10 banner warn">Pick a version to send.</div>` : ""}`}
+      ${lock ? `<div class="mt-10 banner ok">● In use: ${lockPb ? `v${lockPb.rev || "?"}` : "race plan"}${lock.signed ? "" : " · <b>not checked</b>"} · locked ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="mt-10 banner warn">Pick a version to send.</div>` : ""}`}
       ${r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_problem)}</div>` : ""}
       ${r.lock_note && !r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_note)}</div>` : ""}
     </div>
@@ -3666,7 +3666,7 @@ function fleetRatingCard(sc) {
     <h3>Rating used ${known ? "" : '<span class="ml-6 pill warn">not known</span>'}</h3>
     ${known ? "" : '<div class="mb-6 banner warn">Rating not known: pick one.</div>'}
     <div class="opt-controls">
-      <label>Rating used ${orcColSelect(sc.rating_column, sc.rating_column_tod, "fleetColSet(")}</label>
+      <label>${orcColSelect(sc.rating_column, sc.rating_column_tod, "fleetColSet(")}</label>
       <button class="mini" onclick="fleetAutoImport('orc')" ${Lab.fleetBusy ? "disabled" : ""}>Re-read ratings</button>
       ${qhelp("The certificate number the race scores on. It's in the NOR or SI. Pick it, re-read, then Save.")}
     </div>${per}
@@ -4004,7 +4004,7 @@ function paintRules() {
       </div>
       <div class="mt-8 opt-controls">
         <label>Rating ${esel("rules_profile.scoring.rating_system", sc.rating_system || "", ["", "ORC", "PHRF", "IRC", "ONE_DESIGN"])}</label>
-        <label>Rating used ${orcColSelect(sc.rating_column, sc.rating_column_tod, "rulesColPick(")}</label>
+        <label>Pick the rating ${orcColSelect(sc.rating_column, sc.rating_column_tod, "rulesColPick(")}</label>
         <label>ORC countries <input class="ein" value="${attr((sc.rating_countries || []).join(","))}" placeholder="from venue + sail numbers" oninput="rulesCCSet(this.value)"></label>
       </div>
       ${rulesCourseCols(d, sc)}
@@ -4556,7 +4556,7 @@ function debRecRows(rs, src) {
     const grew = x.marker_hours != null && x.hours != null && x.hours - x.marker_hours > 0.05
       ? `<div class="t-sm muted">LOG button stopped at ${x.marker_hours} h</div>` : "";
     const state = d
-      ? `<span class="pill ok">debriefed</span> <span class="muted">${isoDate(d.created_at)}${d.polar_pct != null ? " · " + d.polar_pct + "% of polar" : ""}${d.n_bins ? " · " + d.n_bins + " measured points" : ""}${x.n_debriefs > 1 ? " · " + x.n_debriefs + " runs" : ""}</span>`
+      ? `<span class="pill ok">debriefed</span> <span class="muted">${isoDate(d.created_at)}${d.polar_pct != null ? " · boat speed vs polar " + d.polar_pct + "%" : ""}${d.n_bins ? " · " + d.n_bins + " measured points" : ""}${x.n_debriefs > 1 ? " · " + x.n_debriefs + " runs" : ""}</span>`
       : (x.track ? `<span class="pill">track loaded</span> <span class="muted">${x.track.n} positions</span>`
                  : `<span class="muted">not debriefed yet</span>`);
     const isThis = running && j.recording != null && x.recording != null
@@ -4692,7 +4692,7 @@ function clipText(s, n) {
 function paintDebrief() {
   const r = Deb.report;
   const running = (Deb.job || {}).state === "running";
-  const pbOpts = (Deb.playbooks || []).map((b) => `<option value="${attr(b.id)}" ${b.id === Deb.playbookId ? "selected" : ""}>${esc((b.signed ? "🔒 " : "") + clipText(b.headline || b.id, 90))} · ${b.n_variants} options</option>`).join("");
+  const pbOpts = (Deb.playbooks || []).map((b) => `<option value="${attr(b.id)}" ${b.id === Deb.playbookId ? "selected" : ""}>${esc((b.signed ? "🔒 " : "") + b.n_variants + " options · " + clipText(b.headline || b.id, 90))}</option>`).join("");
   let body = "";
   if (r && r.available) body = debReport(r);
   else if (r && !r.available) body = `<div class="card"><div class="placeholder">${esc(r.note || "debrief unavailable")}</div></div>`;
@@ -4916,7 +4916,7 @@ function debTrackScore(at) {
   const polCls = at.polar_pct == null ? "" : (at.polar_pct > 120 ? "warn" : over ? (at.current_corrected ? "ok" : "warn") : (at.polar_pct >= 90 ? "ok" : "bad"));
   const overNote = over ? (at.current_corrected ? " · over 100%: faster than the rating" : " · over 100%: probably current") : "";
   const pol = at.polar_pct == null ? null
-    : `<span class="pill ${polCls}">${at.polar_pct}% of polar</span> <span class="muted">(${at.polar_samples} readings${overNote})</span>`;
+    : `<span class="pill ${polCls}">${at.polar_pct}%</span> <span class="muted">(${at.polar_samples} readings${overNote})</span>`;
   const ccNote = at.current_corrected
     ? `<span class="muted"> · current removed (avg ${at.current_mean_kn ?? "?"} kts)</span>`
     : (at.polar_pct != null ? '<span class="muted"> · current not removed</span>' : "");
@@ -4936,12 +4936,12 @@ function debTrackScore(at) {
       ${row("Distance sailed", `${at.sailed_nm} nm` + (at.extra_distance_pct != null ? ` · <b>${at.extra_distance_pct}% more</b> than the best route${at.optimal_nm != null ? " (" + at.optimal_nm + " nm)" : ""}` : "") + (at.rhumb_nm ? ` <span class="muted">(direct ${at.rhumb_nm} nm)</span>` : ""))}
       ${at.xte_mean_nm != null ? row("Off the best route", `avg ${at.xte_mean_nm} nm · mostly within ${at.xte_p90_nm} nm · max ${at.xte_max_nm} nm`) : ""}
       ${at.side_worked ? row("First beat side", `<b>${esc(at.side_worked)}</b>`) : ""}
-      ${pol ? row("% of polar", pol + ccNote) : ""}
+      ${pol ? row("Boat speed vs polar", pol + ccNote) : ""}
       ${helmRow}
     </div>
     ${cav}
     <div class="t-sm mt-6 muted">Nobody sails the best route exactly. Use these for coaching.
-      ${qhelp('Extra distance and distance off route = steering and tactics. % of polar = helm and trim. The measured points feed <a href="#learnings">Sail settings → Refine the boat model</a>.')}</div>
+      ${qhelp('Extra distance and distance off route = steering and tactics. Boat speed vs polar = helm and trim. The measured points feed <a href="#learnings">Sail settings → Refine the boat model</a>.')}</div>
   </div>`;
 }
 
@@ -5096,7 +5096,7 @@ function learnProposalReview(p) {
     <td><b class="conf ${a.mult < 1 ? "bad" : "ok"}">×${a.mult}</b></td>
     <td class="muted">${esc(a.basis || "")}</td></tr>`).join("");
   return `<div class="mb-8 dep-grid">
-      <div class="dep-row"><b style="min-width:150px;display:inline-block">Overall</b> ${s.overall_pct}% of polar over ${s.n_samples} readings · ${s.recordings ? s.recordings.length + " recording(s) of " : ""}${(s.races || []).length} race(s)${s.excluded_forecast_bins ? ` · <span class="muted">${s.excluded_forecast_bins} from forecasts left out</span>` : ""}${s.excluded_inferred_bins ? ` · <span class="muted">${s.excluded_inferred_bins} from GPS speed left out</span>` : ""}${s.excluded_mixed_bins ? ` · <span class="muted">${s.excluded_mixed_bins} partly measured left out</span>` : ""}${s.thin_cells_skipped ? ` · <span class="muted">${s.thin_cells_skipped} spot(s) with too little data skipped</span>` : ""}</div>
+      <div class="dep-row"><b style="min-width:150px;display:inline-block">Overall</b> boat speed vs polar ${s.overall_pct}% over ${s.n_samples} readings · ${s.recordings ? s.recordings.length + " recording(s) of " : ""}${(s.races || []).length} race(s)${s.excluded_forecast_bins ? ` · <span class="muted">${s.excluded_forecast_bins} from forecasts left out</span>` : ""}${s.excluded_inferred_bins ? ` · <span class="muted">${s.excluded_inferred_bins} from GPS speed left out</span>` : ""}${s.excluded_mixed_bins ? ` · <span class="muted">${s.excluded_mixed_bins} partly measured left out</span>` : ""}${s.thin_cells_skipped ? ` · <span class="muted">${s.thin_cells_skipped} spot(s) with too little data skipped</span>` : ""}</div>
       <div class="dep-row"><b style="min-width:150px;display:inline-block">% of Polar</b> ${pctOfPolar(p.helm_current)} → <b>${pctOfPolar(p.helm_proposed)}</b>${p.helm_proposed > 1 ? ' <span class="muted">(faster than the rating)</span>' : ""} <input id="learnHelmEdit" type="number" step="0.1" min="50" max="120" value="${polarPctInput(p.helm_proposed)}" style="width:70px;margin-left:8px" aria-label="% of Polar"> % <span class="muted">(you can edit)</span></div>
       ${Object.keys(pos).length ? `<div class="dep-row"><b style="min-width:150px;display:inline-block">By point of sail</b> ${Object.entries(pos).map(([k, v]) => `${k} ${v}%`).join(" · ")}</div>` : ""}
     </div>
@@ -5205,10 +5205,10 @@ function learnTrendCard() {
   }).join("");
   return `<div class="card">
     <h3>Performance trend <span class="fw-400 muted">— ${s.length} race(s), oldest → newest</span></h3>
-    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>% of Polar, no waves</th><th>% of polar, with waves</th><th>Behind best route</th><th>Time lost</th><th>Waves</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>% of Polar, no waves</th><th>Boat speed vs polar</th><th>Behind best route</th><th>Time lost</th><th>Waves</th></tr></thead><tbody>${rows}</tbody></table>
     ${ms ? `<div class="t-sm mt-8 muted">Changes in use:</div><ul class="muted" style="font-size:var(--fs-sm);margin:4px 0">${ms}</ul>` : ""}
     <div class="t-sm mt-6 muted">% of Polar should go up and time lost should go down as changes land.
-      ${qhelp("% of Polar, no waves, has the wave loss removed. With waves, it still includes them. The gap between them is the conditions.")}</div>
+      ${qhelp("% of Polar, no waves, has the wave loss removed. Boat speed vs polar still includes the waves. The gap between them is the conditions.")}</div>
   </div>`;
 }
 
@@ -5227,7 +5227,7 @@ function learnArchiveCard() {
     <td>${esc(d.track_source || "—")}</td></tr>`).join("");
   return `<div class="card">
     <h3>Past debriefs <span class="fw-400 muted">— ${dbs.length} debrief(s)</span></h3>
-    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Time lost</th><th>Behind best route</th><th>Extra distance</th><th>% of polar, with waves</th><th>% of Polar, no waves</th><th>Side</th><th>Track</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Time lost</th><th>Behind best route</th><th>Extra distance</th><th>Boat speed vs polar</th><th>% of Polar, no waves</th><th>Side</th><th>Track</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="t-sm mt-6 muted">Every debrief is kept here for the season.</div>
   </div>`;
 }
@@ -5653,7 +5653,7 @@ function polDecisionsCard() {
         onchange="polToggleUse('${k}', this.checked)"> ${dot}<b>${esc(x.race_name || x.race_id || "recording")}</b></label>
         <div class="t-sm muted">${x.recording ? esc(new Date(x.recording * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : "uploaded track (no recording)"}${x.hours != null ? " · " + x.hours + " h" : ""}${x.track_source ? " · " + esc(x.track_source) : ""}</div></td>
       <td>${x.measured_bins} measured point(s)<div class="t-sm muted">${x.samples} readings${x.n_bins > x.measured_bins ? ` · ${x.n_bins - x.measured_bins} from forecasts, not used` : ""}</div></td>
-      <td>${x.polar_pct != null ? x.polar_pct + "% of polar" : "—"}<div class="t-sm muted">${x.debrief_id ? "debrief #" + x.debrief_id : ""}</div></td></tr>`;
+      <td>${x.polar_pct != null ? "boat speed vs polar " + x.polar_pct + "%" : "—"}<div class="t-sm muted">${x.debrief_id ? "debrief #" + x.debrief_id : ""}</div></td></tr>`;
   }).join("");
   const undebriefed = polRaces().filter((r) => !src.some((x) => polSameRec(x.recording, r.recording)));
   return `<div class="card">
@@ -5777,7 +5777,7 @@ function polRescoreCard() {
   const recs = (run.recordings || []).map((r) => {
     const when = r.window_start ? new Date(r.window_start * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "uploaded track";
     return r.status === "scored"
-      ? `<div class="t-sm muted">${esc(when)} · ${r.hours != null ? r.hours + " h · " : ""}${r.measured_bins} measured point(s) · ${r.samples} readings · ${r.polar_pct != null ? r.polar_pct + "% of polar" : "—"}${r.old_polar_pct != null ? " (was " + r.old_polar_pct + "%)" : ""} · ${r.track === "stored" ? "saved track" : "from the boat log"}${r.current_corrected ? "" : " · no current"}${r.wave_corrected ? "" : " · no waves"}${r.trust_checked === false ? ' · <span class="pill bad">instrument check didn\'t run</span>' : ""}</div>`
+      ? `<div class="t-sm muted">${esc(when)} · ${r.hours != null ? r.hours + " h · " : ""}${r.measured_bins} measured point(s) · ${r.samples} readings · ${r.polar_pct != null ? "boat speed vs polar " + r.polar_pct + "%" : "—"}${r.old_polar_pct != null ? " (was " + r.old_polar_pct + "%)" : ""} · ${r.track === "stored" ? "saved track" : "from the boat log"}${r.current_corrected ? "" : " · no current"}${r.wave_corrected ? "" : " · no waves"}${r.trust_checked === false ? ' · <span class="pill bad">instrument check didn\'t run</span>' : ""}</div>`
       : `<div class="t-sm muted">⊘ ${esc(when)} · left out: ${esc(r.note || "")}</div>`;
   }).join("");
   let body;
@@ -5799,7 +5799,7 @@ function polRescoreCard() {
       : `<div class="t-sm mt-6 muted">Waves: no change. ${esc(w.note || "")}</div>`;
     body = `<div class="dep-row">% of Polar <b>${pctOfPolar(h.now)}</b> → <b>${pctOfPolar(h.new)}</b>${h.change ? " (" + (h.change > 0 ? "+" : "") + Math.round(h.change * 100) + " pts)" : ""}
         · ${c.changes || 0} of ${cmp.applied_cells || 0} spots change · ${c.dropped || 0} back to polar · ${c.new || 0} new · ${c.same || 0} same</div>
-      <div class="t-sm muted">Overall ${cmp.overall_pct.now != null ? cmp.overall_pct.now + "%" : "—"} → ${cmp.overall_pct.new}% of polar · readings ${cmp.samples.now != null ? cmp.samples.now : "—"} → ${cmp.samples.new}</div>
+      <div class="t-sm muted">Overall boat speed vs polar ${cmp.overall_pct.now != null ? cmp.overall_pct.now + "%" : "—"} → ${cmp.overall_pct.new}% · readings ${cmp.samples.now != null ? cmp.samples.now : "—"} → ${cmp.samples.new}</div>
       <div class="mt-6 pg-wrap"><table class="pg">
         <tr><th>spot</th><th>now</th><th>new</th><th>change</th><th></th><th>data (% · readings)</th></tr>${rows}</table></div>${wave}`;
   }

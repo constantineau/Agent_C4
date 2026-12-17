@@ -20,7 +20,7 @@ function optBoatSummary() {
   const ab = (Opt.boats || []).find((b) => b.boat_id === Opt.activeBoat) || {};
   const lim = typeof rlCount === "function" ? rlCount(ab.route_limits) + rlCount((Opt.def || {}).route_limits) : 0;
   const bits = [ab.draft_m != null ? "draft " + depthTxt(ab.draft_m) : "",
-    "helm " + Math.round((ab.helm_factor ?? 1) * 100) + "%", lim ? lim + " wind limit" + (lim === 1 ? "" : "s") : ""];
+    (typeof pctOfPolar === "function" ? pctOfPolar(ab.helm_factor ?? 1) : Math.round((ab.helm_factor ?? 1) * 100) + "%") + " of Polar", lim ? lim + " wind limit" + (lim === 1 ? "" : "s") : ""];
   return `<div class="t-sm">Boat: <b>${esc(ab.name || Opt.activeBoat || "none")}</b>${bits.filter(Boolean).map((b) => " · " + esc(b)).join("")}.
     <a href="#boat">Change in Boat</a></div>`;
 }

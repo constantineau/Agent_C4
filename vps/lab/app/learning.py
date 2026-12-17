@@ -514,7 +514,7 @@ def refine(bins, recordings=None, helm_current=1.0):
         adjustments.append({"tws": tws, "twa": twa, "point_of_sail": v["pos"], "mult": mult,
                             "cell_pct": round(cell_pct), "samples": v["samples"],
                             "races": len(v["races"]),
-                            "basis": f"sailed {round(cell_pct)}% of polar over {v['samples']} samples / "
+                            "basis": f"sailed {round(cell_pct)}% of polar over {v['samples']} readings / "
                                      f"{len(v['races'])} recording(s)"})
         p = by_pos.setdefault(v["pos"], {"pct": [], "n": 0})
         p["pct"].append(cell_pct); p["n"] += v["samples"]
