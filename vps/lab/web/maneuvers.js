@@ -95,6 +95,7 @@ async function manLoad(tg, key) {
   }
   if (gen !== ManData.gen) return;     // forgotten while in flight: the next paint asks again
   delete ManData.pending[key];
+  ManData.shown = { key, data: d };    // what the card shows now (a failure isn't kept below)
   // a failure is shown but not kept, so the next paint asks again
   if (!failed) ManData.byKey[key] = d;
   try {
@@ -103,6 +104,15 @@ async function manLoad(tg, key) {
   } catch (e) { /* no listeners is fine */ }
   const el = document.getElementById("manCard");
   if (el && el.dataset.key === key) el.innerHTML = manBody(d);
+}
+
+// The turns on the chart (#388, charttools.js): a dot each, bigger = more time lost.
+function manShowOnChart(btn) {
+  if (typeof ChartTools === "undefined") return;
+  const card = btn && btn.closest ? btn.closest("#manCard") : null;
+  const key = card ? card.dataset.key : null;
+  const d = (key && ManData.byKey[key]) || (ManData.shown && ManData.shown.key === key ? ManData.shown.data : null);
+  ChartTools.showStudy(ChartTools.manLayer(d, "Tacks and gybes"));
 }
 
 function manShell(inner) {
@@ -164,6 +174,8 @@ function manBody(d) {
     <details class="mt-8"><summary>All ${ms.length} turns</summary>
       <table class="fleet-tbl"><thead><tr><th>Time</th><th>Type</th><th>Side</th><th>Lost (s)</th><th>Lost (m)</th><th>Speed in / low / out</th><th>Back to speed (s)</th><th>Sails</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table>
     </details>
+    ${typeof ChartTools !== "undefined" && ms.some((m) => m.lat != null && m.lon != null)
+      ? `<div class="mt-8"><button class="ghost" onclick="manShowOnChart(this)">Show on chart</button></div>` : ""}
     <div class="t-sm mt-6 muted">Lost = distance to windward (or downwind) vs the steady speed before and after.
       ${qhelp("We compare the distance made toward the wind (away from it on a run) over about a minute around each turn with what the boat made sailing steady just before and just after. Lost (s) is how long it takes to sail that distance back. Back to speed: seconds from head to wind (or the gybe) until the boat is at 90% of its speed before the turn. Side: P→S is a tack or gybe from port onto starboard.")}</div>`);
 }
