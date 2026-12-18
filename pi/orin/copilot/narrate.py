@@ -380,11 +380,11 @@ def _tactics_callouts(tac, playbook):
         vid = str(v.get("id") or v.get("name") or "?")
         summary = v.get("summary") or v.get("rationale") or ""
         flips = v.get("what_flips_it") or ""
-        detail = f"{base}{side_txt}. Playbook variant {vid}: {summary}".strip()
+        detail = f"{base}{side_txt}. Plan {vid}: {summary}".strip()
         if flips:
             detail += f" (flips when: {flips})"
         return [_callout(f"playbook:{vid}", "playbook", "soon",
-                        f"Consider playbook variant {vid}", detail,
+                        f"Consider plan {vid}", detail,
                         ["get_tactics", f"playbook:{vid}"], "med")]
     return [_callout(f"shift:{side or 'persistent'}", "shift", "soon",
                     "Persistent shift", f"{base}{side_txt}"
@@ -405,7 +405,7 @@ def _deviation_callout(dev):
     xte, side = _num(dev.get("xte_nm")), dev.get("xte_side")
     behind = _num(dev.get("time_behind_s"))
     if xte is not None and xte >= 0.4:                 # off the line (XTE dominates)
-        head = "Off the playbook line" if status == "act" else "Drifting off the line"
+        head = "Off the route" if status == "act" else "Drifting off the route"
         det = f"{xte} nm {side} of variant {vid}'s optimal track"
         if dev.get("xte_trend") == "diverging":
             det += ", still opening"
@@ -460,12 +460,12 @@ def _plays_callout(plays):
     top = armed[0]                       # matcher sorts armed-first by stakes
     call = (top.get("guidance") or top.get("summary") or "").strip()
     stakes = top.get("stakes_min")
-    head = f"Play armed: {top.get('name')}"
+    head = f"What-if ready: {top.get('name')}"
     det = call
     if top.get("corroborated") and top.get("corroborated_by"):
         det += f" Corroborated by {top['corroborated_by']}."
     if len(armed) > 1:
-        det += f" (+{len(armed) - 1} more armed play(s) on the strategy card)"
+        det += f" (+{len(armed) - 1} more ready on the Plan tile)"
     if stakes:
         det += f" — ~{stakes} min at stake if the scenario is real."
     urgency = "now" if (top.get("response_type") == "guidance" or (stakes or 0) >= 120) else "soon"
@@ -710,7 +710,7 @@ def step(route, snapshot, playbook=None, engine=None):
 # Narration — the LLM phrases the callouts; the deterministic text is the fallback.
 # ---------------------------------------------------------------------------------------------
 _NARR_SYSTEM = (
-    "You are the onboard tactical copilot for {boat}, speaking to the crew. "
+    "You are the Boat Agent, the onboard tactical aide for {boat}, speaking to the crew. "
     "You are given one or more CALLOUTS the engine has already computed and grounded. Restate the "
     "most important one or two as a single short coach line — calm and practical like a good "
     "navigator, most urgent first, at most two short sentences (about 12 words each), leading with "

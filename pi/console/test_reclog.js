@@ -114,8 +114,8 @@ test("the LOG button names the boat: the session's while running, else the pick"
 });
 test("another boat than the playbook's: one plain line", () => {
   assert.equal(RL.playbookNote({ boat_id: "sr33" }, SES), null);
-  assert.equal(RL.playbookNote({ boat_id: "bravo" }, SES), "Playbook is for SR33.");
-  assert.equal(RL.playbookNote({ boat_id: null, name: "X" }, SES), "Playbook is for SR33.");
+  assert.equal(RL.playbookNote({ boat_id: "bravo" }, SES), "The race plan is for SR33.");
+  assert.equal(RL.playbookNote({ boat_id: null, name: "X" }, SES), "The race plan is for SR33.");
   assert.equal(RL.playbookNote({ boat_id: "bravo" }, Object.assign({}, SES, { homework_aboard: false })), null);
 });
 test("a boat with no polar says so", () => {
@@ -131,8 +131,8 @@ test("index.html: boat button in the pick row, the boat name on LOG; dashboard s
   assert.match(js, /data-other="1">Other boat</);
 });
 test("console cache-bust tags bumped for this change", () => {
-  assert.match(html, /reclog\.js\?v=bp1110a/);
-  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a|u4a1217|u4b1217)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501, u4a1217: #391
+  assert.match(html, /reclog\.js\?v=(bp1110a|jg1217a)/);
+  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a|jg1217a|u4c1218)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501, jg1217a: jargon pass, u4c1218: #391
 });
 
 console.log(failed ? "FAILED" : "ALL OK");

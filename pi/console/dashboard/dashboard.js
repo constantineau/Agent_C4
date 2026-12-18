@@ -61,9 +61,9 @@
   // each other: on Jul 18 the flat bank is what killed the instruments.
   const PAIR = ["data", "bank"];
   const NAME = {
-    wind: "TWS Trend", playbook: "Playbook", forecast: "Forecast",
-    sail: "Sail", eta: "Time to Mark", ais: "Fleet", charge: "Crew", data: "Data",
-    bank: "House Bank", coach: "Coach", checklist: "Race Checklist", route: "Route",
+    wind: "Wind", playbook: "Plan", forecast: "Forecast",
+    sail: "Sail", eta: "Time to Mark", ais: "Fleet", charge: "Crew", data: "Instruments",
+    bank: "Battery", coach: "Boat Agent", checklist: "Race Checklist", route: "Route",
   };
   /* The grid's cells. ROUTE (#125, the Re-route now button) shares the TIME TO MARK cell, the same
      way the two SYSTEMS reads share the last one: the 4x2 the crew has learned stays put, and the
@@ -97,8 +97,8 @@
   /* a delayed public-tracker fix carries source="tracker" + age_s — flag it (⌛ + age) so an
      over-the-horizon position is never read as a live call. Live own-receiver AIS has no mark. */
   const srcMark = (b) => b.source === "tracker"
-    ? " ⌛" + (b.age_s != null ? Math.round(b.age_s / 60) + "m" : "trk") + (b.dr_nm ? "→DR" : "")
-    : b.source === "ais" ? "" : b.source === "own" ? "" : b.source == null ? " ·no fix" : "";
+    ? " ⌛" + (b.age_s != null ? Math.round(b.age_s / 60) + "m" : "") + (b.dr_nm ? ", est." : "")
+    : b.source === "ais" ? "" : b.source === "own" ? "" : b.source == null ? "" : "";   // no position: the "—" in TO FIN says it
   const ordinal = (n) => { const v = n % 100; return n + (v >= 11 && v <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
 
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
@@ -229,22 +229,22 @@
                    why: "Arrows point downwind (a north wind points down). Wind eased from 16 to 12 kts.", consider: "Wind is oscillating. Play the shifts.", clears: "—", based: ["boat wind log"], conf: "high" },
         playbook:{ status: "ok", value: "On plan: Left", sub: "oscillating ±6°",
                    rows: [{ hdr: true, cols: ["agree", ""] }, { label: "★ Left", emph: true, cols: ["52%", "start · now"] }, { label: "Middle", cols: ["28%", ""] }, { label: "Right", cols: ["20%", ""] }],
-                   why: "Start left (52% of forecasts). Wind is oscillating.", consider: "Stay with left, play the shifts.", clears: "—", based: ["playbook: left", "52% of forecasts"], conf: "high" },
+                   why: "Start left (52% of forecasts). Wind is oscillating.", consider: "Stay with left, play the shifts.", clears: "—", based: ["plan: left", "52% of forecasts"], conf: "high" },
         forecast:{ status: "ok", value: null,
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(250, 10)] }, { label: "+60 min", cols: [arrowKts(256, 13)] }, { label: "+120 min", cols: [arrowKts(262, 15)] }, { sep: true, label: "FORECAST VS. ACTUAL" }, { hdr: true, cols: ["forecast", "actual"] }, { label: "−60 min", cols: [arrowKts(244, 13), arrowKts(243, 14)] }, { label: "−120 min", cols: [arrowKts(240, 16), arrowKts(238, 17)] }],
                    why: "Building to ~15 kts, wind shifting right. Matching within 1 kt.", consider: "Plan sails for more wind.", clears: "—", based: ["forecast + boat wind"], conf: "high" },
         sail:    { status: "ok", value: "J1", sub: "in range · no change ahead", why: "You set J1. Right for 12 kts upwind.", consider: "No change.", clears: "TWS > 16 kts", based: ["you set J1", "best sail J1"], conf: "high" },
         eta:     { status: "ok", value: "16 min", sub: "Cove Island", why: "~16 min to Cove Island at current speed.", consider: "On schedule for the mark.", clears: "—", based: ["ETA 16 min"], conf: "high" },
-        ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "Δ corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m→DR", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
+        ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m, est.", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
         charge:  { status: "ok", value: '72<div class="t-val2">Stbd on</div>', energy: 72, level: "fresh", sub: "change 1.8h → Port · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1.8 h.", consider: "Driver fresh — no rotation needed. Next watch change 1.8h out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
         data:    { status: "ok", value: "5", sub: "5 sources live · 2 on backup", why: "5 sensor groups reporting. All sensor checks pass.", consider: "Instruments agree. Safe to use.", clears: "—", based: ["5 sources", "checks: all pass"], conf: "high" },
-        bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h · ~42 h to 11.0 V", why: "Bank 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Bank healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
+        bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h · ~42 h to 11.0 V", why: "Battery 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Battery healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
       },
       // the two SYSTEMS endpoints behind the DATA chip and the BANK tile, in their healthy shape
       power: { available: true, status: "ok", volts: 12.68, volts_decided: 12.69, volts_last: 12.66,
         volts_min: 12.61, sustain_min: 10,
         trend_v_per_h: -0.04, hours_to_floor: 42.0, charging: false, samples: 1890, window_min: 45,
-        path: "electrical.batteries.0.voltage", reason: "bank 12.68 V, -0.04 V/h",
+        path: "electrical.batteries.0.voltage", reason: "battery 12.68 V, -0.04 V/h",
         thresholds: { warn_v: 12.0, danger_v: 11.6, floor_v: 11.0, drain_warn_v_per_h: 0.15 } },
       // Note the standing `policy_unmet` note: the Orca Core is ranked first for heel and
       // heading and published neither during the Jul 18 race, so the calm scenario shows the
@@ -307,7 +307,7 @@
       notes: [
         { tile: "playbook", status: "act",   text: "Wind shifted right and is holding. Switch to the right side.", conf: "high" },
         { tile: "sail",     status: "act",   text: "Peel J1 → A3 before the bear-away at the gate (~4 min). Get it ready.", conf: "high" },
-        { tile: "bank",     status: "act",   text: "Bank 11.58 V, falling 0.22 V/h. 2.6 h to 11.0 V. Shed load or charge.", conf: "high" },
+        { tile: "bank",     status: "act",   text: "Battery 11.58 V, falling 0.22 V/h. 2.6 h to 11.0 V. Turn things off or charge.", conf: "high" },
         { tile: "charge",   status: "act",   text: "Crew energy 28%. Change drivers in the next few minutes.", conf: "med" },
         { tile: "forecast", status: "watch", text: "Forecast is 2-3 kts light. Expect more wind.", conf: "med" },
       ],
@@ -317,25 +317,25 @@
                    why: "Arrows point downwind (a north wind points down). Wind built 7 kts and shifted right 16° in 2 h.", consider: "Wind shifted right and holding. Favour the right side.", clears: "the trend settles", based: ["boat wind log"], conf: "med" },
         playbook:{ status: "act", value: "Switch → Right", sub: "wind shifted right · go right",
                    rows: [{ hdr: true, cols: ["agree", ""] }, { label: "★ Left", cols: ["52%", "start"] }, { label: "Right", emph: true, cols: ["20%", "now"] }, { label: "Middle", cols: ["28%", ""] }],
-                   why: "Wind shifted right and is holding. The plan says go right.", consider: "Switch to the Right plan.", clears: "the wind shifts back left", based: ["playbook: right", "52% of forecasts"], conf: "high" },
+                   why: "Wind shifted right and is holding. The plan says go right.", consider: "Switch to the Right plan.", clears: "the wind shifts back left", based: ["plan: right", "52% of forecasts"], conf: "high" },
         forecast:{ status: "watch", value: null,
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(262, 16)] }, { label: "+60 min", cols: [arrowKts(268, 18)] }, { label: "+120 min", cols: [arrowKts(274, 19)] }, { sep: true, label: "FORECAST VS. ACTUAL" }, { hdr: true, cols: ["forecast", "actual"] }, { label: "−60 min", cols: [arrowKts(252, 12), arrowKts(256, 14)] }, { label: "−120 min", cols: [arrowKts(248, 10), arrowKts(252, 12)] }],
                    why: "Building to ~19 kts, shifting right. Forecast ~2 kts light.", consider: "Plan for more wind than forecast.", clears: "forecast matches again", based: ["forecast + boat wind"], conf: "med" },
         sail:    { status: "act",   value: "J1 → A3", sub: "in range · at Cove Island (bear away, ~4 min)", why: "You set J1. Next leg is 135° TWA, an A3 leg.", consider: "Get the A3 ready. Peel in ~4 min.", clears: "A3 hoisted", based: ["you set J1", "best sail A3 at TWA 135°"], conf: "high" },
         eta:     { status: "watch", value: "4 min", sub: "Cove Island", why: "~4 min to Cove Island at current speed.", consider: "Mark in ~4 min. Prep the rounding.", clears: "after the rounding", based: ["ETA 4 min"], conf: "high" },
-        ais:     { status: "watch", value: "2nd of 4 (div)", sub: "▲ Defiance 1:20 · ▽ Windquest 2:10", rows: [{ hdr: true, cols: ["to fin", "Δ corrected"] }, { label: "1. ◆ Defiance", cols: ["2.9 nm", "▲ 1:20 ahead"] }, { label: "2. ◆ C4 (us)", emph: true, cols: ["3.0 nm", "—"] }, { label: "3. ◆ Windquest", cols: ["4.0 nm", "▽ 2:10 back"] }, { label: "4. Il Mostro ⌛31m→DR", cols: ["1.2 nm", "▽ 0:55 back"] }], why: "Estimated corrected standings, 4 boats. 2 on AIS, 1 from the tracker (delayed, estimated forward). ◆ = our division (B).", consider: "Close with Defiance on corrected. Cover at the crossings.", clears: "—", based: ["4 of 4 boats ranked", "AIS 2 · tracker 1 · estimated 1"], conf: "high" },
+        ais:     { status: "watch", value: "2nd of 4 (div)", sub: "▲ Defiance 1:20 · ▽ Windquest 2:10", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. ◆ Defiance", cols: ["2.9 nm", "▲ 1:20 ahead"] }, { label: "2. ◆ C4 (us)", emph: true, cols: ["3.0 nm", "—"] }, { label: "3. ◆ Windquest", cols: ["4.0 nm", "▽ 2:10 back"] }, { label: "4. Il Mostro ⌛31m, est.", cols: ["1.2 nm", "▽ 0:55 back"] }], why: "Estimated corrected standings, 4 boats. 2 on AIS, 1 from the tracker (delayed, estimated forward). ◆ = our division (B).", consider: "Close with Defiance on corrected. Cover at the crossings.", clears: "—", based: ["4 of 4 boats ranked", "AIS 2 · tracker 1 · estimated 1"], conf: "high" },
         charge:  { status: "act",   value: '28<div class="t-val2">Stbd on</div>', energy: 28, level: "rotate soon", sub: "change 4m → Port · rotate soon", why: "Crew energy 28% (rotate soon). Steering getting ragged, speed dropping. Port up in 4 min.", consider: "Watch change in 4m — wake Port (Grant, Elise); rotate the helm at the change.", clears: "energy back above 65%", based: ["helm steering: energy 28%", "watch plan: change in 4m → Port"], conf: "med", components: { heading: 0.7, reversals: 0.8, heel: 0.4, "spd-def": 0.5 } },
         data:    { status: "watch", value: "4", sub: "⚑ aws", why: "4 sensor groups reporting, one stale. Check failed: masthead wind silent 78 s, using Orca Core.", consider: "Don't trust the flagged reading. Check another instrument first.", clears: "the check passes again", based: ["4 sources", "checks: masthead wind silent 78 s"], conf: "med" },
         /* The Jul 18 bank, rehearsed: 11.58 V and falling 0.22 V/h with ~2.6 h to the 11.0 V
            floor. This is the state nobody could see during the real race, three hours before the
            archiver and the AIS transceiver died together at the bottom of the curve. */
-        bank:    { status: "act", value: "11.58 V", sub: "-0.22 V/h · ~2.6 h to 11.0 V", why: "Bank 11.58 V, at or under 11.6 V. At this rate, 11.0 V in about 2.6 h. Below 11.0 V the recorder and AIS can fail.", consider: "Shed load and start charging. Recorder and AIS fail first.", clears: "bank above 11.6 V for over half of the last 10 min", based: ["11.58 V, -0.22 V/h", "⚠ voltage limits not checked on this boat. Trust the trend."], conf: "high" },
+        bank:    { status: "act", value: "11.58 V", sub: "-0.22 V/h · ~2.6 h to 11.0 V", why: "Battery 11.58 V, at or under 11.6 V. At this rate, 11.0 V in about 2.6 h. Below 11.0 V the recorder and AIS can fail.", consider: "Turn things off and start charging. Recorder and AIS fail first.", clears: "battery above 11.6 V for over half of the last 10 min", based: ["11.58 V, -0.22 V/h", "⚠ voltage limits not checked on this boat. Trust the trend."], conf: "high" },
       },
       power: { available: true, status: "danger", volts: 11.58, volts_decided: 11.57, volts_last: 11.52,
         volts_min: 11.31, sustain_min: 10,
         trend_v_per_h: -0.22, hours_to_floor: 2.64, charging: false, samples: 1890, window_min: 45,
         path: "electrical.batteries.0.voltage",
-        reason: "bank 11.58 V, at or under 11.60 V",
+        reason: "battery 11.58 V, at or under 11.60 V",
         thresholds: { warn_v: 12.0, danger_v: 11.6, floor_v: 11.0, drain_warn_v_per_h: 0.15 } },
       health: { available: true, status: "warn", window_min: 10,
         reason: "aws on Orca Core — ranked gnd went silent (78 s ago)",
@@ -389,7 +389,7 @@
         driven_by: ["get_tactics", "get_drift", "get_deviation"],
         why: "Wind shifted right and holding. Forecast also shifted 28° right. Go right." },
       reroute: { orin: { reachable: true }, state: "done", latest: "orin", pi: { state: "idle" },
-        result: { available: true, source: "orin", label: "Off the playbook", off_playbook: true,
+        result: { available: true, source: "orin", label: "Off plan", off_playbook: true,
           asked_by: "Nav iPad", asked_at: Math.floor(Date.now() / 1000) - 1500,
           finished_at: Math.floor(Date.now() / 1000) - 1440, sailed_nm: 46.2, tacks: 9,
           sail_plan: ["J1", "A3", "S1"], vs_plan: { available: true, gain_min: 12 },
@@ -404,11 +404,11 @@
           rationale: "Everything points right." },
         play_matches: [
           { play_id: "shift_right_20", name: "Breeze 20°+ right of forecast", match: "strong", status: "armed",
-            why: "Wind shifted right, forecast shifted 28° right. This is the play." },
+            why: "Wind shifted right, forecast shifted 28° right. This is the what-if." },
           { play_id: "pressure_up", name: "More pressure than forecast", match: "partial", status: "quiet",
             why: "Wind 2-3 kts over forecast, not steady yet." },
         ],
-        reroute_suggest: { reason: "Off the playbook. The right is paying.", why: "off_playbook" } },
+        reroute_suggest: { reason: "Off plan. The right is paying.", why: "off_playbook" } },
     },
   };
 
@@ -509,6 +509,18 @@
       "<th title='station minus the plan forecast'>vs plan</th></tr></thead>" +
       "<tbody>" + rows + "</tbody></table></div>" +
       "<div class='dc-foot'>Shore stations read light. Trust their direction more.</div>";
+  }
+  /* a med / low confidence → a plain word; "" when sure (the default) and for the engine's own reads */
+  const CONF_WORD = { high: "", med: "fairly sure", medium: "fairly sure", low: "unsure" };
+  function confWord(c) { return CONF_WORD[String(c == null ? "" : c).toLowerCase()] || ""; }
+  /* a BASED ON reference → plain words: the copilot grounds on `playbook:<variant>` and
+     `play:<id>` refs; the crew reads "plan <variant>" and "what-if <id>" */
+  function basedTxt(b) {
+    const s = String(b == null ? "" : b);
+    if (s === "playbook:forecast_fingerprint") return "plan forecast";
+    if (s.indexOf("playbook:") === 0) return "plan " + s.slice(9).trim();
+    if (s.indexOf("play:") === 0) return "what-if " + s.slice(5).trim();
+    return s;
   }
   function esc2(s) { return String(s == null ? "" : s).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c])); }
   /* ============ COURSE MAP (Time-to-Mark detail): the plan course to scale + the boat ============
@@ -1005,14 +1017,14 @@
         : PL.summary(pl, nowS, 6) + (old ? ' · <b class="pl-old-tag">data ' + PL.ageText(pl.age_s) + " old</b>" : "");
       const head = f60 && f60.tws != null ? "+60 min " + r0(f60.tws) + " kts" + (f120 && f120.tws != null ? ", +120 min " + r0(f120.tws) + " kts." : ".") : "";
       return { status: st, value: null, rows: rows, chart: chart, sub: sub,
-        why: pl ? "Each model's forecast along your route. Bold = latest run." + (frozen ? " Frozen at the start." : "")
+        why: pl ? "Each forecast along your route. Bold = newest." + (frozen ? " Locked at the start." : "")
           : head ? "Forecast: " + head : "Forecast wind speed and direction.",
         consider: badSkill ? "Forecast has been off. Trust the live wind." : bigChange ? "Big change coming. Plan your sails." :
           frozen ? PL.frozenText(pl) + ". No updates while racing." :
           old ? "Forecast is " + PL.ageText(pl.age_s) + " old. Updates when back online." :
           obs ? "Forecast steady and matching." : "No wind reading. Check the wind sensor.",
         clears: st === "ok" ? "—" : "forecast matches again",
-        based: (pl ? [(pl.source === "onboard" ? "Onboard, " : "") + PL.models(pl).length + " forecast models, " + (pl.age_s != null ? PL.ageText(pl.age_s) + " old" : "age ?")] : [])
+        based: (pl ? [(pl.source === "onboard" ? "Onboard, " : "") + PL.models(pl).length + " forecasts, " + (pl.age_s != null ? PL.ageText(pl.age_s) + " old" : "age ?")] : [])
           .concat(fc ? ["forecast + boat wind"] : []), conf: "engine" };
     },
     /* SAIL: reads the CREW-SET sail (the sails bar) and says how it fits the conditions —
@@ -1111,11 +1123,11 @@
       if (ahead) subBits.push("▲ " + boatName(ahead) + " " + fmtD(ahead.corrected_delta_s));
       if (behind) subBits.push("▽ " + boatName(behind) + " " + fmtD(behind.corrected_delta_s));
       const basisTag = fl.corrected_basis === "full" ? "" : " · rest of race";
-      const sub = noRankSub(fl, ranked, meIdx, orank) || ((subBits.join(" · ") || "est. standings") + basisTag);
+      const sub = noRankSub(fl, ranked, meIdx, orank) || ((subBits.join(" · ") || "standings (est.)") + basisTag);
       // tight racing on either side = watch (informational — there is no safety state here)
       const near = [ahead, behind].some((b) => b && Math.abs(b.corrected_delta_s) <= 120);
       const status = near ? "watch" : "ok";
-      const rows = [{ hdr: true, cols: ["to fin", "Δ corrected"] }].concat(
+      const rows = [{ hdr: true, cols: ["to fin", "± corrected"] }].concat(
         st.slice(0, 10).map((r) => ({
           label: (r.rank != null ? r.rank + ". " : "—  ") + (r.our_division ? "◆ " : "") +
                  boatName(r) + srcMark(r) + (r.source === "own" ? " (us)" : ""),
@@ -1228,10 +1240,13 @@
       // bare "1" for one flag reads like one sensor. The chips say what is wrong; the status
       // colour and word say how much it matters.
       const chips = deadG.map((g) => g.label.toLowerCase() + " " + fmtAge(g.age_s * 1000) + " old").concat(healthChips(h));
-      const face = String(count);
+      // A failed check puts the problem on the face ("Compass off"), the live count in the sub;
+      // otherwise the face reads "11 live". A bare count under ACT read as "11 failed".
+      const live = count + " sensor" + (count === 1 ? "" : "s") + " live";
+      const face = chips.length ? chipFace(chips[0]) : count + " live";
       const sub = chips.length
-        ? "⚑ " + chips.slice(0, 2).join(", ") + (chips.length > 2 ? " +" + (chips.length - 2) : "")
-        : (count + " source" + (count === 1 ? "" : "s") + " live"
+        ? live + (chips.length > 1 ? " · ⚑ " + chips.slice(1, 3).join(", ") + (chips.length > 3 ? " +" + (chips.length - 3) : "") : "")
+        : (live
            + (noHealth ? " · not checked"
               : backups.length ? " · " + backups.length + " on backup" : ""));
       // No provenance rows on the FACE: at half height the device names truncate to "GPS24…"
@@ -1255,7 +1270,7 @@
         clears: deadG.length ? "the sensor sends again" : flags.length ? "the check passes again" : st === "ok" ? "—"
           : noHealth && linkSt === "ok" ? "the sensor checks run" : "all sources fresh",
         based: [count + " sources",
-                !h || !h.available ? "checks: offline" : noHealth ? "checks: not run" : "checks: " + h.reason]
+                !h || !h.available || noHealth ? "not checked" : "checks: " + h.reason]
           .concat(provLine("data") ? [provLine("data")] : []), conf: "engine" };
     },
     /* HOUSE BANK — the tile that did not exist on 2026-07-18. `/power` decides on a smoothed
@@ -1264,14 +1279,14 @@
        the Pi's SD writes and the AIS transceiver start browning out. */
     bank(p) {
       const b = currentPower();
-      if (!b || b.available === false) return NA(b && b.note ? b.note : "no bank voltage");
+      if (!b || b.available === false) return NA(b && b.note ? b.note : "no battery voltage");
       if (b.stale) {
         // #247: past 60 s with no reading the engine withdraws the verdict; the last volts stay
         // with a red age, grey (not checked), never green
         return { status: "na", value: (b.volts_last != null ? Number(b.volts_last).toFixed(2) : "—") + " V " + deadAge(b.age_s || 0),
-          sub: "no fresh reading", why: "No bank reading for " + fmtAge((b.age_s || 0) * 1000) + ". Showing the last one.",
-          consider: "Check the Orca Core is sharing the bank voltage.", clears: "bank readings come back",
-          based: ["bank voltage, " + fmtAge((b.age_s || 0) * 1000) + " old"], conf: "engine" };
+          sub: "no fresh reading", why: "No battery reading for " + fmtAge((b.age_s || 0) * 1000) + ". Showing the last one.",
+          consider: "Check the battery monitor (Orca Core) is sending.", clears: "battery readings come back",
+          based: ["battery voltage, " + fmtAge((b.age_s || 0) * 1000) + " old"], conf: "engine" };
       }
       const st = b.status === "danger" ? "act" : b.status === "warn" ? "watch" : "ok";
       const trend = b.trend_v_per_h;
@@ -1293,14 +1308,14 @@
           + (b.hours_to_floor != null ? " At this rate, " + r1(b.thresholds.floor_v) + " V in about "
              + r1(b.hours_to_floor) + " h." : "")
           + " Below " + r1(b.thresholds.floor_v) + " V the recorder and AIS can fail.",
-        consider: st === "act" ? "Shed load and start charging. Recorder and AIS fail first."
+        consider: st === "act" ? "Turn things off and start charging. Recorder and AIS fail first."
           : st === "watch" ? (b.charging ? "Charging but still low. Keep charging."
-              : "Bank draining. Plan a charge before " + r1(b.thresholds.floor_v) + " V.")
-          : "Bank healthy.",
+              : "Battery draining. Plan a charge before " + r1(b.thresholds.floor_v) + " V.")
+          : "Battery healthy.",
         // the release condition IS the decision condition now — the dwell median coming back
         // above the line it crossed. No separate band to explain (see power.py `_tripped`).
         clears: st === "ok" ? "—"
-          : "bank above "
+          : "battery above "
             + r1(b.status === "danger" ? b.thresholds.danger_v : b.thresholds.warn_v) + " V for over half of the last " + r0(b.sustain_min) + " min",
         based: [b.volts + " V, " + (trend == null ? "no trend yet" : trend.toFixed(2) + " V/h"),
                 "⚠ voltage limits not checked on this boat. Trust the trend."]
@@ -1312,9 +1327,9 @@
        selector has been the single source of truth since the tile was unified onto it.) */
     playbook() {
       const s = App.selector;
-      if (!s) return NA("loading playbook…");
-      if (s.available === false || s.action === "na") return NA(s.why || s.value || "no playbook aboard");
-      const act = s.action, conf = s.confidence_label ? s.confidence_label + " conf" : "";
+      if (!s) return NA("loading plan…");
+      if (s.available === false || s.action === "na") return NA(s.why || s.value || "no plan aboard");
+      const act = s.action, conf = confWord(s.confidence_label);
       // the tile face carries the WHOLE strategy stack's headline now (the old top strip is
       // retired — tap the tile for synthesis/triggers/plays/re-route detail)
       const armed = ((App.plays || {}).armed || []).length;
@@ -1323,10 +1338,10 @@
       let status = s.status || "ok";
       if (synOff) status = "act";
       else if (armed && status === "ok") status = "watch";
-      const bits = [(act === "switch" ? "branch fired" : act === "off_script" ? "off the playbook" : "on plan")];
+      const bits = [(act === "switch" ? "switch now" : act === "off_script" ? "off plan" : "on plan")];
       if (s.settling) bits.unshift("may " + (SEL_WORD[s.settling.to_action] || "change"));
-      if (armed) bits.push(armed + " play" + (armed === 1 ? "" : "s") + " ARMED");
-      if (synOff) bits.push("off plan");
+      if (armed) bits.push(armed + " what-if" + (armed === 1 ? "" : "s") + " ready");
+      if (synOff && act !== "off_script") bits.push("off plan");
       if (conf) bits.push(conf);
       return { status: status, value: s.value || "—", sub: bits.join(" · "), rows: s.rows || [],
         why: (s.why || "") + (s.settling ? (s.why ? " " : "") + settleTxt(s) : ""),
@@ -1361,7 +1376,7 @@
       flagged.length === 0 ? "Nothing flagged." :
       flagged.length === 1 ? "1 item needs attention." :
       flagged.length + " items need attention.";
-    const d = applyBrief({ tiles, focus, notes, confidence: "engine", mode: "engine read" });
+    const d = applyBrief({ tiles, focus, notes, confidence: "engine", mode: "engine" });
     if (link) { d.focus = link.text; d.link = link.state; }    // a link problem outranks the LLM's line
     return d;
   }
@@ -1521,7 +1536,7 @@
     const only = v.only && PL.models(pl).some((m) => m.model === v.only) ? v.only : null;
     const frozen = PL.isFrozen(pl, now);
     const old = !frozen && PL.isOld(pl);
-    return '<div class="rc-title">Forecast plume · ' + PL.esc(pl.label || "planned route") + "</div>" +
+    return '<div class="rc-title">All forecasts · ' + PL.esc(pl.label || "planned route") + "</div>" +
       (pl.source === "onboard" ? '<div class="dc-foot">' + PL.esc(PL.sourceText(pl)) + "</div>" : "") +
       (frozen ? '<div class="pl-age-warn pl-frozen">' + PL.esc(PL.frozenText(pl)) + ". No updates while racing.</div>" : "") +
       (old ? '<div class="pl-age-warn">Forecast is <b>' + PL.ageText(pl.age_s) + " old</b>. Updates when the boat is online.</div>" : "") +
@@ -1604,7 +1619,7 @@
   const CH_LABEL = { tws: "TWS", twd: "TWD", twa: "TWA", aws: "AWS", awa: "AWA", stw: "STW",
     sog: "SOG", cog: "COG", lat: "position", lon: "position", heel: "heel", pitch: "pitch",
     heading_true: "heading", heading_mag: "heading (mag)", rate_of_turn: "rate of turn",
-    depth: "depth", water_temp: "water temp", rudder_angle: "rudder", bank_voltage: "bank" };
+    depth: "depth", water_temp: "water temp", rudder_angle: "rudder", bank_voltage: "battery" };
   /* one "TWS Orca Core (rank 1) · TWD Orca Core" line for a tile's BASED ON slot */
   function provLine(key) {
     const chans = ((currentHealth() || {}).provenance || {}).channels;
@@ -1629,15 +1644,19 @@
   }
   /* Short labels for whatever the health checks are flagging — the DATA tile face has room for
      "⚑ aws, compass vs GPS", not for the engine's full sentence (which is in the detail). */
+  /* a chip → the INSTRUMENTS tile face: the problem, short */
+  const CHIP_FACE = { "compass vs GPS": "Compass off", "heel / pitch": "Heel off",
+    "sensor setup mismatch": "Setup mismatch", "sensor missing": "Sensor missing" };
+  function chipFace(c) { return CHIP_FACE[c] || (c.charAt(0).toUpperCase() + c.slice(1)); }
   function healthChips(h) {
     if (!h || !h.available) return [];
     const out = [];
-    if (["warn", "danger"].indexOf((h.attitude || {}).status) >= 0) out.push("attitude");
+    if (["warn", "danger"].indexOf((h.attitude || {}).status) >= 0) out.push("heel / pitch");
     if (["warn", "danger"].indexOf((h.heading || {}).status) >= 0) out.push("compass vs GPS");
     const c = (h.provenance || {}).checks || {};
-    for (const f of (c.lead_source || {}).went_silent || []) out.push(f.channel);
-    for (const f of (c.own_ship || {}).ais_leading || []) out.push("AIS in " + f.channel);
-    if (((c.policy_binds || {}).unresolvable || []).length) out.push("priority unbound");
+    for (const f of (c.lead_source || {}).went_silent || []) out.push((CH_LABEL[f.channel] || f.channel) + " silent");
+    for (const f of (c.own_ship || {}).ais_leading || []) out.push("AIS in " + (CH_LABEL[f.channel] || f.channel));
+    if (((c.policy_binds || {}).unresolvable || []).length) out.push("sensor setup mismatch");
     // #185-4: a mapped sensor is off the bus and another device now holds its N2K address
     if ((c.n2k_addresses || {}).status === "warn") out.push("sensor missing");
     return out;
@@ -1982,7 +2001,7 @@
     document.getElementById("sbChips").replaceChildren(...inv.map((s) => sailButton(
       "sb-chip" + (fly.has(s) ? " on" : "") + (chart && SC.chipState(scv, s) ? " " + SC.chipState(scv, s) : ""),
       s + (out.has(s) ? "✕" : ""),
-      "Tap = " + (fly.has(s) ? "douse" : "hoist") + " the " + s + (out.has(s) ? " (marked out)" : ""),
+      "Tap = " + (fly.has(s) ? "douse" : "hoist") + " the " + s + (out.has(s) ? " (marked broken)" : ""),
       () => window.toggleFlying(s))));
     document.getElementById("sbReef").innerHTML =
       `<button class="sb-chip reef${st.reef ? " on" : ""}" onclick="toggleReef()" ` +
@@ -1991,7 +2010,7 @@
     // a sail blows regardless of which playbook generation is aboard
     document.getElementById("sbGear").replaceChildren(...inv.map((s) => sailButton(
       "st-gear" + (out.has(s) ? " oos" : ""), s,
-      "Tap = mark the " + s + " " + (out.has(s) ? "back in use" : "out (blown or damaged)"),
+      "Tap = mark the " + s + " " + (out.has(s) ? "back in use" : "broken (blown or damaged)"),
       () => window.toggleGear(s))));
     const note = document.getElementById("sbNote");   // may be cut short on a narrow bar
     const adv = chart ? SC.advice(scv) : null;
@@ -2141,7 +2160,7 @@
   }
   function rerouteBtnHtml(v, engine) {
     const b = v.button;
-    const lbl = engine === "orin" ? "Try the Orin again" : b.label;
+    const lbl = engine === "orin" ? "Try again" : b.label;
     const eng = engine || b.engine || "orin";
     return '<button class="rt-btn' + (eng === "pi" ? " rt-pi" : "") + '"' +
       (b.disabled ? " disabled" : "") + ' onclick="rerouteNow(event,\'' + eng + '\')">' +
@@ -2184,7 +2203,7 @@
     }
     if (App.src === "live") {
       const g = App.gps, on = g && g.broadcasting;
-      h += '<div class="st-gps"><div class="st-plays-head"><span>GARMIN 943</span>' +
+      h += '<div class="st-gps"><div class="st-plays-head"><span>PLOTTER</span>' +
         (!g || g.available === false ? '<span class="gps-note">plotter link off</span>'
           : on ? '<span class="gps-on">● showing “' + esc2(g.route || "route") + "”</span>"
             : '<span class="gps-note">not showing</span>') + "</div>" +
@@ -2241,23 +2260,22 @@
     ((currentPlays() || {}).plays || []).forEach((p) => { lib[p.id] = p.name; });
     const pmHtml = pm.length ? '<div class="st-syn-plays">' + pm.map((m) => {
       const name = stripTags(m.name || lib[m.play_id] || m.play_id);
-      const live = m.status === "armed" ? "armed" : m.status === "arming" ? "arming…" : "";
+      const live = m.status === "armed" ? "ready" : m.status === "arming" ? "getting close…" : "";
       return '<div class="st-pm' + (m.match === "strong" ? " strong" : "") + '">' +
-        '<span class="st-pm-tag">' + (m.match === "strong" ? "◆" : "◇") + ' play</span> ' +
+        '<span class="st-pm-tag">' + (m.match === "strong" ? "◆" : "◇") + ' what-if</span> ' +
         "<b>" + name + "</b>" +
-        '<i>' + (m.match || "partial") + " match" + (live ? " · " + live : "") + "</i>" +
+        '<i>' + (m.match === "strong" ? "fits" : "partly fits") + (live ? " · " + live : "") + "</i>" +
         (m.why ? '<span class="st-pm-why">' + stripTags(m.why) + "</span>" : "") + "</div>";
     }).join("") + "</div>" : "";
     return '<div class="st-syn y-' + synthStatus(s) + '"><div class="st-syn-head">' +
       '<span class="st-syn-tag">OVERALL</span>' +
-      (off ? '<span class="st-syn-badge">OFF-BOOK</span>' : "") +
+      (off ? '<span class="st-syn-badge">OFF PLAN</span>' : "") +
       '<span class="st-spacer"></span>' +
-      '<span class="st-syn-mode">' + (s.mode === "llm" ? "AI" : "AUTO") + '</span>' +
-      (conf ? '<span class="st-syn-conf">' + conf + ' conf</span>' : "") + oldTag("synthesis") + "</div>" +
+      (confWord(conf) ? '<span class="st-syn-conf">' + confWord(conf) + '</span>' : "") + oldTag("synthesis") + "</div>" +
       '<p class="st-syn-assess">' + stripTags(s.assessment || rec.action || "") + "</p>" +
       (note ? '<p class="st-syn-conc">' + stripTags(note) + "</p>" : "") + pmHtml + "</div>";
   }
-  const SEL_PILL = { hold: "HOLD", switch: "SWITCH", off_script: "OFF-BOOK" };
+  const SEL_PILL = { hold: "HOLD", switch: "SWITCH", off_script: "OFF PLAN" };
   const SEL_WORD = { hold: "go back to hold", switch: "switch", off_script: "go off plan" };
   const secTxt = (s) => { const t = Math.max(0, Math.round(s)), ss = t % 60; return Math.floor(t / 60) + ":" + (ss < 10 ? "0" : "") + ss; };
   /* The selector holds a changed verdict for its settle window before showing it (#40); while it
@@ -2277,7 +2295,7 @@
     return '<div class="st-rec sr-' + (s.status || "ok") + '">' +
       '<span class="sr-pill">' + pill + '</span>' +
       '<span class="sr-val">' + stripTags(s.value || s.target_label || "") + '</span>' +
-      (s.confidence_label ? '<span class="sr-conf">' + s.confidence_label + ' conf</span>' : "") +
+      (confWord(s.confidence_label) ? '<span class="sr-conf">' + confWord(s.confidence_label) + '</span>' : "") +
       oldTag("selector") +
       (s.why ? '<span class="sr-why">' + stripTags(s.why) + '</span>' : "") +
       (st ? '<span class="sr-settle sr-' + (["watch", "act"].indexOf(st.to_status) >= 0 ? st.to_status : "ok") + '">' + settleTxt(s) +
@@ -2288,7 +2306,8 @@
     if (!d || d.available === false) return "";
     const status = d.status || "na";
     const pct = d.along_pct != null ? Math.max(0, Math.min(100, d.along_pct)) : null;
-    const metric = (lbl, val, bad) => '<span class="st-m' + (bad ? " bad" : "") + '">' + lbl + ' <b>' + val + '</b></span>';
+    const metric = (lbl, val, bad, tip) => '<span class="st-m' + (bad ? " bad" : "") + '"' +
+      (tip ? ' title="' + tip + '"' : "") + '>' + lbl + ' <b>' + val + '</b></span>';
     const off = status !== "ok";
     const m = [];
     if (pct != null) {
@@ -2297,12 +2316,12 @@
     }
     if (d.xte_nm != null) {
       const arrow = d.xte_trend === "diverging" ? " ↗" : d.xte_trend === "converging" ? " ↘" : "";
-      m.push(metric("Off line", r1(d.xte_nm) + " nm " + (d.xte_side || "") + arrow, off && (d.xte_trend !== "converging")));
+      m.push(metric("Off the route", r1(d.xte_nm) + " nm " + (d.xte_side || "") + arrow, off && (d.xte_trend !== "converging")));
     }
     const bt = behindTxt(d.time_behind_s);
-    if (bt) m.push(metric("Pace", bt, d.time_behind_s > 0 && off));
+    if (bt) m.push(metric("Pace", bt, d.time_behind_s > 0 && off, "Ahead or behind the plan's time here"));
     if (d.vmc_kn != null && d.vmc_optimal_kn != null)
-      m.push(metric("VMC", r1(d.vmc_kn) + "/" + r1(d.vmc_optimal_kn) + " kts", d.vmc_deficit_kn != null && d.vmc_deficit_kn > 0.3));
+      m.push(metric("VMC", r1(d.vmc_kn) + "/" + r1(d.vmc_optimal_kn) + " kts", d.vmc_deficit_kn != null && d.vmc_deficit_kn > 0.3, "Speed made toward the mark: now / the plan's"));
     const prog = pct != null
       ? '<div class="st-progress"><div class="st-fill" style="width:' + pct + '%"></div><div class="st-boat" style="left:' + pct + '%"></div></div>' : "";
     return '<div class="st-dev" style="--c:var(--' + (status === "na" ? "na" : status) + ')">' +
@@ -2344,18 +2363,18 @@
     const pl = currentPlays();
     // another boat is being sailed (#335): the engine turns the playbook's plays off, said plainly
     if (pl && pl.available === false && pl.plays_off)
-      return `<div class="st-plays"><div class="st-plays-head"><span>PLAYS</span></div>` +
-        `<div class="st-play-none">${esc2(pl.note || "Plays off.")}</div></div>`;
+      return `<div class="st-plays"><div class="st-plays-head"><span>WHAT-IFS</span></div>` +
+        `<div class="st-play-none">${esc2(pl.note || "What-ifs off.")}</div></div>`;
     if (!pl || pl.available === false) return "";
     const rows = (pl.plays || []).filter((x) => x.status !== "quiet").slice(0, 4);
     // (the gear OUT✕ toggles moved to the always-visible CURRENT SAILS bar — a sail blows
     // regardless of which playbook generation is aboard)
     const out = new Set(((pl.sail_state || {}).out_of_service) || []);
     const gear = [...out].map((s) =>
-      `<span class="st-gear oos" title="${s} marked out (change it on the sails bar)">${s}</span>`).join("");
+      `<span class="st-gear oos" title="${s} marked broken (change it on the sails bar)">${s}</span>`).join("");
     const items = rows.map((x) => {
       const call = x.guidance || x.summary || "";
-      const badge = x.status === "armed" ? "ARMED" : "arming…";
+      const badge = x.status === "armed" ? "READY" : "close";
       return `<div class="st-play y-${x.status === "armed" ? "act" : "watch"}">` +
         `<b>${x.name}</b> <span class="st-play-badge">${badge}</span>` +
         (x.stakes_min ? ` <span class="st-play-stakes">~${x.stakes_min}m at stake</span>` : "") +
@@ -2372,12 +2391,12 @@
       return `<div class="st-watch"><span class="st-watch-pct">${pct}%</span>` +
         `<b>${w.name}</b>${num}</div>`;
     }).join("");
-    return `<div class="st-plays"><div class="st-plays-head"><span>PLAYS</span>` +
-      (gear ? `<span class="st-gearbox" title="Gear marked out. Arms the gear-loss plays.">` +
-        `out: ${gear}</span>` : "") + `</div>` +
-      (items || `<div class="st-play-none">No plays armed. Watching ` +
-       `${pl.n_plays ?? 0} conditions.</div>`) +
-      (wl ? `<div class="st-watch-head" title="How close each play is to firing">CLOSE TO FIRING</div>` + wl : "") + `</div>`;
+    return `<div class="st-plays"><div class="st-plays-head"><span>WHAT-IFS</span>` +
+      (gear ? `<span class="st-gearbox" title="Sail marked broken. Gear-loss what-ifs are ready.">` +
+        `broken: ${gear}</span>` : "") + `</div>` +
+      (items || `<div class="st-play-none">No what-ifs close. Watching ` +
+       `${pl.n_plays ?? 0}.</div>`) +
+      (wl ? `<div class="st-watch-head" title="How close each what-if is">CLOSE TO KICKING IN</div>` + wl : "") + `</div>`;
   }
   function reoptHtml() {
     const v = rerouteView();
@@ -2416,10 +2435,10 @@
   function gpsLinkLines(g) {
     if (!g || g.available === false || !g.bus) return "";
     const lines = ["GPS link: " + (g.bus.link || "no bus")];
-    if (g.broadcasting && g.steer_paused === "chart unreadable") lines.push("Chart unreadable. Steer-to paused.");
-    else if (g.broadcasting && g.steer_paused === "blocked") lines.push("Steer-to paused. Press Re-route now.");
-    else if (g.broadcasting && g.steer_paused === "no position") lines.push("No position. Steer-to paused.");
-    else if (g.broadcasting && g.steer_paused === "not sent") lines.push("Steer-to not reaching the GPS.");
+    if (g.broadcasting && g.steer_paused === "chart unreadable") lines.push("Chart unreadable. GPS route paused.");
+    else if (g.broadcasting && g.steer_paused === "blocked") lines.push("GPS route paused. Press Re-route now.");
+    else if (g.broadcasting && g.steer_paused === "no position") lines.push("No position. GPS route paused.");
+    else if (g.broadcasting && g.steer_paused === "not sent") lines.push("GPS route not reaching the plotter.");
     if (!g.broadcasting && g.ended === "expired") lines.push("Route expired. Send again.");
     if (!g.broadcasting && g.ended === "course changed") lines.push("Course changed. Route cleared.");
     return lines.map((l) => '<p class="gps-note">' + esc2(l) + "</p>").join("");
@@ -2434,7 +2453,7 @@
       : on ? `<span class="gps-on">● showing “${g.route || "route"}” (${g.n_waypoints} pts)</span>`
            : '<span class="gps-note">not showing</span>';
     const note = App.gpsNote ? ` <span class="gps-note">${App.gpsNote}</span>` : "";
-    return '<div class="st-gps"><div class="st-plays-head"><span>GARMIN 943</span>' + status +
+    return '<div class="st-gps"><div class="st-plays-head"><span>PLOTTER</span>' + status +
       '</div><div class="cw-btns">' +
       `<button class="cw-btn"${busy} onclick="gpsShow('playbook')">▶ Gameplan route</button>` +
       `<button class="cw-btn"${busy} onclick="gpsShow('reroute')">⟳ New route</button>` +
@@ -2583,7 +2602,7 @@
       const sc = SCENARIOS[App.demoScn];
       return { tiles: sc.tiles, focus: sc.focus, notes: sc.notes, confidence: sc.confidence, mode: sc.mode };
     }
-    return App.data || { tiles: {}, focus: "Connecting to the boat…", notes: [], confidence: "engine", mode: "engine read" };
+    return App.data || { tiles: {}, focus: "Connecting to the boat…", notes: [], confidence: "engine", mode: "engine" };
   }
 
   /* ============================ theme ============================ */
@@ -2680,10 +2699,10 @@
     const focusEl = document.getElementById("commFocus");
     focusEl.textContent = d.focus || "—";
     if (d.link) focusEl.dataset.link = d.link; else delete focusEl.dataset.link;
-    document.getElementById("commConf").textContent = "conf: " + (d.confidence || "—");
+    document.getElementById("commConf").textContent = confWord(d.confidence);
     const pill = document.getElementById("modePill");
     pill.dataset.mode = d.mode === "llm-live" ? "llm" : "engine";
-    document.getElementById("modeLbl").textContent = d.mode || "engine read";
+    document.getElementById("modeLbl").textContent = d.mode === "llm-live" ? "Live" : "Basic";
     const ul = document.getElementById("commNotes");
     ul.innerHTML = "";
     if (!d.notes || !d.notes.length) {
@@ -2695,7 +2714,7 @@
       const li = document.createElement("li");
       li.className = "tg-" + n.status;
       li.innerHTML = '<span class="note-txt">' + n.text + '</span>' +
-        '<span class="note-meta"><span class="note-tag">' + NAME[n.tile] + '</span><span class="note-conf">conf: ' + n.conf + '</span></span>';
+        '<span class="note-meta"><span class="note-tag">' + NAME[n.tile] + '</span><span class="note-conf">' + confWord(n.conf) + '</span></span>';
       li.addEventListener("click", () => flashTile(n.tile));
       ul.appendChild(li);
     }
@@ -2726,8 +2745,8 @@
     const head = w.active
       ? "<b>" + (w.all_hands ? "ALL HANDS" : teamTxt(w, w.on) + " on deck") + "</b>" +
         (w.next_change ? " · change " + fmtHM(w.next_change) + " (" + fmtMins(w.mins_to_change) + ")" +
-          (w.next_on_label ? " → " + w.next_on_label : "") : " · last block")
-      : "No block active" + (w.next_change ? " — watches start " + fmtHM(w.next_change) : " — plan ended");
+          (w.next_on_label ? " → " + w.next_on_label : "") : " · last watch")
+      : "No watch on" + (w.next_change ? " — watches start " + fmtHM(w.next_change) : " — plan ended");
     let rows = "";
     (w.blocks || []).forEach(function (b, i) {
       if (b.end <= now || rows.split("t-row").length > 7) return;   // past blocks out; ~6 rows max
@@ -2798,6 +2817,7 @@
      a "Brief me" button per kind, and the recent-brief rail. */
   const BRIEF_KINDS = [["handover", "Watch handover"], ["recap", "Last hour"],
                        ["mark", "Mark approach"], ["watchlist", "What flips the plan"]];
+  const BRIEF_LABEL = Object.fromEntries(BRIEF_KINDS);
   window.openCoachBrief = function (kind) {   // a tile hook: jump to the coach window + fetch
     openDetail("coach");
     window.crewBrief(kind);
@@ -2820,10 +2840,10 @@
   };
   function briefCardHtml(kind, label, b) {
     if (!b) return "";
-    const mode = b.mode === "llm" ? "AI" : "auto";
+    const mode = b.mode === "llm" ? "" : "Basic";
     const when = b.generated_at ? agoText(b.generated_at) : "";
     return '<div class="cw-card"><div class="cw-card-head"><b>' + label + '</b>' +
-      '<span class="cw-tag">' + mode + '</span><span class="cw-when">' + when + '</span></div>' +
+      (mode ? '<span class="cw-tag">' + mode + '</span>' : "") + '<span class="cw-when">' + when + '</span></div>' +
       '<div class="cw-head2">' + escapeHtml(b.headline || "") + '</div>' +
       '<div class="cw-body">' + escapeHtml(b.body || "") + '</div></div>';
   }
@@ -2834,7 +2854,7 @@
       '" onclick="crewBrief(\'' + k + '\')">' +
       (App.briefBusy[k] ? "thinking…" : lbl + " ↻") + '</button>').join("") + '</div>';
     if (!c) {
-      return out + '<div class="dc-foot">Copilot offline. No briefs yet.</div>';
+      return out + '<div class="dc-foot">Boat Agent offline. No briefs yet.</div>';
     }
     const briefs = c.briefs || {};
     out += BRIEF_KINDS.map(([k, lbl]) => briefCardHtml(k, lbl, briefs[k])).join("");
@@ -2847,7 +2867,7 @@
     const hist = (c.brief_history || []).slice(0, 6);
     if (hist.length) {
       out += '<div class="rc-title" style="margin-top:8px">Recent briefs</div>' +
-        hist.map((h) => '<div class="cw-hist">' + agoText(h.at) + ' · ' + h.kind + ' — ' +
+        hist.map((h) => '<div class="cw-hist">' + agoText(h.at) + ' · ' + esc2(BRIEF_LABEL[h.kind] || "Brief") + ' — ' +
           escapeHtml(h.headline || "") + '</div>').join("");
     }
     return out;
@@ -2927,7 +2947,7 @@
     keys.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
     let out = '<div class="rc-title" style="margin-top:10px">Where each number comes from</div>' +
       '<div class="t-rows prov-tab"><div class="t-row hdr"><span class="rl"></span>' +
-      '<span class="rc">value</span><span class="rc">device</span><span class="rc">age</span></div>';
+      '<span class="rc">value</span><span class="rc">sensor</span><span class="rc">age</span></div>';
     for (const k of keys) {
       const e = chans[k];
       const marks = (e.fell_back ? " ⚑" : "") + (e.measured === false ? " ƒ" : "") +
@@ -2941,8 +2961,8 @@
         (e.age_s == null ? "—" : Math.max(0, Math.round(e.age_s)) + "s") +
         (e.sources > 1 ? " /" + e.sources : "") + '</span></div>';
     }
-    out += '</div><div class="dc-legend">⚑ backup sensor · ƒ computed · ≠ sources disagree · ' +
-      '#n priority · /n sources reporting</div>';
+    out += '</div><div class="dc-legend">⚑ backup sensor · ƒ worked out · ≠ sensors disagree · ' +
+      '#1 main, #2 backup · /n sensors sending</div>';
     return out;
   }
   /* the BANK detail: the number, the trend, and the projection, plus the unconfirmed-threshold
@@ -2950,8 +2970,8 @@
   function bankPanelHtml() {
     const b = currentPower();
     if (!b || b.available === false) {
-      return '<div class="dc-foot">No bank voltage' + (b && b.note ? " (" + esc2(b.note) + ")" : "") +
-        '. Check the Orca Core is sharing it.</div>';
+      return '<div class="dc-foot">No battery voltage' + (b && b.note ? " (" + esc2(b.note) + ")" : "") +
+        '. Check the battery monitor (Orca Core) is sending.</div>';
     }
     const st = b.stale ? "na" : b.status === "danger" ? "act" : b.status === "warn" ? "watch" : "ok";
     const rows = [
@@ -2969,7 +2989,7 @@
         : "~" + r1(b.hours_to_floor) + " h",
        b.dark_at_epoch ? "about " + fmtHM(b.dark_at_epoch) : "at the current rate"],
     ];
-    let out = '<div class="rc-title">House bank</div>' +
+    let out = '<div class="rc-title">Battery</div>' +
       '<div class="en-row"><span class="en-score" style="color:var(--' + st + ')">' +
       (b.volts != null ? b.volts.toFixed(2) : "—") + '</span><span class="en-side">V · ' +
       esc2(b.status) + '</span></div><div class="t-rows">';
@@ -2979,8 +2999,8 @@
     }
     // the absolute levels are 12 V lead-acid defaults; nothing records this bank's chemistry
     // or capacity — someone at the boat needs to check it and set POWER_*
-    out += '</div><div class="dc-foot">Limits: warn ' + r1(b.thresholds.warn_v) +
-      ' V · danger ' + r1(b.thresholds.danger_v) + ' V · floor ' + r1(b.thresholds.floor_v) + ' V</div>' +
+    out += '</div><div class="dc-foot">Low ' + r1(b.thresholds.warn_v) +
+      ' V · Very low ' + r1(b.thresholds.danger_v) + ' V · Dead ' + r1(b.thresholds.floor_v) + ' V</div>' +
       '<div class="dc-foot" style="color:var(--watch)">⚠ Generic 12 V limits, not checked on this boat. ' +
       'Trust the trend.</div>';
     return out;
@@ -3068,9 +3088,9 @@
       document.getElementById("detConsider").textContent =
         "Re-route now runs once. About a minute. Nothing runs by itself.";
       document.getElementById("detClears").textContent = "—";
-      document.getElementById("detBased").textContent = v.last && v.last.engine === "Pi"
-        ? "Pi re-router: own polars, Open-Meteo forecast"
-        : "Orin optimizer: own polars, public forecasts";
+      document.getElementById("detBased").textContent = v.last && v.last.source === "pi"
+        ? "Simple route: our speeds, one web forecast"
+        : "Full route: our speeds, all forecasts";
       return;
     }
     if (key === "coach") {
@@ -3083,17 +3103,17 @@
       document.getElementById("detGauge").innerHTML = coachWindowHtml();
       // scheduled briefs: watch handover at T-15, hourly recap while racing, mark pre-brief
       // at ~T-20, plus the live callouts; engine numbers first, LLM phrasing when the Orin is up
-      document.getElementById("detWhy").textContent = "Briefs and callouts from the copilot.";
+      document.getElementById("detWhy").textContent = "Briefs and callouts from the Boat Agent.";
       document.getElementById("detConsider").textContent = "Tap a button for a fresh brief.";
       document.getElementById("detClears").textContent = "—";
-      document.getElementById("detBased").textContent = "copilot";
+      document.getElementById("detBased").textContent = "Boat Agent";
       return;
     }
     const t = currentData().tiles[key] || STATUS_PLACEHOLDER();
     const st = STATUS[t.status] || STATUS.na;
     document.getElementById("detName").textContent = NAME[key];
     const ds = document.getElementById("detStatus");
-    ds.innerHTML = '<span class="t-icon">' + st.icon + '</span> ' + st.word + ' · conf: ' + (t.conf || "—");
+    ds.innerHTML = '<span class="t-icon">' + st.icon + '</span> ' + st.word + (confWord(t.conf) ? " · " + confWord(t.conf) : "");
     ds.style.color = "var(--" + (t.status === "na" ? "na" : t.status) + ")";
     const g = document.getElementById("detGauge");
     const stColor = "var(--" + (t.status === "na" ? "na" : t.status) + ")";
@@ -3185,9 +3205,9 @@
       g.insertAdjacentHTML("beforeend", '<button class="cw-btn cw-inline" ' +
         'onclick="openCoachBrief(\'mark\')">Mark pre-brief ↻</button>');
     }
-    document.getElementById("detConsider").textContent = (t.llmNote ? "Copilot: " + t.llmNote + "  ·  " : "") + (t.consider || "—");
+    document.getElementById("detConsider").textContent = (t.llmNote ? "Boat Agent: " + t.llmNote + "  ·  " : "") + (t.consider || "—");
     document.getElementById("detClears").textContent = t.clears || "—";
-    document.getElementById("detBased").textContent = (t.based || []).join("   ·   ") || "—";
+    document.getElementById("detBased").textContent = (t.based || []).map(basedTxt).join("   ·   ") || "—";
     const why = t.why || "—";
     const whyEl = document.getElementById("detWhy");
     if (App.src === "demo") {
@@ -3358,7 +3378,7 @@
     if (App.src === "live") { App.src = "demo"; App.demoScn = "calm"; }
     else if (App.demoScn === "calm") { App.demoScn = "escalated"; }
     else { App.src = "live"; }
-    document.getElementById("srcLbl").textContent = App.src === "live" ? "LIVE" : "DEMO·" + App.demoScn;
+    document.getElementById("srcLbl").textContent = App.src === "live" ? "Live" : "Demo · " + App.demoScn;
     renderSailsBar();
     renderShed();
     raceOverUntil = 0;
@@ -3380,7 +3400,7 @@
   function init() {
     applyTheme();
     loadRace();        // restore the race wind history across a reload
-    document.getElementById("srcLbl").textContent = "LIVE";
+    document.getElementById("srcLbl").textContent = "Live";
     render();
     startPolling();
     fetchSeries();     // pull the archived race series from the engine, then refresh periodically

@@ -15,8 +15,12 @@
 (function (root) {
   "use strict";
 
-  const CAUSE = { memory: "Orin low on memory.", heat: "Orin hot.", power: "Orin short of power." };
-  const WHAT = { 1: "AI paused.", 2: "AI and plume paused.", 3: "AI, plume and re-route paused." };
+  const CAUSE = { memory: "GPU low on memory.", heat: "GPU hot.", power: "GPU short of power." };
+  /* only the Boat Agent's full (LLM) notes (its basic notes keep coming), forecast-chart updates and new re-route runs stop;
+     collision watch has its own OFF line, so this says nothing about alerts */
+  const WHAT = { 1: "Full Boat Agent notes paused.",
+    2: "Full Boat Agent notes and forecast updates paused.",
+    3: "Full Boat Agent notes, forecast updates, re-route paused." };
 
   /* the live shed level from a /health answer, or 0 (nothing shed, or nothing known) */
   function level(health) {
@@ -30,7 +34,7 @@
   function line(health) {
     const n = level(health);
     if (n < 1) return null;
-    return (CAUSE[health.shed.cause] || "Orin overloaded.") + " " + WHAT[n];
+    return (CAUSE[health.shed.cause] || "GPU busy.") + " " + WHAT[n];
   }
 
   const api = { level: level, line: line };

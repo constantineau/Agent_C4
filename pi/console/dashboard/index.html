@@ -13,7 +13,6 @@
   <!-- ===== top bar ===== -->
   <header class="topbar">
     <h1>C4 CREW</h1>
-    <span class="badge onboard">ONBOARD</span>
     <span class="spacer"></span>
 
     <!-- RACE LOG: the owner's record switch — one tap starts a session (kept + backfilled +
@@ -26,7 +25,7 @@
          only while racing. LOG (recording) is a separate switch. -->
     <button class="ctl raceover" id="raceOverBtn" hidden title="Tap twice to end the race.">🏁 <b id="raceOverLbl">Race over</b></button>
     <!-- data source: LIVE engine vs canned DEMO scenarios (calm/escalated) -->
-    <button class="ctl" id="srcBtn" title="Live or demo">SRC: <b id="srcLbl">LIVE</b></button>
+    <button class="ctl" id="srcBtn" title="Live or demo"><b id="srcLbl">Live</b></button>
     <button class="ctl" id="themeBtn" title="Day / night theme">☀ <b id="themeLbl">AUTO</b></button>
     <!-- audio ALERT: a short attention tone (no speech) on a new safety/urgent callout; tap to arm + test
          (also satisfies iOS Safari's audio-unlock gesture) -->
@@ -35,8 +34,8 @@
   <!-- shown only while the full-res archive is NOT being written (engine /session → archiver) -->
   <div id="archWarn" role="alert" hidden
        style="background:var(--act);color:#fff;font-weight:700;text-align:center;padding:6px 12px;"></div>
-  <!-- shown only while the Orin is shedding load (copilot /health → shed, #295): one plain line.
-       Hidden with no Orin aboard or no answer from it (shown elsewhere). -->
+  <!-- shown only while the GPU (Orin) is shedding load (copilot /health → shed, #295): one plain line.
+       Hidden with no GPU aboard or no answer from it (shown elsewhere). -->
   <div id="shedWarn" role="status" hidden
        style="background:var(--watch);color:var(--bg);font-weight:700;text-align:center;padding:6px 12px;"></div>
 
@@ -52,7 +51,7 @@
     <span class="sb-tag" title="Tuck in or shake out reef 1">MAIN</span>
     <span id="sbReef"></span>
     <span class="sb-sep"></span>
-    <span class="sb-tag" title="Mark a blown or damaged sail. Arms gear-loss plays.">OUT✕</span>
+    <span class="sb-tag" title="Mark a blown or damaged sail.">MARK BROKEN</span>
     <span id="sbGear"></span>
     <span class="sb-note" id="sbNote"></span>
   </section>
@@ -89,13 +88,13 @@
       <div class="rch-noland" id="rchNoLand">No land on this chart.</div>
     </section>
 
-    <aside class="commentary" id="commentary" aria-label="Copilot commentary">
+    <aside class="commentary" id="commentary" aria-label="Boat Agent commentary">
       <div class="comm-head">
-        <span class="comm-title">COPILOT</span>
-        <span class="mode-pill" id="modePill"><span class="mdot"></span><b id="modeLbl">llm-live</b></span>
+        <span class="comm-title">BOAT AGENT</span>
+        <span class="mode-pill" id="modePill"><span class="mdot"></span><b id="modeLbl">Basic</b></span>
       </div>
       <!-- proactive auto-coach: the latest thing the copilot volunteered (driven by the on-Orin timer).
-           No label — the accent highlight marks it as the volunteered alert; it shares the COPILOT panel. -->
+           No label — the accent highlight marks it as the volunteered alert; it shares the BOAT AGENT panel. -->
       <div class="coach-line" id="coachLine" hidden>
         <span class="coach-say" id="coachSay"></span>
         <span class="coach-when" id="coachWhen"></span>
@@ -103,7 +102,7 @@
       <p class="comm-focus" id="commFocus">—</p>
       <ul class="comm-notes" id="commNotes"></ul>
       <div class="comm-foot">
-        <span class="conf" id="commConf">conf: —</span>
+        <span class="conf" id="commConf"></span>
         <button class="briefme" id="briefBtn">Brief me ↻</button>
       </div>
     </aside>
@@ -172,18 +171,18 @@
 
   <script src="/sun.js"></script>
   <script src="crewwatch.js?v=cw1102z"></script>
-  <script src="collisionwatch.js?v=cw1102z"></script>
+  <script src="collisionwatch.js?v=jg1217a"></script>
   <script src="briefguard.js?v=bg1103a"></script>
-  <script src="plume.js?v=cw1102z"></script>
-  <script src="shed.js?v=sh1110a"></script>
+  <script src="plume.js?v=jg1217a"></script>
+  <script src="shed.js?v=jg1217a"></script>
   <script src="lonaxis.js?v=la1204a"></script>
   <script src="laylines.js?v=ll1217a"></script>
-  <script src="racechart.js?v=rc1217a"></script>
+  <script src="racechart.js?v=rc1218a"></script>
   <script src="dataage.js?v=da1217a"></script>
-  <script src="reroute.js?v=ce1124a"></script>
-  <script src="coursedit.js?v=ce1124a"></script>
-  <script src="reclog.js?v=bp1110a"></script>
+  <script src="reroute.js?v=jg1217a"></script>
+  <script src="coursedit.js?v=jg1217a"></script>
+  <script src="reclog.js?v=jg1217a"></script>
   <script src="sailchart.js?v=sc1211b"></script>
-  <script src="dashboard.js?v=u4b1217"></script>
+  <script src="dashboard.js?v=u4c1218"></script>
 </body>
 </html>
