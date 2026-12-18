@@ -67,7 +67,7 @@ def _plotter():
 TOO_DETAILED = "Route too detailed for the GPS. Not sent."
 NO_SAFE_WPT = "No safe waypoint from here. Press Re-route now."
 NO_SHORE = "GPS route doesn't check the shore."
-PI_CROSSES_LAND = "Pi route crosses land. Not sent to GPS."
+PI_CROSSES_LAND = "Simple route crosses land. Not sent to GPS."
 CROSSES_LAND = "Route crosses land. Not sent to GPS."
 NO_FIX = "No GPS fix. Not sent to GPS."
 NOT_ACTIVE = "Route isn't the active course. Switch to it first."
@@ -622,7 +622,7 @@ def _show(source: str = "playbook", variant=None, route=None):
         ro, why = _new_route(source, route)
         if ro is None:
             return {"shown": False, "note": why or NO_NEW_ROUTE}
-        wire_name, label, path = "C4 REROUTE", "re-route (off-book)", ro.get("path") or []
+        wire_name, label, path = "C4 REROUTE", "re-route (off plan)", ro.get("path") or []
         ends, names = ro.get("leg_end_idx"), list(ro.get("marks") or [])
         ro_idx = ro.get("mark_idx")
         if len(path) < 2:

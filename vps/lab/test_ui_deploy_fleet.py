@@ -47,7 +47,7 @@ print("#98 G70 / #249 the active revision shows as Active, the others offer Acti
 check("active = the lock's revision", "b.id === lock.playbook_id" in deploy)
 check("a lock problem or a newer signature offers Activate again",
       "!r.lock_problem" in deploy and "b.signed_at" in deploy)
-check("the active one says so", "● Active" in deploy and "isActive(b)" in deploy)
+check("the active one says so", "● In use" in deploy and "isActive(b)" in deploy)
 
 guns, glance, fleet = fn("fleetGunsCard"), fn("fleetGlance"), fn("paintFleet")
 print("#99 G25 the roster isn't pushed below the fold:")
@@ -67,13 +67,13 @@ check("our GPH has units", "ORC GPH (s/nm)" in fleet)
 check("our rating is the ORC ToT coefficient", "ORC ToT coefficient" in fleet)
 check("no bare 'Rating' label or column", ">Rating " not in fleet and "<th>Rating</th>" not in fleet + glance)
 check("roster columns read ToT and GPH (s/nm)",
-      "<th>ToT</th>" in fleet and "<th>GPH (s/nm)</th>" in fleet and "<th>ToT</th>" in glance)
+      ">ToT</th>" in fleet and ">GPH (s/nm)</th>" in fleet and ">ToT</th>" in glance)
 check("the race's scoring method shows under our boat", "Race scoring: <b>${esc(sc.method" in fleet)
 
 game = fn("renderGameplan")
 print("#100 G30 routing controls explain with a tap, not a hover:")
-for txt in ("Slows the boat in waves", "Includes water current", "Also routes each weather model",
-            "Fine is sharper near shore", "More scenarios cover more weather"):
+for txt in ("Slows the boat in waves", "Includes water current", "Also routes each forecast",
+            "Fine is sharper near shore", "More forecasts cover more weather"):
     check(f"'{txt}…' is a ? toggle, not a title", f'qhelp("{txt}' in game and f'title="{txt}' not in game)
 
 print("#100 G31 Start names the zone and echoes UTC:")

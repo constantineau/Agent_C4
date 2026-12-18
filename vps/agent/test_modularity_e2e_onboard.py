@@ -542,7 +542,7 @@ def _orin_says(boatname, briefs, pbm):
 
 def test_practice_on_bravo_with_sr33s_playbook_no_sr33_plays_or_copilot(tmp_path, monkeypatch):
     """#335: a LOG session sailing Bravo with sr33's playbook loaded: no sr33 plays, the console
-    note "Playbook is for C4. Plays off.", and the Orin copilot neither names sr33 nor uses its
+    note "The race plan is for C4. What-ifs off.", and the Orin copilot neither names sr33 nor uses its
     Code 0 ceiling (9 kts) or slot reef (16 kts): it speaks for Bravo. Sailing the playbook's own
     boat is unchanged. An "Other boat" doesn't get the playbook's plays either."""
     from app import boatlib, matcher
@@ -562,7 +562,7 @@ def test_practice_on_bravo_with_sr33s_playbook_no_sr33_plays_or_copilot(tmp_path
         assert s["ok"] and s["active"]["boat_id"] == "bravo", s
         p = client.get("/plays").json()
         assert p.get("available") is False and p.get("plays_off") is True, p
-        assert p["note"] == "Playbook is for C4. Plays off." and "plays" not in p, p
+        assert p["note"] == "The race plan is for C4. What-ifs off." and "plays" not in p, p
         assert "sail_state" in p, p           # the copilot brief reads what is flying from here
         cp = client.get("/playbook/copilot").json()
         assert cp["hash"] is None and cp["playbook_off"] is True, cp
@@ -581,7 +581,7 @@ def test_practice_on_bravo_with_sr33s_playbook_no_sr33_plays_or_copilot(tmp_path
     s = client.post("/session/start", json={"kind": "practice", "boat_name": "Mystery"}).json()
     try:
         p = client.get("/plays").json()
-        assert p.get("plays_off") is True and p["note"] == "Playbook is for C4. Plays off.", p
+        assert p.get("plays_off") is True and p["note"] == "The race plan is for C4. What-ifs off.", p
         cp = client.get("/playbook/copilot").json()
         assert cp["hash"] is None and cp["boat"] == {"boat_id": None, "name": "Mystery",
                                                      "profile": None}, cp

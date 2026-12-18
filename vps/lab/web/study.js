@@ -104,7 +104,7 @@ const Study = (function () {
     if (row.axis !== "model" && row.axis !== "member") return "";
     const bits = [];
     if (row.cycle) bits.push(row.cycle);
-    if (row.weight_pct != null) bits.push(`${row.weight_pct}% of blend`);
+    if (row.weight_pct != null) bits.push(`${row.weight_pct}% of the mix`);
     if (row.correction) bits.push("corrected: " + row.correction);
     return bits.join(" · ");
   }
@@ -132,7 +132,7 @@ const Study = (function () {
   function resultsHtml(r, esc, tz) {
     if (!r) return "";
     if (!r.available) return `<div class="placeholder">Study not run: ${esc(r.note || "unavailable")}</div>`;
-    const spread = r.spread_min != null ? `Finish spread ${Math.round(r.spread_min)} min.` : "";
+    const spread = r.spread_min != null ? `Finish times range ${Math.round(r.spread_min)} min.` : "";
     // #473: the forecast ran out before the finish: a banner on top
     const fe = r.forecast_warning ? `<div class="pill bad fc-end" style="display:block;margin-bottom:8px;text-align:left;font-weight:600">⚠ ${esc(r.forecast_warning)}</div>` : "";
     return `${fe}<div class="st-sum"><b>${r.finished} of ${r.rows.length} runs finished.</b> ${esc(spread)}
@@ -141,7 +141,7 @@ const Study = (function () {
       <div class="muted st-note">${esc(r.agreement_note || "")}</div>
       <div class="muted st-note">${esc(r.tie_note || "")}</div>
       <div class="st-wrap"><table class="legs st-table"><thead><tr><th>Run</th><th>Finish</th><th>Time</th>
-        <th title="Time on the course vs the baseline">vs base</th><th>Side</th><th>Forecast</th></tr></thead>
+        <th title="Time on the course vs the main route">vs main route</th><th>Side</th><th>Forecast</th></tr></thead>
       <tbody>${r.rows.map((row) => rowHtml(row, esc, tz)).join("")}</tbody></table></div>
       <div class="muted st-note">Each run is a line on the map. Side = first heading vs the straight line to the first mark.</div>`;
   }
@@ -184,11 +184,11 @@ const Study = (function () {
     }
     el.innerHTML = `<div class="card st">
       <h3>Study <span class="fw-400 muted">— route it many ways</span></h3>
-      <div class="t-sm mb-6 muted">Routes the course again with one thing changed each time. Uses the race, models and settings above.
-        ${qhelp("Each run changes one thing from the baseline. Models alone shows where they disagree; the blend can hide that. Leave a box empty to skip it.")}</div>
+      <div class="t-sm mb-6 muted">Routes the course again with one thing changed each time. Uses the race, forecasts and settings above.
+        ${qhelp("Each run changes one thing from the main route. Each forecast alone shows where they disagree; the mixed forecast can hide that. Leave a box empty to skip it.")}</div>
       <div class="st-axes">
-        <label class="optchk"><input type="checkbox" ${S.models ? "checked" : ""} onchange="Study.set('models', this.checked)"> Each model alone</label>
-        <label class="optchk"><input type="checkbox" ${S.members ? "checked" : ""} onchange="Study.set('members', this.checked)"> Each ensemble run alone</label>${qhelp("Needs Ensemble runs above 0.")}
+        <label class="optchk"><input type="checkbox" ${S.models ? "checked" : ""} onchange="Study.set('models', this.checked)"> Each forecast alone</label>
+        <label class="optchk"><input type="checkbox" ${S.members ? "checked" : ""} onchange="Study.set('members', this.checked)"> Each extra forecast run alone</label>${qhelp("Needs Extra forecast runs above 0.")}
         ${field("start_min", "Start (min)", "Minutes before (−) or after the start.")}
         ${field("polar_pct", "Boat speed %", "Sails slower or faster than the polar.")}
         ${field("tws_pct", "Wind speed %", "")}

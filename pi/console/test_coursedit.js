@@ -85,11 +85,11 @@ test("undo needs no mark", () => {
 });
 
 test("the revision line, short and plain", () => {
-  assert.equal(CE.revText({ number: 1, origin: "lab" }), "Course rev 1 · from the Lab");
+  assert.equal(CE.revText({ number: 1, origin: "lab" }), "Course v1 · from the Lab");
   assert.match(CE.revText({ number: 4, origin: "boat", at: 1793000000 }),
-    /^Course rev 4 · changed aboard \d\d:\d\d$/);
+    /^Course v4 · changed aboard \d\d:\d\d$/);
   fresh(Object.assign({}, REV, { shortened: true, revision: { number: 4, origin: "boat" } }));
-  assert.match(CE.html(T), /Course rev 4 · changed aboard · shortened/);
+  assert.match(CE.html(T), /Course v4 · changed aboard · shortened/);
   assert.match(CE.html(T), /1\. Windward \(port\)/);
   assert.match(CE.html(T), /Rock \(island, stbd\)/);
 });
@@ -98,8 +98,8 @@ test("the Pi's answer becomes the note", () => {
   fresh();
   assert.equal(CE.answered(null), "No answer from the boat. Try again.");
   assert.equal(CE.answered({ ok: false, note: "That mark is behind you." }), "That mark is behind you.");
-  assert.equal(CE.answered({ ok: true, note: "Course rev 2 saved." }), "Course rev 2 saved.");
-  assert.match(CE.html(T), /Course rev 2 saved\./);
+  assert.equal(CE.answered({ ok: true, note: "Course v2 saved." }), "Course v2 saved.");
+  assert.match(CE.html(T), /Course v2 saved\./);
   for (const k of ["Skip to", "Finish here", "Undo change", "Tap again"]) assert.ok(words(k) <= 2);
 });
 
@@ -111,9 +111,9 @@ test("names are escaped", () => {
 test("the re-route tile names the revision a route sailed", () => {
   const r = { available: true, source: "orin", finished_at: 1793000000, warnings: [],
     course_revision: { number: 4, at: 1793000000, origin: "boat" } };
-  assert.equal(RT.describe({ source: "orin", r: r }, 1793000100).rev, "Course rev 4 · changed aboard");
+  assert.equal(RT.describe({ source: "orin", r: r }, 1793000100).rev, "Course v4 · changed aboard");
   const lab = Object.assign({}, r, { course_revision: { number: 1, origin: "lab" } });
-  assert.equal(RT.describe({ source: "orin", r: lab }, 1793000100).rev, "Course rev 1 · from the Lab");
+  assert.equal(RT.describe({ source: "orin", r: lab }, 1793000100).rev, "Course v1 · from the Lab");
   assert.equal(RT.describe({ source: "orin", r: Object.assign({}, r, { course_revision: null }) },
     1793000100).rev, "");
 });

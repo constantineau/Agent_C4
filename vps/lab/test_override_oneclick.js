@@ -34,26 +34,26 @@ vm.runInContext('const esc = (s) => String(s == null ? "" : s).replace(/[<>&"]/g
 console.log("Override offered only where it helps");
 const ctxRC = { race: "r", course: "c" };
 const panel = (problems, overrides) => ctx.safetyPanel({ ok: false, problems, overrides: overrides || [], notes: [] }, "route", ctxRC);
-let h = panel([{ code: "blocked", mark: "W", text: "W is on land.", fix: "Chart wrong? Click Override.", override: true }]);
-check("a chart block: one Override button", (h.match(/>Override</g) || []).length === 1);
+let h = panel([{ code: "blocked", mark: "W", text: "W is on land.", fix: "Chart wrong? Click Use anyway.", override: true }]);
+check("a chart block: one Use anyway button", (h.match(/>Use anyway</g) || []).length === 1);
 check("...that saves at once (remove=false), for this result's race/course and panel",
   /chartOverride\(this\.dataset\.mark, false,[^"]*this\.dataset\.what, this\)/.test(h) &&
   /data-race="r"/.test(h) && /data-course="c"/.test(h) && /data-what="route"/.test(h));
-check("...says what to click", /Chart wrong\? Click Override\./.test(h));
+check("...says what to click", /Chart wrong\? Click Use anyway\./.test(h));
 check("no old 'Chart wrong here?' button", !/Chart wrong here\?/.test(h));
 h = panel([{ code: "blocked", mark: "W", text: "W is on land." }]);
-check("a verdict from before #325 (no `override`): still offered", />Override</.test(h));
+check("a verdict from before #325 (no `override`): still offered", />Use anyway</.test(h));
 h = panel([{ code: "unreached", mark: "W", text: "Route doesn't reach W.", fix: "Run it again.", override: false }]);
-check("a mark the router just didn't reach: no Override", !/>Override</.test(h) && /Run it again\./.test(h));
+check("a mark the router just didn't reach: no Override", !/>Use anyway</.test(h) && /Run it again\./.test(h));
 h = panel([{ code: "unreached", mark: "W", text: "Route doesn't reach W." }]);
-check("...nor on an older verdict", !/>Override</.test(h));
+check("...nor on an older verdict", !/>Use anyway</.test(h));
 h = panel([{ code: "blocked", mark: "W", text: "W is in a race zone.", fix: "Move it in Course & Marks.", override: false }]);
-check("a race zone / island / off the chart: no Override, says move it", !/>Override</.test(h) && /Move it in Course/.test(h));
+check("a race zone / island / off the chart: no Override, says move it", !/>Use anyway</.test(h) && /Move it in Course/.test(h));
 h = panel([{ code: "blocked", mark: "W", text: "W is on land." }], [{ mark: "W", by: "Lab", at: 1794412311, why: "" }]);
-check("already overridden: no second Override, a Remove", !/>Override</.test(h) && />Remove</.test(h) &&
+check("already overridden: no second Override, a Remove", !/>Use anyway</.test(h) && />Remove</.test(h) &&
   /chartOverride\(this\.dataset\.mark, true,/.test(h));
 check("...the record says overridden and when, no 'by Lab', no blank reason",
-  /W: chart overridden, 2026-11-11 \d\d:\d\dZ\./.test(h) && !/by Lab/.test(h));
+  /W: overridden, route allowed through this area, 2026-11-11 \d\d:\d\dZ\./.test(h) && !/by Lab/.test(h));
 
 console.log("One click: no prompts, no confirm, no alert");
 const calls = { prompt: 0, confirm: 0, alert: 0, posts: [], runs: 0, synced: null };
@@ -93,13 +93,13 @@ Object.assign(ctx, {
   b = makeBtn();
   await ctx.chartOverride("W", false, "r", "c", "playbook", b);
   check("on a playbook: not rebuilt for you, says so in place",
-    calls.runs === 2 && b.replaced && b.replaced.textContent === "Overridden. Build again." && calls.alert === 0);
+    calls.runs === 2 && b.replaced && b.replaced.textContent === "Saved. Build again." && calls.alert === 0);
 
   b = makeBtn();
   ctx.Opt.courseId = "other";
   await ctx.chartOverride("W", false, "r", "c", "route", b);
   check("a route for another course than the one picked now: not re-run, says find route again",
-    calls.runs === 2 && b.replaced && b.replaced.textContent === "Overridden. Find route again.");
+    calls.runs === 2 && b.replaced && b.replaced.textContent === "Saved. Find route again.");
   ctx.Opt.courseId = "c";
 
   b = makeBtn();

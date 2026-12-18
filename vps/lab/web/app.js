@@ -78,6 +78,21 @@ function qhelp(html) {
   return `<span class="qh"><button type="button" class="ghost qh-btn" aria-expanded="false" aria-label="More detail"
     onclick="qhToggle(event, this)"><span aria-hidden="true">?</span></button><span class="qh-txt" hidden>${html}</span></span>`;
 }
+/* Plain words (jargon pass): a 0-1 forecast agreement as high / some / low, and a one-line label
+   for each weather model's name. */
+// a crew pace factor (0.93) as "93%": the "% of Polar" the boat sails
+const pctOfPolar = (f) => f == null || f === "" || Number.isNaN(Number(f)) ? "—" : Math.round(Number(f) * 1000) / 10 + "%";
+// The % of Polar input keeps the factor's third decimal (0.935 <-> 93.5), so applying a suggestion
+// unchanged saves exactly the suggested factor.
+function polarPctInput(f) { return f == null || Number.isNaN(Number(f)) ? "" : String(Math.round(Number(f) * 1000) / 10); }
+function polarPctFactor(v) { const n = parseFloat(v); return Number.isNaN(n) ? NaN : Math.round(n * 10) / 1000; }
+function agreeWord(c) {
+  if (c == null || c === "" || Number.isNaN(Number(c))) return "—";
+  return c >= 0.6 ? "high" : c >= 0.4 ? "some" : "low";
+}
+const MODEL_PLAIN = { gfs: "US global", hrrr: "US detail, 48 h", rrfs: "US detail, 84 h", ecmwf: "European",
+  icon: "German", gem: "Canadian", gefs: "US many-run", "ecmwf-ens": "European many-run", ecmwf_ens: "European many-run" };
+const modelPlain = (k) => MODEL_PLAIN[String(k || "").toLowerCase()] || "";
 function qhToggle(ev, b) {
   ev.preventDefault(); ev.stopPropagation();
   const t = b.nextElementSibling, open = t.hidden;
@@ -145,7 +160,7 @@ async function jsonOrFriendly(res) {
   const txt = await res.text();
   try { return JSON.parse(txt); } catch (e) {
     if (res.status === 502 || res.status === 504 || /^\s*</.test(txt))
-      throw new Error("timed out. A weather source is slow. Uncheck ECMWF and try again.");
+      throw new Error("Too slow. A weather source is slow. Untick the European forecast (ECMWF) and try again.");
     throw new Error(`server error ${res.status}${res.statusText ? " " + res.statusText : ""}`);
   }
 }
@@ -623,7 +638,7 @@ async function extractDraft() {
       if (st.state === "running") {
         const p = st.progress || [];
         setMsg("⏳ " + (p.length ? p[p.length - 1] : "Reading the documents…") + " Keep this tab open.", "var(--accent)");
-      } else if (st.state === "error") return fail(st.error || "Ingest was interrupted. Run it again.");
+      } else if (st.state === "error") return fail(st.error || "Reading stopped. Run it again.");
       else if (st.state === "done") resp = st.result || {};
     }
     if (!resp) return fail("Still not done after 25 min. Run it again.");
@@ -760,9 +775,9 @@ const CHECK_WORDS = [   // [pattern, what the first value names, (values) => [pl
   [`^course ${PYS}: finish has no points`, "course", (c) => [`Course ${c}: finish has no position.`, "course"]],
   [`^course ${PYS}: finish coords need review`, "course", (c) => [`Course ${c}: check the finish position.`, "course"]],
   [`^course ${PYS}: finish point (\\d+) has no coordinates`, "course", (c, k) => [`Course ${c}: finish point ${k} has no position.`, "course"]],
-  [/^tracker block has no provider/, "", () => ["Tracker: no provider set.", "fleet"]],
-  [/^tracker is permitted but not fetchable/, "", () => ["Tracker allowed, but no race id or link, so no fleet.", "fleet"]],
-  [`^tracker provider ${PYS} not fetchable`, "name", (t) => [`Tracker ${t}: no race id or link.`, "fleet"]],
+  [/^tracker block has no provider/, "", () => ["Tracker: no tracker site set.", "fleet"]],
+  [/^tracker is permitted but not fetchable/, "", () => ["Tracker allowed, but no race link, so no fleet.", "fleet"]],
+  [`^tracker provider ${PYS} not fetchable`, "name", (t) => [`Tracker ${t}: no race link.`, "fleet"]],
 ].map(([re, kind, say]) => [typeof re === "string" ? new RegExp(re) : re, kind, say]);
 const CHECK_TAB = { rules: "Rules", course: "Course", fleet: "Fleet" };
 function plainCheck(msg, d) {
@@ -868,7 +883,7 @@ function detailStationsCard(d) {
 function stCardHtml(d) {
   if (Lab.isDraft) return `<h3>Weather stations</h3><div class="muted">Save the race first.</div>`;
   const p = stationPicks(d), rows = St.rows || [];
-  const using = p ? (p.length ? `Your picks (${p.length}).` : "None. The playbook gets no stations.")
+  const using = p ? (p.length ? `Your picks (${p.length}).` : "None. The race plan uses no stations.")
     : "Automatic: the stations near the course.";
   const live = (s) => { const v = St.live[s.id]; return v == null ? "" : v ? "wind now" : '<span class="muted">no wind</span>'; };
   const trs = rows.map((s, i) => `<tr>
@@ -883,7 +898,7 @@ function stCardHtml(d) {
     <div class="mb-8 muted">Using: ${esc(using)}</div>
     <div class="dep-row">
       <button class="mini" onclick="stFind()" ${busy ? "disabled" : ""}>${St.busy === "find" ? "Looking…" : "Find stations"}</button>
-      <input id="stAddId" placeholder="Station id" style="width:110px" onkeydown="if(event.key==='Enter')stAdd()">
+      <input id="stAddId" placeholder="Station number" style="width:110px" onkeydown="if(event.key==='Enter')stAdd()">
       <button class="mini" onclick="stAdd()" ${busy ? "disabled" : ""}>Add</button>
       ${rows.length ? `<button class="mini" onclick="stCheck()" ${busy ? "disabled" : ""}>${St.busy === "check" ? "Checking…" : "Check live"}</button>` : ""}
     </div>
@@ -991,7 +1006,7 @@ async function stCheck() {
       { stations: rows.map((s) => ({ id: s.id, kind: s.kind })) }));
     if (St.rid !== rid) return;
     St.live = r.live || {};
-    St.msg = "Live = wind in the last 3 h. The playbook keeps only those.";
+    St.msg = "Live = wind in the last 3 h. The race plan keeps only those.";
   } catch (e) { if (St.rid === rid) St.msg = "Couldn't check: " + (e.message || e); }
   if (St.rid === rid) { St.busy = ""; stPaint(); }
 }
@@ -1022,13 +1037,13 @@ async function stSave(auto) {
   if (auto) {
     St.changed = false; St.ticked = {};
     (St.rows || []).filter((s) => s.auto).forEach((s) => { St.ticked[stKey(s)] = true; });
-    St.msg = "Back to automatic. Build the playbook again to use them.";
+    St.msg = "Back to automatic. Build the race plan again to use them.";
   } else if (stTickSig() !== sentSig) {
     St.changed = true;                  // ticks moved while the save ran: those are still unsaved
     St.msg = "Changed while saving. Not saved yet.";
   } else {
     St.changed = false;
-    St.msg = "Saved. Build the playbook again to use them.";
+    St.msg = "Saved. Build the race plan again to use them.";
   }
   stPaint(); syncDirty();
   return true;
@@ -1114,7 +1129,7 @@ async function watchGen() {
     w.blocks = r.blocks;
     paintDetail();
     const m2 = document.getElementById("watchMsg");
-    if (m2) m2.textContent = `${r.blocks.length} watches made. Set ALL for the start, then save.`;
+    if (m2) m2.textContent = `${r.blocks.length} watches made. Set All hands for the start, then save.`;
   } catch (e) { if (msg) msg.textContent = "Couldn't make watches: " + (e.message || e); }
 }
 function detailWatchCard(d) {
@@ -1167,9 +1182,9 @@ function detailProvenance(p) {
     : `<li>${esc(n.text)} <button class="mini" onclick="dismissIngestNote(${i})">Dismiss</button></li>`).join("");
   return `<div class="card"><h3>Sources &amp; notes</h3>
     <ul style="margin:0 0 10px;padding-left:18px">${srcs || '<li class="muted">No sources recorded.</li>'}</ul>
-    ${notes ? `<div class="t-sm muted">Not fully read when ingested:</div>
+    ${notes ? `<div class="t-sm muted">Not fully read:</div>
     <ul style="margin:0 0 10px;padding-left:18px">${notes}</ul>` : ""}
-    <label class="t-sm muted">SI status ${ein("provenance.si_status", p.si_status, "SI status")}</label>
+    <label class="t-sm muted">Sailing instructions ${ein("provenance.si_status", p.si_status, "Sailing instructions")}</label>
     <label class="t-sm muted">Review notes ${etxt("provenance.review_status", p.review_status, "review notes")}</label></div>`;
 }
 
@@ -1177,7 +1192,7 @@ function dismissIngestNote(i) {
   const n = Lab.editDef.provenance.ingest_notes[i];
   n.acknowledged = true;
   const v = Lab.editVal || {};
-  v.warnings = (v.warnings || []).filter((w) => w !== "Ingest: " + n.text);
+  v.warnings = (v.warnings || []).filter((w) => w !== "Not fully read: " + n.text);
   paintDetail(); queueSyncDirty();
 }
 
@@ -1664,7 +1679,7 @@ async function renderGameplan() {
           <div class="opt-group-h">Weather models</div>
           <div class="opt-models">${optModelChecks()}</div>
           ${typeof mcControls === "function" ? mcControls() : ""}
-          <label>Ensemble runs <input type="number" id="optEns" value="0" min="0" style="width:64px" oninput="updateEnsembleControl()"></label>
+          <label title="Extra runs of a many-run forecast (GEFS or ECMWF-ENS)">Extra forecast runs <input type="number" id="optEns" value="0" min="0" style="width:64px" oninput="updateEnsembleControl()"></label>
           <span id="optEnsHint" class="t-sm muted"></span>
           <div id="optEnsCost" class="t-sm mt-2 muted"></div>
         </div>
@@ -1673,7 +1688,7 @@ async function renderGameplan() {
         <label class="optchk"><input type="checkbox" id="optAvoid" checked> Avoid land &amp; zones</label>
         <label class="optchk"><input type="checkbox" id="optWaves" checked> Waves</label>${qhelp("Slows the boat in waves. Uncheck for flat water.")}
         <label class="optchk"><input type="checkbox" id="optCurrent" checked> Current</label>${qhelp("Includes water current. Run once without it to see what it's worth.")}
-        <label class="optchk"><input type="checkbox" id="optPerModel"> Route per model <span class="muted">(slower)</span></label>${qhelp("Also routes each weather model on its own and draws them all.")}
+        <label class="optchk"><input type="checkbox" id="optPerModel"> Route each forecast <span class="muted">(slower)</span></label>${qhelp("Also routes each forecast on its own and draws them all.")}
         <label class="optchk"><input type="checkbox" id="optCrit"> Time-loss band <span class="muted">(slower)</span></label>${qhelp("Shades where you can sail and lose under 5, 10 or 20 min on the best route. Narrow band: the route matters. Wide: the side hardly matters. A rough guide when the wind changes fast.")}${typeof ReverseLines !== "undefined" ? ReverseLines.optionHtml() + qhelp(ReverseLines.HELP) : ""}
         <label class="optchk">Detail
           <select id="optRes" oninput="updateResHint()">
@@ -1690,16 +1705,16 @@ async function renderGameplan() {
     <div id="optOut"></div>
     <div id="studyCard"></div>
     <div class="card">
-      <h3>Playbook <span class="fw-400 muted">— which side, and when to switch</span></h3>
+      <h3>Race plan <span class="fw-400 muted">— which side, and when to switch</span></h3>
       <div class="t-sm mb-8 muted">Routes many forecasts. Says which side to start and what would change it.
-        ${qhelp("Groups the routes by which side of the first beat they favour. Claude writes the reasons, the cost and what would change the call, plus a decision tree. Freeze it to take it on the boat.")}</div>
+        ${qhelp("Groups the routes by which side of the first beat they favour. Claude writes the reasons, the cost and what would change the call, plus an “if this, then that” list. Lock it to take it on the boat.")}</div>
       <label class="t-sm muted">Depth
         <select id="pbFan" style="margin:0 8px 0 4px">
-          <option value="quick">Quick: 6 scenarios, ~5 min (race morning)</option>
-          <option value="standard">Standard: 9 scenarios, ~7 min</option>
-          <option value="deep" selected>Deep: 15 scenarios, ~15 min (early in the week)</option>
-        </select></label>${qhelp("More scenarios cover more weather but take longer.")}
-      <button id="pbRun" onclick="synthPlaybook()" ${Pb.running ? "disabled" : ""}>${Pb.running ? "Building…" : "Build playbook →"}</button>
+          <option value="quick">Quick: 6 forecasts, ~5 min (race morning)</option>
+          <option value="standard">Standard: 9 forecasts, ~7 min</option>
+          <option value="deep" selected>Deep: 15 forecasts, ~15 min (early in the week)</option>
+        </select></label>${qhelp("More forecasts cover more weather but take longer.")}
+      <button id="pbRun" onclick="synthPlaybook()" ${Pb.running ? "disabled" : ""}>${Pb.running ? "Building…" : "Build race plan →"}</button>
       <div id="pbOut"></div>
     </div></div>`;
   updateEnsembleControl();
@@ -1729,7 +1744,7 @@ function optModelChecks() {
   return Object.keys(m).map((k) => {
     const on = Opt.chosen.includes(k);
     const ens = m[k].kind === "ensemble" ? ` <span class="muted">(${m[k].members} runs)</span>` : "";
-    return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> ${esc(k.toUpperCase())}${ens}</label>`;
+    return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> <span class="mdl" title="${attr(modelPlain(k))}"><span>${esc(k.toUpperCase())}${ens}</span>${modelPlain(k) ? `<small>${esc(modelPlain(k))}</small>` : ""}</span></label>`;
   }).join("");
 }
 function optToggle(k, on) {
@@ -1778,7 +1793,7 @@ function updateEnsembleControl() {
   inp.style.opacity = on ? "1" : "0.5";
   if (hint) hint.textContent = on
     ? `0 = main forecast only. Up to ${max} runs of ${names.join(" + ")}.`
-    : "Tick GEFS or ECMWF-ENS to use this.";
+    : "Tick a many-run forecast (GEFS or ECMWF-ENS) to use this.";
   if (cost) {
     const n = parseInt(inp.value || "0", 10) || 0;
     cost.textContent = on && n > 0
@@ -1820,7 +1835,7 @@ function optBoatControls() {
         <option value="ft" ${u === "ft" ? "selected" : ""}>ft</option>
         <option value="m" ${u === "m" ? "selected" : ""}>m</option>
       </select></label>
-    <label title="How much of the polar speed this crew sails. 100% = full polar.">Helm % <input type="number" id="optHelm" step="1" min="30" max="100" value="${Math.round((ab.helm_factor ?? 1) * 100)}" style="width:58px" onchange="optSaveHelm()"></label>
+    <label title="How much of the polar speed this crew sails. 100% = full polar.">% of Polar <input type="number" id="optHelm" step="1" min="30" max="100" value="${Math.round((ab.helm_factor ?? 1) * 100)}" style="width:58px" onchange="optSaveHelm()"></label>
     ${typeof pcControlHtml === "function" ? pcControlHtml(ab) : ""}
     ${typeof mhControlHtml === "function" ? mhControlHtml(ab) : ""}
     ${typeof rlControlHtml === "function" ? rlControlHtml(ab, Opt.def) : ""}`;
@@ -2320,12 +2335,12 @@ function renderOptResult(r) {
         <div><b>${r.total_direct_nm}</b><span>nm direct</span></div>
         <div><b>${r.total_tacks}</b><span>tacks/gybes</span></div>
         ${r.total_peels != null ? `<div title="Sail changes on the route. Skips a change when it doesn't pay."><b>${r.total_peels}</b><span>sail changes</span></div>` : ""}
-        <div><b class="conf ${confCls}">${conf == null ? "—" : conf}</b><span>confidence (low ${r.min_confidence == null ? "—" : r.min_confidence})</span></div>
+        <div title="How well the forecasts agree on this route, and the leg they agree least on."><b class="conf ${confCls}">${agreeWord(conf)}</b><span>forecasts agree (lowest leg: ${agreeWord(r.min_confidence)})</span></div>
         <div><b class="conf ${covCls}">${cov == null ? "—" : Math.round(cov * 100) + "%"}</b><span>wind data</span></div>
         ${optCurrentStat(r)}
         ${optRealizedStat(r)}
       </div>
-      <div class="rail-actions"><button id="pdfBtn" onclick="downloadGameplanPdf(this)" title="PDF of the route, legs, briefing and playbook, for the crew.">⬇ PDF report</button>
+      <div class="rail-actions"><button id="pdfBtn" onclick="downloadGameplanPdf(this)" title="PDF of the route, legs, briefing and race plan, for the crew.">⬇ PDF report</button>
         <button id="shareBtn" onclick="shareGameplan(this)" title="A view-only link to the route player. No login needed.">🔗 Share player</button></div>
       ${r.start && r.start.note ? `<div class="opt-start-note">${esc(r.start.note)}</div>` : ""}
       ${optDegradedBanner(r)}
@@ -2340,7 +2355,7 @@ function renderOptResult(r) {
         <div class="legs-head"><span class="t-sm muted">Tap a leg to show it on the map.</span>
           <button class="mini" onclick="exportLegsCsv()" title="Leg table as a spreadsheet file.">⬇ CSV</button></div>
         ${optSailPlan(r)}
-        <table class="legs"><thead><tr><th>To</th><th>Min</th><th>Point of sail</th><th>Sail</th><th>Tacks</th><th>TWS</th><th>TWD</th><th>Conf</th></tr></thead>
+        <table class="legs"><thead><tr><th>To</th><th>Min</th><th>Point of sail</th><th>Sail</th><th>Tacks</th><th title="True wind speed">TWS</th><th title="True wind direction (where it blows from)">TWD</th><th title="How well the forecasts agree on this leg">Forecasts agree</th></tr></thead>
         <tbody>${r.legs.map((l, i) => optLegRow(l, i)).join("")}</tbody></table></details>
       ${typeof rsSection === "function" ? rsSection(r) : ""}
       <details class="rail-sec" open><summary>Briefing</summary><pre class="briefing">${esc(r.briefing || "")}</pre></details>
@@ -2348,8 +2363,8 @@ function renderOptResult(r) {
         ${optObstacleNote(r)}
         ${(r.skipped_marks || []).length ? `<div class="t-sm mt-6 muted">Marks skipped (no position, fix in Course &amp; Marks): ${r.skipped_marks.map(esc).join(", ")}</div>` : ""}
         <div class="t-sm mt-6 muted">${(r.windfield.models || []).map((m) => m.note ? esc(m.note) :
-          `${esc(m.model.toUpperCase())} ${esc(m.cycle)} — ${m.frames}${m.expected_frames ? "/" + m.expected_frames : ""} frames` +
-          (m.cycle_fallbacks ? ` <span class="conf warn">(−${m.cycle_fallbacks} cycle)</span>` : "")).join(" · ")} · ${r.windfield.total_frames} frames total</div>
+          `${esc(m.model.toUpperCase())} ${esc(m.cycle)} run — ${m.frames}${m.expected_frames ? " of " + m.expected_frames : ""} forecast steps` +
+          (m.cycle_fallbacks ? ` <span class="conf warn">(older run used)</span>` : "")).join(" · ")} · ${r.windfield.total_frames} forecast steps in all</div>
       </details>
       ${optModelSkill(r)}
     </aside></div>`;
@@ -2365,7 +2380,7 @@ function optLegRow(l, i) {
     <td>${esc(l.to)}</td><td>${l.leg_minutes}</td><td>${esc(l.point_of_sail || "—")}</td>
     <td>${l.sail ? `<span class="sail sail-${esc(l.sail)}">${esc(l.sail)}</span>` : "—"}${l.reef ? ` <span class="peelbadge" title="Main: ${esc(l.reef)}. ${esc(l.reef_why || "")}">▽${esc(l.reef)}</span>` : ""}${l.peels > 0 ? ` <span class="peelbadge" title="${l.peels} sail change(s) on this leg">⛵${l.peels}</span>` : ""}</td>
     <td>${l.tacks > 0 ? `<span class="tackbadge" title="${l.tacks} tack(s) or gybe(s) on this leg">⇄ ${l.tacks}</span>` : "0"}</td><td>${w.tws ?? "—"}</td><td>${w.twd ?? "—"}°</td>
-    <td><span class="conf ${cc}">${c ?? "—"}</span></td></tr>`;
+    <td><span class="conf ${cc}">${agreeWord(c)}</span></td></tr>`;
 }
 
 // CSV export of the leg table — Expedition's "email the crew" pattern, fully client-side.
@@ -2461,7 +2476,7 @@ function optRealizedStat(r) {
   // reshape gate: did the sea bend the route (⤳) or only tax the ETA (=)?
   const rsh = (hs > 0.05 && "wave_reshape" in rz)
     ? ` <span class="muted" title="${attr(rz.wave_reshape_note || "")}">${rz.wave_reshape ? "⤳ waves change route" : "= waves slow only"}</span>` : "";
-  return `<div title="Route speed as % of the full polar (helm and waves). The gap is speed left to find."><b class="conf ${cls}">${pct}%</b><span>of polar · helm ${helm}%${sea}${rsh}</span></div>`;
+  return `<div title="Route speed as % of the full polar (crew pace and waves). The gap is speed left to find."><b class="conf ${cls}">${pct}%</b><span>boat speed vs polar · crew sails ${helm}% of Polar${sea}${rsh}</span></div>`;
 }
 
 // #308: what sea data a route, playbook or debrief used. Missing data is said plainly; tidal water
@@ -2496,10 +2511,10 @@ function optModelSkill(r) {
   const btn = `<button class="mini" onclick="runModelSkillBackfill()" id="mskBackfill"
     title="Adds older forecasts (back to 2005) for this venue. Runs once.">⏳ Add older years (2005+)</button>`;
   if (!s.enabled) {
-    return `<details class="rail-sec"><summary>Model skill</summary>
-      <div class="t-sm muted">${esc(s.note || s.reason || "not weighting")}.
-      Using default model weights.</div>
-      ${s.venue_key ? `<div class="t-sm mt-4 muted">Venue ${esc(s.venue_key)}${s.station ? " · " + esc(s.station) : ""}</div>${btn}` : ""}
+    return `<details class="rail-sec"><summary>Forecast accuracy here</summary>
+      <div class="t-sm muted">${esc(s.note || s.reason || "not used")}.
+      Using the default mix of forecasts.</div>
+      ${s.venue_key ? `${s.station ? `<div class="t-sm mt-4 muted">Station ${esc(s.station)}</div>` : ""}${btn}` : ""}
       ${typeof ownSkillRail === "function" ? ownSkillRail(s) : ""}
     </details>`;
   }
@@ -2508,18 +2523,18 @@ function optModelSkill(r) {
       ? `<span class="muted" title="usual direction error, corrected">${t.bias_dir_deg > 0 ? "+" : ""}${t.bias_dir_deg || 0}°</span>` : "—";
     const yrs = t.n_years ? ` <span class="t-sm muted">${t.n_years}y</span>` : "";
     const wcell = t.reference
-      ? `<span class="muted" title="Shown for reference. Not used in the route.">ref</span>`
+      ? `<span class="muted" title="Shown for reference. Not used in the route.">not used</span>`
       : `<b class="conf ${(t.weight >= 1.15) ? "ok" : (t.weight <= 0.85) ? "bad" : ""}">×${t.weight == null ? 1 : t.weight}</b>`;
-    return `<tr><td>${esc(t.model.toUpperCase())}${yrs}</td><td>${t.vector_rmse_kn}</td>
+    return `<tr><td title="${attr(modelPlain(t.model))}">${esc(t.model.toUpperCase())}${yrs}</td><td>${t.vector_rmse_kn}</td>
       <td>${wcell}</td><td>${db}</td><td class="muted">${t.n}</td></tr>`;
   }).join("");
   const deep = s.deep ? `<span class="pill ok" title="Includes older forecasts (HRRR 2015+, GEFS 2005+)">older years</span>` : "";
   const total = (s.table || []).reduce((a, t) => a + (t.n || 0), 0);
   const nSt = (s.station || "").split("+").filter(Boolean).length;
-  return `<details class="rail-sec" open><summary>Model skill — past accuracy here ${deep}</summary>
+  return `<details class="rail-sec" open><summary>Forecast accuracy here ${deep}</summary>
     <div class="t-sm mb-8 muted">
-      How close each model's past forecasts were to the measured wind here. Better models count more in the route.
-      ${qhelp("Lower error = more trusted. Each model's usual direction and speed error is corrected before mixing. The weights apply to the route above automatically.")}</div>
+      How close each forecast's past runs were to the measured wind here. Better ones count more in the route.
+      ${qhelp("Lower error = more trusted. Each model's usual direction and speed error is corrected before mixing. How much each one counts applies to the route above by itself.")}</div>
     <div class="mb-8 rail-stats opt-stats">
       <div title="${esc(s.station_name || s.station || "")}"><b>${nSt || "—"}</b><span>obs station${nSt === 1 ? "" : "s"}</span></div>
       <div><b>${s.n_years || 1}</b><span>seasons</span></div>
@@ -2529,8 +2544,8 @@ function optModelSkill(r) {
     </div>
     <div class="muted" style="font-size:var(--fs-sm);margin-bottom:3px">measured: ${esc(s.station || "—")} (${esc(s.obs_source || "")}) · forecasts: 2021+ ${s.deep ? "+ older years" : ""}</div>
     <table class="legs"><thead><tr>
-      <th title="Model (years of data)">Model</th><th title="Typical wind error, kn. Lower is better.">Error kn</th>
-      <th title="How much this model counts. 'ref' = not used.">Weight</th>
+      <th title="Forecast (years of data)">Forecast</th><th title="Typical wind error, kn. Lower is better.">Error kn</th>
+      <th title="How much this forecast counts in the route.">Counts for</th>
       <th title="Usual direction error, corrected">Bias</th>
       <th title="Number of comparisons">n</th></tr></thead>
       <tbody>${rows}</tbody></table>
@@ -2600,17 +2615,17 @@ async function synthPlaybook() {
   Pb.running = true; Pb.result = null; Pb.jobId = null; jobWebVersion(true);
   Pb.ctx = { race: body.race_id, course: body.course_id };   // what this playbook is built on
   const b = document.getElementById("pbRun"); if (b) { b.disabled = true; b.textContent = "Building… (about 10 min)"; }
-  out.innerHTML = '<div class="mt-10 loading">Routing each forecast scenario and writing the playbook. About 10 min. You can keep working.</div>';
+  out.innerHTML = '<div class="mt-10 loading">Routing each forecast and writing the race plan. About 10 min. You can keep working.</div>';
   try {
     const start = await (await apiPost("/api/playbook/synthesize", body)).json();
-    if (start.ok === false) throw new Error(start.note || "a playbook is already building");
+    if (start.ok === false) throw new Error(start.note || "a race plan is already building");
     // background job — poll for the bundle (the fan runs far past the gateway timeout)
     while (true) {
       await new Promise((r) => setTimeout(r, 10000));
       const st = await (await apiGet("/api/playbook/synthesize/status?job_id=" + encodeURIComponent(start.job_id || ""))).json();
       if (st.state === "done") { Pb.result = st.bundle; Pb.jobId = start.job_id; break; }
       if (st.state === "error") { Pb.result = { available: false, note: st.error }; break; }
-      if (st.state === "idle") { Pb.result = { available: false, note: "the playbook job stopped. Run it again." }; break; }
+      if (st.state === "idle") { Pb.result = { available: false, note: "The race plan stopped. Run it again." }; break; }
     }
   } catch (e) {
     Pb.result = { available: false, note: String(e) };
@@ -2621,7 +2636,7 @@ async function synthPlaybook() {
 function renderPbResult(b) {
   const out = document.getElementById("pbOut"); if (!out) return;
   if (b.available === false || !b.variants) {
-    out.innerHTML = `<div class="mt-10 placeholder">No playbook: ${esc(b.note || b.detail || "unavailable")}</div>
+    out.innerHTML = `<div class="mt-10 placeholder">No race plan: ${esc(b.note || b.detail || "unavailable")}</div>
       ${safetyPanel(b.safety, "playbook", pbCtx(b))}`;
     return;
   }
@@ -2637,20 +2652,20 @@ function renderPbResult(b) {
         <span class="pill ok">Start: ${esc(rec)}</span>
         <span class="pill">${agree} of forecasts agree</span>
         <span class="pill ${(b.decision_spread_min || 0) >= 15 ? "warn" : ""}">worth ~${Math.round(b.decision_spread_min || 0)} min</span>
-        <span class="pill">${b.variants.length} options · ${(b.provenance || {}).n_scenarios || "?"} scenarios</span>
+        <span class="pill">${b.variants.length} options from ${(b.provenance || {}).n_scenarios || "?"} forecasts</span>
       </div>
       ${pbBoatModelNote(b)}
       ${pbWarnings(b, true)}
       ${seaDataNote(b.data, false)}
-      ${safetyPanel(b.safety || { ok: false, problems: [{ text: "Built before route checks. Build the playbook again." }] }, "playbook", pbCtx(b))}
+      ${safetyPanel(b.safety || { ok: false, problems: [{ text: "Built before route checks. Build the race plan again." }] }, "playbook", pbCtx(b))}
     </div>
     <div class="pb-variants">${b.variants.map((v) => pbVariantCard(v, v.id === b.recommended)).join("")}</div>
     ${pbPlaysSection(b)}
     ${pbDecisionTree(b)}
     <div class="pb-freeze">
       ${sig ? pbSigBox(b) :
-        `<button id="pbFreeze" onclick="freezePlaybook()" ${Pb.freezing || !safe ? "disabled" : ""}>${Pb.freezing ? "Freezing…" : "🔒 Freeze for the boat"}</button>
-         <span class="t-sm muted">${safe ? "Saves a locked copy to send to the boat. No changes after the start." : "Can't freeze until the route checks pass. Fix them above, then build again."}</span>`}
+        `<button id="pbFreeze" onclick="freezePlaybook()" ${Pb.freezing || !safe ? "disabled" : ""}>${Pb.freezing ? "Locking…" : "🔒 Lock for the boat"}</button>
+         <span class="t-sm muted">${safe ? "Saves a locked copy to send to the boat. No changes after the start." : "Can't lock until the route checks pass. Fix them above, then build again."}</span>`}
     </div></div>`;
 }
 
@@ -2668,24 +2683,60 @@ function pbPlaysSection(b) {
   const vs = b.venue_stats;
   const vsLine = vs ? `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">Typical here (${(vs.races || []).length} past race(s), ${vs.n_boats} boats): ${vs.xte_median_nm} nm off the plan (most within ${vs.xte_p90_nm}), ${vs.behind_median_min} min behind it (most within ${vs.behind_p90_min}).</div>` : "";
   return `<div class="mt-12">
-    <h4 style="margin:4px 0">Plays — ready answers if the weather changes (${plays.length})</h4>
+    <h4 style="margin:4px 0">What-ifs — ready answers if the weather changes (${plays.length})</h4>
     ${corLine}${robustLine}${vsLine}
     ${plays.map(pbPlayCard).join("")}
   </div>`;
 }
 
+// A what-if's start condition as a sentence (never the raw signal names): the signals scenarios.py
+// and playbook.py write. Signed signals read by sign AND operator, so `time_behind_min <= -60` is
+// "60+ min ahead of the plan" and `>= -5` is "no more than 5 min ahead of the plan".
+const PLAY_KIND = { external: "weather", internal: "on board" };
+// [value at least / more, value at most / less] for an unsigned amount
+const PRED_CMP = { ">=": "at least", ">": "over", "<=": "at most", "<": "under", "==": "exactly" };
+// a signed amount: pos / neg = what + and − mean ("behind the plan" / "ahead of the plan")
+// posS / negS: the short word for each side ("behind" / "ahead"), for a threshold that also lets
+// in the whole other side: `>= -5` is "at most 5 min ahead of the plan, or behind".
+function pbSigned(v, op, unit, pos, neg, posS, negS) {
+  const a = Math.abs(v), up = op === ">=" || op === ">", strict = op === ">" || op === "<";
+  if (op === "==") return `exactly ${a}${unit} ${v >= 0 ? pos : neg}`;
+  if (v === 0) return `${strict ? "" : "level or "}${up ? pos : neg}`;   // >= 0: level or that side
+  if (up === v > 0) return `${a}${unit}${strict ? " or more" : "+"} ${v > 0 ? pos : neg}`;
+  // the threshold is on the far side: everything on the near side matches too
+  return `${strict ? "under" : "at most"} ${a}${unit} ${v > 0 ? pos : neg}, or ${v > 0 ? negS : posS}`;
+}
+function pbPredText(x) {
+  const v = Number(x.value), a = Math.abs(v), cmp = PRED_CMP[x.op] || x.op;
+  const hold = x.sustain_min ? ` for ${x.sustain_min} min` : "";
+  switch (x.signal) {
+    case "drift_twd_signed_deg": return `wind shifted ${pbSigned(v, x.op, "°", "right of the forecast", "left of the forecast", "right", "left")}${hold}`;
+    case "upcourse_twd_shift_deg": return `wind up the course shifted ${pbSigned(v, x.op, "°", "right", "left", "right", "left")}${hold}`;
+    case "drift_tws_kn": return `${pbSigned(v, x.op, " kn", "more wind than forecast", "less wind than forecast", "more", "less")}${hold}`;
+    case "upcourse_tws_delta_kn": return `${pbSigned(v, x.op, " kn", "more wind up the course", "less wind up the course", "more", "less")}${hold}`;
+    case "time_behind_min": return `${pbSigned(v, x.op, " min", "behind the plan", "ahead of the plan", "behind", "ahead")}${hold}`;
+    case "shift_persistent": return x.value ? "the shift holds" : "the shift doesn't hold";
+    case "polar_pct": return `boat speed ${cmp} ${a}% of polar${hold}`;
+    case "xte_nm": return `${cmp} ${a} nm off the route${hold}`;
+    case "tws_kn": return `wind ${cmp} ${a} kn${hold}`;
+    case "fatigue_index": return `crew tiredness ${cmp} ${a}${hold}`;
+    case "hoisted_sail": return `the ${x.value} is up${hold}`;
+    case "sail_out_of_service": return `the ${x.value} is out of use`;
+    default: return `${String(x.signal || "").replace(/_/g, " ")} ${cmp} ${x.value}${hold}`;
+  }
+}
+
 function pbPlayCard(p) {
   const d = p.scenario || {};
-  const preds = ((p.conditions || {}).predicates || [])
-    .map((x) => `${esc(x.signal)} ${esc(x.op)} ${esc(String(x.value))}${x.sustain_min ? ` (≥${x.sustain_min} min)` : ""}`).join(" AND ");
+  const preds = ((p.conditions || {}).predicates || []).map(pbPredText).filter(Boolean).join(", and ");
   return `<details class="mt-6 pb-var">
     <summary><b>${esc(p.name)}</b>
-      <span class="pill">${esc(p.category)}</span>
+      <span class="pill">${esc(PLAY_KIND[p.category] || "what-if")}</span>
       <span class="pill ${p.stakes_min >= 60 ? "warn" : ""}">worth ~${p.stakes_min ?? 0} min</span>
       ${p.favored_side ? `<span class="pill">${esc(p.favored_side)}</span>` : ""}
       <span class="t-sm muted">${esc(p.summary || "")}</span></summary>
     <div class="pb-row"><span class="pb-lbl">You'll see</span><span>${esc((p.conditions || {}).narrative || "")}</span></div>
-    ${preds ? `<div class="pb-row"><span class="pb-lbl">Triggers when</span><span class="t-sm mono">${preds}</span></div>` : ""}
+    ${preds ? `<div class="pb-row"><span class="pb-lbl">Starts when</span><span>${esc(preds)}</span></div>` : ""}
     ${p.rationale ? `<div class="pb-row"><span class="pb-lbl">Why</span><span>${esc(p.rationale)}</span></div>` : ""}
     ${p.tradeoffs ? `<div class="pb-row"><span class="pb-lbl">Cost</span><span>${esc(p.tradeoffs)}</span></div>` : ""}
     ${p.what_flips_it ? `<div class="pb-row flips"><span class="pb-lbl">Ends when</span><span>${esc(p.what_flips_it)}</span></div>` : ""}
@@ -2715,7 +2766,7 @@ function safetyPanel(s, what, ctx) {
   const at = `data-race="${esc((ctx && ctx.race) || "")}" data-course="${esc((ctx && ctx.course) || "")}" data-what="${esc(what)}"`;
   const click = (remove) => `onclick="chartOverride(this.dataset.mark, ${remove}, this.dataset.race, this.dataset.course, this.dataset.what, this)"`;
   const done = new Set((s.overrides || []).map((o) => o.mark));
-  const ov = (s.overrides || []).map((o) => `<li>${esc(o.mark)}: chart overridden${o.by && o.by !== "Lab" ? " by " + esc(o.by) : ""}${o.at ? ", " + esc(new Date(o.at * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : ""}.${o.why ? " " + esc(o.why) : ""}
+  const ov = (s.overrides || []).map((o) => `<li>${esc(o.mark)}: overridden, route allowed through this area${o.by && o.by !== "Lab" ? " by " + esc(o.by) : ""}${o.at ? ", " + esc(new Date(o.at * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : ""}.${o.why ? " " + esc(o.why) : ""}
       <button class="mini" data-mark="${esc(o.mark)}" ${at} ${click(true)}>Remove</button></li>`).join("");
   // Cole on #242: no ENC depths (Canada) never fails a route; those legs are named here
   const notes = (s.notes || []).map((n) => `<div class="pill warn" style="display:block;margin-top:6px;text-align:left">
@@ -2723,11 +2774,11 @@ function safetyPanel(s, what, ctx) {
   if (s.ok) return checks + (ov ? `<div class="t-sm mt-6 muted">Route checks passed.<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : "") + notes;
   const canOverride = (p) => p.mark && p.code === "blocked" && p.override !== false && !done.has(p.mark);
   const items = (s.problems || []).map((p) => `<li>${p.route ? esc(p.route) + ": " : ""}${esc(p.text || p.code)}${p.fix ? " " + esc(p.fix) : ""}
-      ${canOverride(p) ? `<button class="mini" data-mark="${esc(p.mark)}" ${at} ${click(false)}>Override</button>` : ""}</li>`).join("");
+      ${canOverride(p) ? `<button class="mini" data-mark="${esc(p.mark)}" ${at} ${click(false)} title="The chart is wrong here. Route through it.">Use anyway</button>` : ""}</li>`).join("");
   return `<div class="pill bad" style="display:block;margin-top:8px;text-align:left">
-    <b>⛔ Route checks failed. No freeze, Deploy or GPX${what === "route" ? " from this route" : ""}.</b>
+    <b>⛔ Route checks failed. No lock, no send to the boat, no GPX${what === "route" ? " from this route" : ""}.</b>
     <ul style="margin:4px 0 0 16px;padding:0">${items}</ul>
-    ${ov ? `<div class="fw-400 mt-4">Chart overrides:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
+    ${ov ? `<div class="fw-400 mt-4">Overrides:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
 }
 
 // One click (#325): save (or remove) the override, then route again. `what` = which result the button
@@ -2755,7 +2806,7 @@ async function chartOverride(mark, remove, race, course, what, btn) {
     });
   } catch (e) { say("Not saved: " + e.message); return; }
   syncOverrides(rid, r.course_id, r.chart_overrides);
-  const verb = remove ? "Removed." : "Overridden.";
+  const verb = remove ? "Removed." : "Saved.";
   // re-run only the route this button is on: same race + course as picked now, nothing running
   if (what === "route" && !Opt.running && rid === Opt.raceId && (!cid || cid === Opt.courseId)
       && document.getElementById("optRun")) {
@@ -2793,7 +2844,7 @@ function pbWarnings(b, bannerShown) {
   const top = bannerShown ? "" : fcEndBanner(b.warnings);
   if (!w.length) return top;
   return top + `<div class="pill ${b.degraded ? "bad" : "warn"}" style="display:block;margin-top:8px;text-align:left">
-    <b>⚠ ${b.degraded ? "Check before you deploy" : "Notes"}</b>
+    <b>⚠ ${b.degraded ? "Check before you send it to the boat" : "Notes"}</b>
     <ul style="margin:4px 0 0 16px;padding:0">${w.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
 }
 
@@ -2805,7 +2856,7 @@ function pbVariantCard(v, recommended) {
     <div class="pb-var-top">
       <b>${esc(v.name)}</b>${recommended ? '<span class="pill ok">recommended</span>' : ""}
       <span class="pill">${share}</span>
-      <span class="t-sm muted">${v.total_hours ?? "—"} h${rng} · <span class="conf ${cc}">confidence ${conf ?? "—"}</span> · ${esc((v.supported_by || []).map((m) => m.toUpperCase()).join(", "))}</span>
+      <span class="t-sm muted">${v.total_hours ?? "—"} h${rng} · <span class="conf ${cc}">forecasts agree: ${agreeWord(conf)}</span> · ${esc((v.supported_by || []).map((m) => m.toUpperCase()).join(", "))}</span>
     </div>
     <div class="pb-var-sum">${esc(v.summary || "")}</div>
     ${(v.warnings || []).length ? `<div class="pb-row"><span class="pb-lbl">⚠</span><span>${(v.warnings || []).map(esc).join(" ")}</span></div>` : ""}
@@ -2832,7 +2883,7 @@ function pbSailPlanRow(v) {
 function pbDecisionTree(b) {
   const t = b.decision_tree || [];
   if (!t.length) return "";
-  return `<div class="pb-tree"><h4>Decision tree</h4><ol>${t.map((n) => {
+  return `<div class="pb-tree"><h4>If this, then that</h4><ol>${t.map((n) => {
     const v = (b.variants.find((x) => x.id === n.variant) || {}).name || n.variant || "";
     return `<li><span class="pb-observe">${esc(n.observe || "")}</span> → <b>${esc(n.action || "")}</b>${v ? ` <span class="pill">${esc(v)}</span>` : ""}</li>`;
   }).join("")}</ol></div>`;
@@ -2842,10 +2893,9 @@ function pbSigBox(b) {
   const sig = b.signature;
   const pid = Pb.frozenId || "";        // the server's id (race, course, content digest: #249)
   return `<div class="pb-sig">
-    <span class="pill ok">🔒 Frozen</span>
-    <code title="sha256">${esc((sig.value || "").slice(0, 16))}…</code>
-    <span class="t-sm muted">New revision. Activate it in <a href="#deploy">Lock in &amp; send to boat</a>.</span>
-    <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">Download playbook</button>
+    <span class="pill ok">🔒 Locked</span>
+    <span class="t-sm muted">New version locked. In <a href="#deploy">Lock in &amp; send to boat</a>, pick it (Use this one), then send. Until then, Send sends the version in use.</span>
+    <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">Download race plan</button>
     <button class="mini" onclick="downloadPlaybookGpx('${esc(pid)}')" title="Marks, route and options for the chartplotter. Load it with ActiveCaptain or a memory card.">⤓ GPX for chartplotter</button>
   </div>`;
 }
@@ -2862,7 +2912,7 @@ async function downloadPlaybook(pid) {
     a.href = url; a.download = pid + ".json";
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
-  } catch (e) { alert("Couldn't download the playbook: " + e.message); }
+  } catch (e) { alert("Couldn't download the race plan: " + e.message); }
 }
 
 // The gameplan as GPX for the boat's chartplotter (the GPSMAP imports GPX via ActiveCaptain /
@@ -2883,13 +2933,13 @@ async function downloadPlaybookGpx(pid) {
 async function freezePlaybook() {
   if (!Pb.result) return;
   Pb.freezing = true;
-  const b = document.getElementById("pbFreeze"); if (b) { b.disabled = true; b.textContent = "Freezing…"; }
+  const b = document.getElementById("pbFreeze"); if (b) { b.disabled = true; b.textContent = "Locking…"; }
   try {
     // #242: the server freezes the playbook it built (by job), not the copy in the browser
     const res = await apiPost("/api/playbook/freeze", { job_id: Pb.jobId });
     const r = await res.json();
     if (r.frozen) { Pb.result = r.bundle; Pb.frozenId = r.id; }
-    else if (r.detail) alert("Not frozen. " + r.detail);    // #242: refused, and why
+    else if (r.detail) alert("Not locked. " + r.detail);    // #242: refused, and why
   } catch (e) { /* leave the draft; user can retry */ }
   Pb.freezing = false; renderGameplan();
 }
@@ -2907,7 +2957,7 @@ async function renderDeploy() {
   { const rid = pickRace(Dep.races, Dep.raceId); if (Dep.raceId && rid !== Dep.raceId) Dep.sel = null; Dep.raceId = rid; }
   if (!Dep.raceId) { view.innerHTML = noRaceYet(); return; }
   try { Dep.ready = await (await apiGet("/api/deploy?race_id=" + encodeURIComponent(Dep.raceId))).json(); }
-  catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load the deploy page.</div>'; return; }
+  catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load this page.</div>'; return; }
   if (stale("deploy")) return;
   paintDeploy();
   depCheckBoat();
@@ -2931,7 +2981,7 @@ document.addEventListener("click", (e) => {
   if (b) plumeSet(b.dataset.plK, b.dataset.plV);
 });
 async function plumeRefresh() {
-  Plume.busy = true; Plume.note = "Checking every model for a new run…"; depLoadPlume();
+  Plume.busy = true; Plume.note = "Checking for new forecasts…"; depLoadPlume();
   try {
     await apiPost("/api/plume/refresh", {});
     for (let i = 0; i < 90; i++) {
@@ -2953,23 +3003,23 @@ async function plumeFollow(on) {
 }
 function plumePanelInner() {
   const P = window.C4Plume, d = Plume.data;
-  const head = `<h3>Forecast plume <span class="fw-400 muted">— every router model along the planned route, run by run (what the boat's Forecast tile shows)</span></h3>`;
+  const head = `<h3>All forecasts along the route <span class="fw-400 muted">— each new run (what the boat's Forecast tile shows)</span></h3>`;
   if (!d) return head + `<div class="muted">Loading…</div>`;
   if (d.error) return head + `<div class="banner warn">${esc(d.error)}</div>`;
   const tgt = d.target, lp = d.last_push, pl = d.plume;
   const frozenBar = d.paused ? `<div class="banner warn" style="margin:6px 0">Paused: race started ${esc(depStamp(d.race_start))}.</div>` : "";
-  const follows = tgt ? `pinned to <b>${esc(tgt.race_id)}</b>${tgt.playbook_id ? ` · <code>${esc(tgt.playbook_id)}</code>` : ""}` : "following the race last pushed to the boat";
+  const follows = tgt ? `following <b>${esc(tgt.race_id)}</b>${tgt.playbook_id ? " and its plan" : ""}` : "following the race last sent to the boat";
   const ctl = `<div class="opt-controls">
       <button onclick="plumeRefresh()" ${Plume.busy ? "disabled" : ""}>${Plume.busy ? "Checking…" : "Check for new runs now"}</button>
       ${tgt && tgt.race_id === Dep.raceId ? `<button class="ghost" onclick="plumeFollow(false)">Follow the boat's race</button>`
-        : `<button class="ghost" onclick="plumeFollow(true)">Pin to this race${(Dep.ready.lock_in || {}).playbook_id ? " + active playbook" : ""}</button>`}
+        : `<button class="ghost" onclick="plumeFollow(true)">Follow this race${(Dep.ready.lock_in || {}).playbook_id ? " and its plan" : ""}</button>`}
       <span class="muted">${follows}${d.recorder ? " · recorder on (hourly)" : " · recorder off (PLUME_RECORDER)"}</span>
     </div>${Plume.note ? `<div class="t-sm muted">${esc(Plume.note)}</div>` : ""}`;
-  const push = lp ? `<div class="t-sm mt-6 muted">Last push to the boat: ${esc(depStamp(lp.at))} (${esc(depAgo(lp.at))}) · ${lp.ok ? "✓ loaded" : "✗ " + esc(lp.error || "failed")}</div>` : `<div class="t-sm mt-6 muted">Not pushed to the boat yet.</div>`;
-  if (!pl || !P || !P.available(pl)) return head + frozenBar + ctl + `<div class="muted">No runs recorded yet for this target.</div>` + push;
+  const push = lp ? `<div class="t-sm mt-6 muted">Last sent to the boat: ${esc(depStamp(lp.at))} (${esc(depAgo(lp.at))}) · ${lp.ok ? "✓ loaded" : "✗ " + esc(lp.error || "failed")}</div>` : `<div class="t-sm mt-6 muted">Not sent yet.</div>`;
+  if (!pl || !P || !P.available(pl)) return head + frozenBar + ctl + `<div class="muted">No forecasts yet for this race.</div>` + push;
   const now = Date.now() / 1000;
   const b = (k, v, lab, on) => `<button class="${on ? "" : "ghost"}" data-pl-k="${esc(k)}" data-pl-v="${esc(v)}">${lab}</button>`;
-  const picks = b("only", "", "All models", !Plume.only) + P.models(pl).map((m) => b("only", m.model, P.label(m.model), Plume.only === m.model)).join("");
+  const picks = b("only", "", "All forecasts", !Plume.only) + P.models(pl).map((m) => b("only", m.model, P.label(m.model), Plume.only === m.model)).join("");
   return head + frozenBar + ctl +
     `<div class="opt-controls">${b("field", "tws", "Speed", Plume.field === "tws")}${b("field", "twd", "Direction", Plume.field === "twd")} ${picks}</div>
      <div class="t-sm muted">${esc(pl.label || "")} · newest run recorded ${esc(depAgo(pl.built_at))}</div>
@@ -3009,14 +3059,16 @@ function paintDeploy() {
   const c = r.course, fl = r.fleet, ck = r.checklists;
   const pbReady = pbs.length > 0;
   const fmtDate = (e) => e ? new Date(e * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "—";
-  // each freeze is its own revision (#249); only the ACTIVE one (the lock) is pushed
+  // each freeze is its own revision (#249); only the ACTIVE one (the lock) is pushed. Shown as
+  // "versions" and "in use"; ids, hashes and signatures stay out of view (jargon pass).
   const isActive = (b) => !!lock && b.id === lock.playbook_id && !r.lock_problem
     && !((b.signed_at || 0) > (lock.locked_at || 0));
   const pbRow = (b) => `<div class="dep-row"${b.id === Dep.sel ? ' style="font-weight:600"' : ""}>${isActive(b)
-      ? `<span class="pill ok">● Active</span>`
-      : `<button class="mini" onclick="depActivate('${esc(b.id)}')" ${Dep.busy ? "disabled" : ""}>Activate</button>`}
-    <span><a href="javascript:void 0" onclick="Dep.sel='${esc(b.id)}'; paintDeploy()">Rev ${b.rev || "?"}</a> · ${esc(b.course_id || "—")} · ${esc(fmtDate(b.signed_at || b.generated_at))} · ${
-      esc((b.degraded ? "⚠ " : "") + (b.signed ? "" : "draft · ") + (b.headline || "").slice(0, 60))} · ${b.n_variants} options${b.signature ? ` · <code>${esc(b.signature)}…</code>` : ""}${b.legacy ? ` <span class="muted">(old id)</span>` : ""}</span></div>`;
+      ? `<span class="pill ok">● In use</span>`
+      : `<button class="mini" onclick="depActivate('${esc(b.id)}')" ${Dep.busy ? "disabled" : ""}>Use this one</button>`}
+    <span><a href="javascript:void 0" onclick="Dep.sel='${esc(b.id)}'; paintDeploy()">v${b.rev || "?"}</a> · ${esc(b.course_id || "—")} · ${esc(fmtDate(b.signed_at || b.generated_at))} · ${
+      esc((b.degraded ? "⚠ " : "") + (b.signed ? "" : "draft · ") + (b.headline || "").slice(0, 60))} · ${b.n_variants} options</span></div>`;
+  const lockPb = lock ? pbs.find((b) => b.id === lock.playbook_id) : null;
   const selPb = pbs.find((b) => b.id === Dep.sel) || {};
 
   document.getElementById("view").innerHTML = `<div class="opt">
@@ -3034,17 +3086,17 @@ function paintDeploy() {
         <div class="dep-row">${depPill(fl.ready, "Fleet")}<span class="muted">${fl.roster} boats${fl.scoring ? " · " + esc(fl.scoring) : ""}${fl.tracker_permitted ? " · tracker permitted" : ""}${(fl.stale_ratings || []).length ? ` · <b>${fl.stale_ratings.length} old rating${fl.stale_ratings.length === 1 ? "" : "s"} not sent. Re-read ratings.</b>` : ""}</span></div>
         <div class="dep-row">${depPill(ck.ready, "Checklists")}<span class="muted">${ck.total} items · ${ck.ipad} go to the iPad as reminders</span></div>
         <div class="dep-row">${depPill((r.watch || {}).ready, "Watch plan")}<span class="muted">${(r.watch || {}).ready ? (r.watch.blocks + " watches. The iPad can still change them.") : "optional. Set it up in the Races tab."}</span></div>
-        <div class="dep-row">${depPill(pbReady, "Playbook")}<span class="muted">${pbReady ? pbs.length + " frozen for this race" : "Build and freeze one in Find route."}</span></div>
+        <div class="dep-row">${depPill(pbReady, "Race plan")}<span class="muted">${pbReady ? pbs.length + " locked for this race" : "Build and lock one in Find route."}</span></div>
       </div>
     </div>
 
     <div class="card">
-      <h3>Playbook revisions</h3>
+      <h3>Race plan versions</h3>
       ${pbReady ? `
-        <div class="t-sm mb-6 muted">Each freeze is a new revision. Only the active one is sent.</div>
+        <div class="t-sm mb-6 muted">Each lock makes a new version. Only the one in use is sent.</div>
         <div class="dep-grid" id="depPbs">${pbs.map(pbRow).join("")}</div>
-        ${pbWarnings(selPb)}` : `<div class="muted">No frozen playbook yet. Build one in <a href="#gameplan">Find route</a> and freeze it. Then activate it here.</div>`}
-      ${lock ? `<div class="mt-10 banner ok">● Active: <code>${esc(lock.playbook_id)}</code>${lock.signed ? ` · signature <code>${esc(lock.signature)}…</code>` : " · <b>unsigned</b>"} · ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="mt-10 banner warn">No active revision. Activate one to send it.</div>` : ""}`}
+        ${pbWarnings(selPb)}` : `<div class="muted">No locked race plan yet. Build one in <a href="#gameplan">Find route</a> and lock it. Then pick it here.</div>`}
+      ${lock ? `<div class="mt-10 banner ok">● In use: ${lockPb ? `v${lockPb.rev || "?"}` : "race plan"}${lock.signed ? "" : " · <b>not checked</b>"} · locked ${esc(fmtDate(lock.locked_at))}</div>` : `${pbReady ? `<div class="mt-10 banner warn">Pick a version to send.</div>` : ""}`}
       ${r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_problem)}</div>` : ""}
       ${r.lock_note && !r.lock_problem ? `<div class="mt-10 banner warn">⚠ ${esc(r.lock_note)}</div>` : ""}
     </div>
@@ -3083,51 +3135,51 @@ function boatPanelInner() {
   // live line
   let live;
   if (Dep.boatBusy && !b) live = `<div class="banner">Checking the boat…</div>`;
-  else if (Dep.boat && Dep.boat.error) live = `<div class="banner warn">Couldn't check the boat (${esc(Dep.boat.error)}). Showing the last push only.</div>`;
-  else if (b && !b.reachable) live = `<div class="banner warn"><b>Can't reach the boat.</b> Nothing below is live. ${last ? `This is the last push (${esc(depAgo(last.at))}). The boat may have changed since.` : "No push on record either."}<div class="t-sm mt-4 muted">${esc(eng.error || cop.error || "")}</div></div>`;
+  else if (Dep.boat && Dep.boat.error) live = `<div class="banner warn">Couldn't check the boat (${esc(Dep.boat.error)}). Showing the last send only.</div>`;
+  else if (b && !b.reachable) live = `<div class="banner warn"><b>Can't reach the boat.</b> Nothing below is live. ${last ? `This is the last send (${esc(depAgo(last.at))}). The boat may have changed since.` : "Nothing sent on record either."}<div class="t-sm mt-4 muted">${esc(eng.error || cop.error || "")}</div></div>`;
   else if (b) {
     const rows = [];
-    const pbText = (p) => !p ? "no answer" : p.loaded === false ? "no playbook loaded" : p.loaded == null ? (p.note || "unknown") :
-      `${esc(p.race_id || "?")}${p.id ? ` · <code>${esc(p.id)}</code>` : ""}${p.variants != null ? ` · ${p.variants} variants` : ""}${p.plays != null ? ` · ${p.plays} plays` : ""}${p.signed != null ? (p.signed ? (p.signature_ok === false ? " · ⚠ signature doesn't match" : ` · signed${p.signature ? ` <code>${esc(p.signature)}…</code>` : ""}`) : " · unsigned") : ""}${p.partial ? ` · <span class="muted">older boat software: race only</span>` : ""}`;
+    const pbText = (p) => !p ? "no answer" : p.loaded === false ? "none loaded" : p.loaded == null ? (p.note || "unknown") :
+      `${esc(p.race_id || "?")}${p.variants != null ? ` · ${p.variants} options` : ""}${p.plays != null ? ` · ${p.plays} what-ifs` : ""}${p.signed != null ? (p.signed ? (p.signature_ok === false ? " · ⚠ file changed on the way" : " · ✓ checked") : " · not checked") : ""}${p.partial ? ` · <span class="muted">older boat software: race only</span>` : ""}`;
     const okPill = (ok, label) => `<span class="pill ${ok ? "ok" : "warn"}">${ok ? "●" : "○"} ${esc(label)}</span>`;
-    rows.push(`<div class="dep-row">${okPill(eng.reachable, "Pi engine")}<span>${eng.reachable ? "playbook: " + pbText(epb) : "unreachable" + (eng.error ? " — " + esc(eng.error) : "")}</span></div>`);
-    if (eng.course) rows.push(`<div class="dep-row"><span class="pill" style="visibility:hidden">● Pi engine</span><span>course: ${eng.course.available ? `${esc(eng.course.route || "?")} · ${eng.course.marks} marks${eng.course.mark_names && eng.course.mark_names.length ? ` <span class="muted">(${eng.course.mark_names.map(esc).join(" → ")})</span>` : ""}` : "none loaded"}</span></div>`);
+    rows.push(`<div class="dep-row">${okPill(eng.reachable, "Sensor computer")}<span>${eng.reachable ? "race plan: " + pbText(epb) : "unreachable" + (eng.error ? " — " + esc(eng.error) : "")}</span></div>`);
+    if (eng.course) rows.push(`<div class="dep-row"><span class="pill" style="visibility:hidden">● Sensor computer</span><span>course: ${eng.course.available ? `${esc(eng.course.route || "?")} · ${eng.course.marks} marks${eng.course.mark_names && eng.course.mark_names.length ? ` <span class="muted">(${eng.course.mark_names.map(esc).join(" → ")})</span>` : ""}` : "none loaded"}</span></div>`);
     const oa = eng.orin_assets;
-    if (oa) rows.push(`<div class="dep-row"><span class="pill" style="visibility:hidden">● Pi engine</span><span>re-route: ${!oa.available ? "no chart or boat profile" : `${oa.chart ? `chart for ${esc(oa.course_id || "?")}` : "no chart"} · ${oa.boat_id ? `boat ${esc(oa.boat_id)} <code>${esc(oa.boat_version || "")}</code>` : "no boat profile"}`}</span></div>`);
+    if (oa) rows.push(`<div class="dep-row"><span class="pill" style="visibility:hidden">● Sensor computer</span><span>re-route: ${!oa.available ? "needs the chart and boat file" : `${oa.chart ? `chart for ${esc(oa.course_id || "?")}` : "no chart"} · ${oa.boat_id ? `boat ${esc(oa.boat_id)}` : "no boat file"}`}</span></div>`);
     // a boat with no Orin (#313): said, not shown as a failure
-    if (cop.absent) rows.push(`<div class="dep-row"><span class="pill">– Orin copilot</span><span class="muted">${esc(cop.note || "No Orin on this boat.")}</span></div>`);
-    else rows.push(`<div class="dep-row">${okPill(cop.reachable, "Orin copilot")}<span>${cop.reachable ? "playbook: " + pbText(cpb) : "unreachable" + (cop.error ? " — " + esc(cop.error) : "")}</span></div>`);
+    if (cop.absent) rows.push(`<div class="dep-row"><span class="pill">– GPU</span><span class="muted">${esc(cop.note || "No GPU on this boat.")}</span></div>`);
+    else rows.push(`<div class="dep-row">${okPill(cop.reachable, "GPU")}<span>${cop.reachable ? "race plan: " + pbText(cpb) : "unreachable" + (cop.error ? " — " + esc(cop.error) : "")}</span></div>`);
     live = `<div class="t-sm muted">Checked · ${esc(depStamp(b.checked_at))}</div><div class="dep-grid">${rows.join("")}</div>`;
 
     // live mismatches
     liveRace = (epb && epb.race_id) || (cpb && cpb.loaded && cpb.race_id) || null;
     if (epb && cpb && epb.race_id && cpb.loaded && cpb.race_id && epb.race_id !== cpb.race_id)
-      warns.push(`The Pi engine has <b>${esc(epb.race_id)}</b> but the Orin copilot has <b>${esc(cpb.race_id)}</b>. Push again so both match.`);
+      warns.push(`The two boat computers have different races: <b>${esc(epb.race_id)}</b> on the sensor computer, <b>${esc(cpb.race_id)}</b> on the GPU. Send again.`);
     if (liveRace && liveRace !== rid) {
       warns.push(`The boat is loaded for <b>${esc(liveRace)}</b>, not this race.`);
     } else if (lock && epb && epb.id && (epb.signature || "") !== (lock.signature || ""))
       // compared by signature: the engine names a bundle by race + start (the pre-#249 id), the
       // Lab by race + course + digest; the signature is what both agree on
-      warns.push(`The boat's playbook (<code>${esc(epb.signature || epb.id)}</code>) is not the active one here (<code>${esc(lock.signature || lock.playbook_id)}</code>). Push to replace it.`);
+      warns.push("The boat has a different race plan from the one in use here. Send again.");
     if ((epb && epb.loaded === false) || (cop.reachable && cpb && !cpb.loaded))
-      warns.push(`${epb && epb.loaded === false ? "The Pi engine" : "The Orin copilot"} has no playbook loaded.`);
+      warns.push(`${epb && epb.loaded === false ? "The sensor computer" : "The GPU"} has no race plan loaded.`);
   }
 
   // last push
-  const stepPills = (r) => (r.steps || []).map((x) => `<span class="pill ${x.ok ? "ok" : "warn"}" title="${esc(x.ok ? "" : ((x.detail || {}).error || (x.detail || {}).detail || ""))}">${x.ok ? "✓" : "✗"} ${esc(x.target)} · ${esc(x.step)}</span>`).join(" ");
-  const pushLine = (r, label) => `<div class="mt-6"><b>${label}</b> ${esc(depStamp(r.at))} <span class="muted">(${esc(depAgo(r.at))})</span> · ${esc(r.race_name || r.race_id || "?")}${r.playbook_id ? ` · playbook <code>${esc(r.playbook_id)}</code>` : " · <b>no playbook in this push</b>"} · ${r.ok ? `<span style="color:var(--accent2)">✓ all ${(r.steps || []).length} steps loaded</span>` : `<span style="color:var(--warn)">⚠ ${(r.steps || []).filter((x) => x.ok).length} of ${(r.steps || []).length} steps loaded</span>`}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${stepPills(r)}</div></div>`;
+  const stepPills = (r) => (r.steps || []).map((x) => `<span class="pill ${x.ok ? "ok" : "warn"}" title="${esc(x.ok ? "" : ((x.detail || {}).error || (x.detail || {}).detail || ""))}">${x.ok ? "✓" : "✗"} ${esc(depStepName(x))}</span>`).join(" ");
+  const pushLine = (r, label) => `<div class="mt-6"><b>${label}</b> ${esc(depStamp(r.at))} <span class="muted">(${esc(depAgo(r.at))})</span> · ${esc(r.race_name || r.race_id || "?")}${r.playbook_id ? " · race plan" : " · <b>no race plan in this send</b>"} · ${r.ok ? `<span style="color:var(--accent2)">✓ all ${(r.steps || []).length} steps loaded</span>` : `<span style="color:var(--warn)">⚠ ${(r.steps || []).filter((x) => x.ok).length} of ${(r.steps || []).length} steps loaded</span>`}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${stepPills(r)}</div></div>`;
   let pushes;
-  if (!last) pushes = `<div class="mt-6 muted">No push on record. Anything on the boat was loaded by hand or long ago.</div>`;
+  if (!last) pushes = `<div class="mt-6 muted">Never sent from here. Anything on the boat was loaded by hand or long ago.</div>`;
   else {
-    pushes = pushLine(last, "Last push:");
-    if (!last.ok && lastOk) pushes += pushLine(lastOk, "Last complete push:");
+    pushes = pushLine(last, "Last sent:");
+    if (!last.ok && lastOk) pushes += pushLine(lastOk, "Last full send:");
   }
 
   // a failed latest push always warns: the copilot's /health carries no bundle signature, so a
   // matching Pi playbook can't prove the Orin took the new one too
   if (last && !last.ok) {
     const bad = [...new Set((last.steps || []).filter((x) => !x.ok).map((x) => x.target))];
-    warns.push(`The last push didn't finish${bad.length ? ` (failed on ${bad.map(esc).join(", ")})` : ""}. The boat may have a mix of old and new. Push again.`);
+    warns.push(`The last send didn't all arrive${bad.length ? ` (failed on the ${bad.map((t) => esc(DEP_TARGET[t] || t)).join(", ")})` : ""}. The boat may have a mix of old and new. Send again.`);
   }
 
   // push-record mismatches: the only signal when the boat is unreachable, and the fallback when an
@@ -3135,11 +3187,11 @@ function boatPanelInner() {
   // copilot can't be read at all
   if (!(b && b.reachable && epb && epb.id && (cop.reachable || cop.absent))) {
     const ref = (last && last.ok) ? last : lastOk;
-    if (ref && ref.race_id !== rid) { if (!liveRace) warns.push(`The last complete push was for <b>${esc(ref.race_name || ref.race_id)}</b>, not this race. This race's prep hasn't gone to the boat.`); }
+    if (ref && ref.race_id !== rid) { if (!liveRace) warns.push(`The last full send was for <b>${esc(ref.race_name || ref.race_id)}</b>, not this race. This race's prep hasn't gone to the boat.`); }
     else if (lock && ref && ref.playbook_id === lock.playbook_id && (ref.signature || "") !== (lock.signature || ""))
-      warns.push(`The last push sent a different version of <code>${esc(lock.playbook_id)}</code> than the active one. Activate it again and push.`);
-    else if (lock && ref && ref.playbook_id !== lock.playbook_id) warns.push(`The active playbook <code>${esc(lock.playbook_id)}</code> hasn't reached the boat. The last full push (${esc(depAgo(ref.at))}) ${ref.playbook_id ? `sent <code>${esc(ref.playbook_id)}</code>` : "sent no playbook"}.`);
-    else if (lock && ref && ref.at < lock.locked_at) warns.push("You activated a revision after the last push. Push again to be sure the boat matches.");
+      warns.push("The boat has an older copy of the race plan in use here. Send again.");
+    else if (lock && ref && ref.playbook_id !== lock.playbook_id) warns.push(`The race plan in use here hasn't reached the boat. The last full send (${esc(depAgo(ref.at))}) ${ref.playbook_id ? "had an older one" : "had no race plan"}. Send again.`);
+    else if (lock && ref && ref.at < lock.locked_at) warns.push("You picked a new version after the last send. Send again to be sure the boat matches.");
   }
 
   return `<h3>On the boat <span class="fw-400 muted">— what's loaded now</span>
@@ -3149,11 +3201,20 @@ function boatPanelInner() {
     ${pushes}`;
 }
 
+// A send step in plain words (never the raw target · step keys the server records).
+const DEP_TARGET = { "pi-engine": "sensor computer", "orin-copilot": "GPU", lab: "Lab" };
+const DEP_STEP = { course: "Course", "orin assets": "Re-route chart", fleet: "Fleet", checklist: "Checklist",
+  watch: "Watch plan", playbook: "Race plan", push: "Send" };
+function depStepName(s) {
+  const name = DEP_STEP[s.step] || String(s.step || "?");
+  return s.target === "orin-copilot" ? name + " on the GPU" : name;
+}
+
 function deployPanel(lock, t) {
   const rid = Dep.raceId, pid = lock.playbook_id;
   const hw = `homework_${rid}.json`, pb = `${pid}.json`;
   const cmds = [
-    `# 1. Course + fleet → the Pi engine (Tailscale host: ${t.pi_host})`,
+    `# 1. Course + fleet → the sensor computer (Tailscale host: ${t.pi_host})`,
     `jq .course_load ${hw} | ssh ${t.pi_host} 'curl -sX POST ${t.pi_engine}/course/load -H "Content-Type: application/json" -d @-'`,
     `jq .fleet_load  ${hw} | ssh ${t.pi_host} 'curl -sX POST ${t.pi_engine}/fleet/load  -H "Content-Type: application/json" -d @-'`,
     ...(((Dep.ready || {}).checklists || {}).ipad ? [
@@ -3163,29 +3224,31 @@ function deployPanel(lock, t) {
       `jq .watch_load  ${hw} | ssh ${t.pi_host} 'curl -sX POST ${t.pi_engine}/watch       -H "Content-Type: application/json" -d @-'`,
     ] : []),
     ``,
-    `# 2. Signed playbook → the Pi engine. The Pi passes it to the Orin copilot and approves it.`,
-    `#    Check the answer: "copilot": {"loaded": true}. Never copy the file to the Orin by hand:`,
-    `#    the copilot only uses a playbook the Pi approved.`,
+    `# 2. Race plan → the sensor computer. It passes it to the GPU and approves it.`,
+    `#    Check the answer says "loaded": true for the GPU. Never copy the file to the GPU by hand:`,
+    `#    the Boat Agent only uses a race plan the sensor computer approved.`,
     `ssh ${t.pi_host} 'curl -sX POST ${t.pi_engine}/playbook/load -H "Content-Type: application/json" -d @-' < ${pb}`,
   ].join("\n");
   const res = Dep.pushRes;
-  const stepRow = (s) => `<div class="dep-row"><span class="pill ${s.ok ? "ok" : "warn"}">${s.ok ? "✓" : "✗"} ${esc(s.target)} · ${esc(s.step)}</span><span class="muted">${esc(s.ok ? pushDetail(s) : (s.detail && (s.detail.error || s.detail.detail)) || JSON.stringify(s.detail).slice(0, 120))}</span></div>`;
-  const resHtml = !res ? "" : res.pushing ? `<div class="mt-10 banner">Pushing to the boat…</div>`
+  const stepRow = (s) => `<div class="dep-row"><span class="pill ${s.ok ? "ok" : "warn"}">${s.ok ? "✓" : "✗"} ${esc(depStepName(s))}</span><span class="muted">${esc(s.ok ? pushDetail(s) : (s.detail && (s.detail.error || s.detail.detail)) || "not loaded")}</span></div>`;
+  const resHtml = !res ? "" : res.pushing ? `<div class="mt-10 banner">Sending to the boat…</div>`
     : res.refused ? `<div class="mt-10 banner warn">⚠ ${esc(res.detail || "Race started. Not sent.")}</div>`
-    : `<div class="mt-10 banner ${res.ok ? "ok" : "warn"}">${res.ok ? "✓ Boat loaded. The iPad updates by itself." : "⚠ Push didn't finish. Fix it and push again."}</div>
+    : `<div class="mt-10 banner ${res.ok ? "ok" : "warn"}">${res.ok ? "✓ Boat loaded. The iPad updates by itself." : "⚠ Didn't all arrive. Fix it and send again."}</div>
        <div class="mt-8 dep-grid">${(res.steps || []).map(stepRow).join("")}</div>${(res.notes || []).map((n) => `<div class="mt-6 muted">${esc(n)}</div>`).join("")}`;
   return `<div class="card">
     <h3>Send to the boat</h3>
-    <div class="t-sm mb-8 muted">Sends course, fleet, checklist, watch plan and playbook to the boat. Replaces what's there. If the boat is offline, use the downloads below.</div>
+    <div class="t-sm mb-8 muted">Sends course, fleet, checklist, watch plan and race plan to the boat. Replaces what's there. If the boat is offline, use the downloads below.</div>
     <div class="dep-actions">
-      <button id="depPush" onclick="depPush()" ${Dep.busy || (Dep.ready || {}).lock_problem ? "disabled" : ""}>🚀 Push to boat</button>
-      <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">⬇ Playbook file</button>
-      <button class="mini" onclick="downloadHomework('${esc(rid)}')">⬇ Race prep file (Pi)</button>
+      <button id="depPush" onclick="depPush()" ${Dep.busy || (Dep.ready || {}).lock_problem ? "disabled" : ""}>🚀 Send to boat</button>
+      <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">⬇ Race plan file</button>
+      <button class="mini" onclick="downloadHomework('${esc(rid)}')">⬇ Race prep file</button>
     </div>
     ${resHtml}
+    <details class="mt-10 dep-tech"><summary class="pointer t-sm muted">For the tech</summary>
     <div class="dep-cmds-h"><span class="muted">Boat offline? Run these by hand.</span>
       <button class="mini" onclick="depCopyCmds(this)">Copy</button></div>
     <pre class="dep-cmds" id="depCmds">${esc(cmds)}</pre>
+    </details>
   </div>`;
 }
 
@@ -3206,8 +3269,8 @@ async function depCopyCmds(btn) {
 
 function pushDetail(s) {
   const d = s.detail || {};
-  if (s.step === "playbook") return `${d.race_id || ""} · ${d.variants ?? "?"} variants · ${d.plays ?? 0} plays${d.signed ? " · signed" + (d.signature_ok === false ? " ⚠ signature doesn't match" : " ✓") : ""}`;
-  return JSON.stringify(d).slice(0, 120);
+  if (s.step === "playbook") return `${d.race_id || ""} · ${d.variants ?? "?"} options · ${d.plays ?? 0} what-ifs${d.signed ? (d.signature_ok === false ? " · ⚠ file changed on the way" : " · ✓ checked") : ""}`;
+  return d.note || d.message || "loaded";
 }
 
 async function depPush() {
@@ -3228,7 +3291,7 @@ async function depActivate(pid) {
   try {
     const res = await apiPost("/api/deploy/lock-in", { race_id: Dep.raceId, playbook_id: pid });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "error " + res.status);
-  } catch (e) { alert("Couldn't activate: " + e.message); }
+  } catch (e) { alert("Couldn't pick it: " + e.message); }
   Dep.busy = false; renderDeploy();
 }
 
@@ -3360,7 +3423,7 @@ function _fleetApplyResult(r, ed) {
   Lab.editDef.fleet = r.entries || [];
   Lab.fleetMsgErr = false;
   const bits = [`${r.count} boats`];
-  if (r.matched != null) bits.push(`${r.matched}/${r.total} matched to ORC`);
+  if (r.matched != null) bits.push(`${r.matched} of ${r.total} found in ORC`);
   if (r.unmatched && r.unmatched.length) bits.push(`${r.unmatched.length} need a handicap by hand`);
   if (r.seeded_mmsi) bits.push(`${r.seeded_mmsi} kept their MMSI`);
   if (r.orc_error) bits.push("ORC lookup failed: " + r.orc_error);
@@ -3377,7 +3440,7 @@ async function fleetConfirmReplace() {
   const n = ((Lab.editDef && Lab.editDef.fleet) || []).length;
   if (!n) return true;
   const boats = `${n} boat${n === 1 ? "" : "s"}`;
-  return (await askModal("Replace the roster?",
+  return (await askModal("Replace the boat list?",
     `This replaces all <b>${boats}</b> with the imported list. Handicaps you typed in are lost. MMSIs are kept. Nothing is saved until you Save.`,
     [{ c: "cancel", label: "Cancel", cls: "ghost" }, { c: "replace", label: `Replace ${boats}`, cls: "ghost danger" }],
     "cancel", "cancel")) === "replace";
@@ -3483,8 +3546,8 @@ async function fleetFindOrc(i) {
         scoring: _fleetScoring(), own: Lab.editDef.own || {} })).json();
     Lab.fleetCand = { i, list: r.candidates || [], tot_col: r.tot_col || null, tod_col: r.tod_col || null };
     Lab.fleetMsg = (r.candidates || []).length
-      ? `${r.candidates.length} ORC match(es) for "${e.boat}". Pick one below the row.`
-      : (r.note || `No ORC match for "${e.boat}". Enter the handicap by hand.`);
+      ? `"${e.boat}": ${r.candidates.length} found in ORC. Pick one below the row.`
+      : (r.note || `"${e.boat}" not found in ORC. Enter the handicap by hand.`);
     if (r.note && (r.candidates || []).length) Lab.fleetMsg += " " + r.note + ".";
   } catch (err) { Lab.fleetMsg = "ORC search failed: " + (err.message || err); Lab.fleetMsgErr = true; }
   paintFleet();
@@ -3531,7 +3594,7 @@ async function fleetSave() {
   try {
     const r = await postDef("/api/races", { definition: JSON.parse(sent) });
     if (r.saved) { const fx = r.rating_fixes; markSaved(sent, ed); ok = true; Lab.fleetMsgErr = !!fx;
-      Lab.fleetMsg = `Saved. ${Lab.editDef.fleet.length} boat${Lab.editDef.fleet.length === 1 ? "" : "s"} in the roster.` + (fx ? " " + fx.note : ""); }
+      Lab.fleetMsg = `Saved. ${Lab.editDef.fleet.length} boat${Lab.editDef.fleet.length === 1 ? "" : "s"} in the boat list.` + (fx ? " " + fx.note : ""); }
     else { Lab.fleetMsg = "Save failed."; Lab.fleetMsgErr = true; }
   } catch (e) { Lab.fleetMsg = "Save failed: " + e.message; Lab.fleetMsgErr = true; }
   paintFleet();
@@ -3603,10 +3666,10 @@ function fleetRatingCard(sc) {
   const per = perCourse.length
     ? `<div class="t-sm mt-6 muted">By course: ${perCourse.map((r) => `${esc(r.course)} ${esc(r.column)}`).join(" · ")}. Edit in <a href="#rules">Rules</a>.</div>` : "";
   return `<div class="card">
-    <h3>Rating column ${known ? "" : '<span class="ml-6 pill warn">unknown</span>'}</h3>
-    ${known ? "" : '<div class="mb-6 banner warn">Rating column unknown: pick one.</div>'}
+    <h3>Rating used ${known ? "" : '<span class="ml-6 pill warn">not known</span>'}</h3>
+    ${known ? "" : '<div class="mb-6 banner warn">Rating not known: pick one.</div>'}
     <div class="opt-controls">
-      <label>ORC column ${orcColSelect(sc.rating_column, sc.rating_column_tod, "fleetColSet(")}</label>
+      <label>${orcColSelect(sc.rating_column, sc.rating_column_tod, "fleetColSet(")}</label>
       <button class="mini" onclick="fleetAutoImport('orc')" ${Lab.fleetBusy ? "disabled" : ""}>Re-read ratings</button>
       ${qhelp("The certificate number the race scores on. It's in the NOR or SI. Pick it, re-read, then Save.")}
     </div>${per}
@@ -3638,9 +3701,9 @@ function fleetGlance(roster) {
       : "";
     const cand = (Lab.fleetCand && Lab.fleetCand.i === i) ? `<tr><td colspan="6" style="padding:4px 8px 8px">${
       Lab.fleetCand.list.length ? Lab.fleetCand.list.map((c, ci) =>
-        `<button class="mini" style="margin:2px" onclick="fleetApplyCand(${i},${ci})" title="match ${c.score}">` +
+        `<button class="mini" style="margin:2px" onclick="fleetApplyCand(${i},${ci})">` +
         `${esc(c.yacht || "?")} · ${esc(c.sail || "")} · ${esc(c.cls || "")} · GPH ${c.orc_gph ?? "—"}${c.rating != null ? " · ToT " + c.rating : ""} (${esc(c.country)})</button>`).join("")
-      : '<span class="muted">no ORC match. Enter the handicap by hand.</span>'
+      : '<span class="muted">Not found in ORC. Enter the handicap by hand.</span>'
     }</td></tr>` : "";
     return `<tr>
     <td><b>${esc(e.boat || "—")}</b>${fleetSrcBadge(e)}</td>
@@ -3651,7 +3714,7 @@ function fleetGlance(roster) {
     <td class="muted">${e.orc_gph != null ? esc(e.orc_gph) : ""}</td></tr>` + cand;
   };
   return `<div class="t-sm mb-6 muted"><b>${roster.length}</b> boat${roster.length === 1 ? "" : "s"} · <b>${rated}</b> with an ORC handicap${rated < roster.length ? ` · <b class="conf bad">${roster.length - rated} missing a handicap</b>` : ""} · by division: ${divSummary}</div>
-    <table class="fleet-tbl"><thead><tr><th>Boat</th><th>Sail #</th><th>Class</th><th>Div</th><th>ToT</th><th>GPH (s/nm)</th></tr></thead>
+    <table class="fleet-tbl"><thead><tr><th>Boat</th><th>Sail #</th><th>Class</th><th>Div</th><th title="Time on Time: the rating that corrects your time">ToT</th><th title="General Purpose Handicap: seconds per mile">GPH (s/nm)</th></tr></thead>
     <tbody>${sorted.map(li).join("")}</tbody></table>`;
 }
 
@@ -3694,11 +3757,11 @@ function paintFleet() {
       <div class="mt-6 opt-controls">
         <label>Name ${inp(own.boat, "Boat name", "fleetOwnSet('boat',this.value)", 150)}</label>
         <label>Division ${inp(own.division, "div", "fleetOwnSet('division',this.value)", 70)}</label>
-        <label>ORC GPH (s/nm) ${inp(own.orc_gph, "GPH", "fleetOwnSet('orc_gph',this.value)", 70)}</label>
+        <label title="General Purpose Handicap: seconds per mile">ORC GPH (s/nm) ${inp(own.orc_gph, "GPH", "fleetOwnSet('orc_gph',this.value)", 70)}</label>
         <label>Sail # ${inp(own.sail, "sail #", "fleetOwnSet('sail',this.value)", 80)}</label>
-        <label>ORC ToT coefficient ${inp(own.rating, "ToT", "fleetOwnSet('rating',this.value)", 80)}</label>
+        <label title="Time on Time: the rating that corrects your time">ORC ToT coefficient ${inp(own.rating, "ToT", "fleetOwnSet('rating',this.value)", 80)}</label>
         ${_fleetOwnCols().tod ? `<label>ToD allowance (s/nm) ${inp(own.tod_allowance, "s/nm", "fleetOwnSet('tod_allowance',this.value)", 70)}</label>` : ""}
-        <label>MMSI ${inp(own.mmsi, "MMSI", "fleetOwnSet('mmsi',this.value)", 100)}</label>
+        <label title="The boat's radio ID, used to find it on AIS">MMSI ${inp(own.mmsi, "MMSI", "fleetOwnSet('mmsi',this.value)", 100)}</label>
       </div>
       <div class="t-sm mt-6 muted">Race scoring: <b>${esc(sc.method || "not set")}</b>. Set it in <a href="#rules">Rules</a>.</div>
     </div>
@@ -3716,7 +3779,7 @@ function paintFleet() {
       <h3>Import the fleet</h3>
       <div>`}
       <div class="t-sm mb-8 muted">Gets boats from the race tracker and handicaps from ORC. Check the list, then Save. ${trKind ? (trKind === "file" ? "Boats come from the fleet file uploaded in Debrief." : "") : '<b>No tracker for this race.</b> Use the website import below, or add ORC handicaps to the current list.'}
-        ${qhelp("The tracker gives boat, sail number, owner and class. ORC matches each boat by sail number or name and adds GPH and rating. Both are public.")}</div>
+        ${qhelp("The tracker gives boat, sail number, owner and class. ORC finds each boat by sail number or name and adds GPH and rating. Both are public.")}</div>
       <div class="opt-controls">
         <span class="t-sm muted">From the <b>${trName}</b>:</span>
         <button class="${roster.length ? "mini" : ""}" onclick="fleetAutoImport('both')" ${Lab.fleetBusy || !trKind ? "disabled" : ""} title="${trKind ? "" : "No tracker for this race"}">${Lab.fleetBusy ? "Importing…" : "Boats + handicaps"}</button>
@@ -3735,19 +3798,19 @@ function paintFleet() {
         </div>
         <textarea id="fleetWebText" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px" placeholder="…or paste the entry list here, then tap Import from website"></textarea>
       </div>
-      <div class="t-sm mt-6 muted">Import replaces the list (it asks first). Boats with no ORC match keep their name. Enter their handicap by hand.
-        ${qhelp("ORC matches by sail number, so check it on unmatched boats. MMSIs you typed in are kept on a re-import. The MMSI is how a boat on AIS is matched to this list.")}</div>
+      <div class="t-sm mt-6 muted">Import replaces the list (it asks first). Boats not found in ORC keep their name. Enter their handicap by hand.
+        ${qhelp("ORC finds boats by sail number, so check it on boats not found. MMSIs you typed in are kept on a re-import. The MMSI is how a boat on AIS is matched to this list.")}</div>
       </div>
     ${roster.length ? "</details>" : "</div>"}
 
     <div class="card">
-      <h3>Roster
+      <h3>Boat list
         ${roster.length ? '<span class="ml-8 pill warn if-dirty">not saved</span><span class="ml-8 pill ok if-clean">saved</span>' : ""}</h3>
       ${roster.length ? fleetGlance(roster) : `<div class="banner warn">No boats yet. Import above or add boats by hand. Then <b>Save</b>.</div>`}
       <details ${Lab.fleetEdit ? "open" : ""} class="mt-10" ontoggle="Lab.fleetEdit=this.open">
-        <summary class="pointer t-sm">Edit roster ${roster.length ? `(${roster.length})` : "(add boats)"}</summary>
+        <summary class="pointer t-sm">Edit boat list ${roster.length ? `(${roster.length})` : "(add boats)"}</summary>
         ${roster.length ? `<table class="mt-8 fleet-tbl"><thead><tr>
-          <th>Boat</th><th>Sail #</th><th>Div</th><th>Class</th><th>Owner</th><th>GPH (s/nm)</th><th>ToT</th>${anyTod ? "<th>ToD (s/nm)</th>" : ""}<th>MMSI</th><th></th>
+          <th>Boat</th><th>Sail #</th><th>Div</th><th>Class</th><th>Owner</th><th title="General Purpose Handicap: seconds per mile">GPH (s/nm)</th><th title="Time on Time: the rating that corrects your time">ToT</th>${anyTod ? '<th title="Time on Distance: seconds per mile">ToD (s/nm)</th>' : ""}<th title="The boat's radio ID, used to find it on AIS">MMSI</th><th></th>
           </tr></thead><tbody>${roster.map(row).join("")}</tbody></table>` : ""}
         <div class="mt-8"><button class="mini" onclick="fleetAddRow()">+ Add boat</button></div>
       </details>
@@ -3815,7 +3878,7 @@ function rulesCourseCols(d, sc) {
   const courses = d.courses || [];
   if (courses.length < 2) return "";
   const rowOf = (cid) => (sc.course_columns || []).find((r) => r && r.course === cid) || {};
-  return `<div class="mt-6 opt-controls"><span class="t-sm muted">Column by course:</span>
+  return `<div class="mt-6 opt-controls"><span class="t-sm muted">Rating used, by course:</span>
     ${courses.map((c) => `<label>${esc(c.name || c.id)} ${orcColSelect(rowOf(c.id).column, rowOf(c.id).column_tod, `rulesCourseCol('${attr(c.id)}', `, "Same as race")}</label>`).join("")}</div>`;
 }
 function modAdd() { Lab.editDef.rules_profile.modifications.push({ ref: "", rule: "", summary: "" }); paintRules(); }
@@ -3896,7 +3959,7 @@ function paintRules() {
       ${ein(`requirements.${i}.trigger_detail`, r.trigger_detail, "when (detail)")}
       ${ein(`requirements.${i}.source`, r.source, "source §")}
       ${echk(`requirements.${i}.deliver_to_ipad`, r.deliver_to_ipad, "to iPad")}
-      ${echk(`requirements.${i}.critical`, r.critical, "critical")}
+      ${echk(`requirements.${i}.critical`, r.critical, "must do")}
     </div></div>`;
 
   let checklistHtml = "";
@@ -3920,7 +3983,7 @@ function paintRules() {
     </div>
 
     <div class="card">
-      <h3>Checklist <span class="fw-400 muted">— ${reqs.length} items · ${ipadN} to iPad · ${critN} critical · ${doneN}/${reqs.length} checked</span></h3>
+      <h3>Checklist <span class="fw-400 muted">— ${reqs.length} items · ${ipadN} to iPad · ${critN} must do · ${doneN}/${reqs.length} checked</span></h3>
       <div class="t-sm mb-8 muted">The team's prep list. <b>To iPad</b> items pop up on the boat at the right time.</div>
       ${checklistHtml || '<div class="muted">No items yet.</div>'}
       <div class="mt-10"><button class="mini" onclick="reqAdd()">+ Add item</button></div>
@@ -3939,19 +4002,19 @@ function paintRules() {
       </div>
       <div class="mt-8 opt-controls">
         <label>Scoring system ${ein("rules_profile.scoring.system", sc.system, "ORC")}</label>
-        <label>Method ${ein("rules_profile.scoring.method", sc.method, "Single-Number ToT", "wide")}</label>
-        <label>Ref ${ein("rules_profile.scoring.ref", sc.ref, "NOR §13")}</label>
+        <label>Scoring method ${ein("rules_profile.scoring.method", sc.method, "Single-Number ToT", "wide")}</label>
+        <label>Where in the rules ${ein("rules_profile.scoring.ref", sc.ref, "NOR §13")}</label>
       </div>
       <div class="mt-8 opt-controls">
         <label>Rating ${esel("rules_profile.scoring.rating_system", sc.rating_system || "", ["", "ORC", "PHRF", "IRC", "ONE_DESIGN"])}</label>
-        <label>ORC column ${orcColSelect(sc.rating_column, sc.rating_column_tod, "rulesColPick(")}</label>
+        <label>Pick the rating ${orcColSelect(sc.rating_column, sc.rating_column_tod, "rulesColPick(")}</label>
         <label>ORC countries <input class="ein" value="${attr((sc.rating_countries || []).join(","))}" placeholder="from venue + sail numbers" oninput="rulesCCSet(this.value)"></label>
       </div>
       ${rulesCourseCols(d, sc)}
       <div class="mt-10"><b class="t-sm">Rule changes</b>
         <div class="muted" style="font-size:var(--fs-sm);margin:2px 0 6px">Reference and rule on top, full text below.</div>
         ${mods.length ? mods.map((m, i) => `<div class="req-block">
-            <div class="req-l1">${ein(`rules_profile.modifications.${i}.ref`, m.ref, "ref (e.g. NOR §2.1)")}
+            <div class="req-l1">${ein(`rules_profile.modifications.${i}.ref`, m.ref, "where in the rules (e.g. NOR §2.1)")}
               ${ein(`rules_profile.modifications.${i}.rule`, m.rule, "rule (e.g. RRS 41)")}
               <button class="mini" onclick="modRemove(${i})" title="remove">✕</button></div>
             <div style="margin-top:5px">${etxt(`rules_profile.modifications.${i}.summary`, m.summary, "what the change says")}</div>
@@ -4070,7 +4133,7 @@ function paintMonitor() {
     </div>
     ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="fw-400 muted">— from the ${esc(monSourceLabel(fl))}</span></h3>
       <div class="t-sm mb-4 muted">Tap a row to find that boat on the map. ★ us · ● nearest rivals · grey = position over ${fmtAge(staleAfter)} old.</div>
-      <table class="fleet-tbl mon-tbl"><thead><tr><th>Boat</th><th>SOG</th><th>COG °T</th><th>DTF</th><th>Age</th></tr></thead><tbody>
+      <table class="fleet-tbl mon-tbl"><thead><tr><th>Boat</th><th title="Speed over the ground (GPS)">SOG</th><th title="Course over the ground (GPS)">COG °T</th><th title="Distance to the finish">DTF</th><th>Age</th></tr></thead><tbody>
       ${fixes.map((f, i) => ({ f, i })).sort((a, b) => (b.f.own ? 1 : 0) - (a.f.own ? 1 : 0) || (a.f.dtf_nm ?? 1e9) - (b.f.dtf_nm ?? 1e9)).map(({ f, i }) => `<tr class="mon-row${f.own ? " own" : rivals.idx.has(i) ? " rival" : ""}${fixAge(f.time) != null && fixAge(f.time) > staleAfter ? " old" : ""}" onclick="monFocus(${i})" title="Show on the map">
         <td>${f.own ? "★ " : rivals.idx.has(i) ? "● " : ""}${esc(f.name || "?")}${f.own ? ' <span class="pill warn">us</span>' : ""}</td><td>${f.sog != null ? f.sog.toFixed(1) + " kts" : ""}</td>
         <td>${f.cog != null ? Math.round(f.cog) + "°" : ""}</td><td>${f.dtf_nm != null ? f.dtf_nm.toFixed(1) + " nm" : ""}</td>
@@ -4333,7 +4396,7 @@ function trackSourceLabel(src) {
 function debTrackCard() {
   const t = Deb.track || {};
   const status = t.available
-    ? `<span class="pill ok">track loaded</span> <span class="muted">${esc(trackSourceLabel(t.source))}${t.boat ? " · " + esc(t.boat) : ""} · ${t.n} fixes${t.matched_by ? " · " + esc(t.matched_by) : ""}</span>`
+    ? `<span class="pill ok">track loaded</span> <span class="muted">${esc(trackSourceLabel(t.source))}${t.boat ? " · " + esc(t.boat) : ""} · ${t.n} positions${t.matched_by ? " · " + esc(t.matched_by) : ""}</span>`
     : `<span class="muted">No track yet. Upload a GPX or get it from the tracker.</span>`;
   return `<details class="card"><summary><b>Other track sources</b> <span class="fw-400 muted">— GPX file or race tracker</span></summary>
     <div style="margin:4px 0 8px">${status} ${t.available ? '<button class="mini" onclick="debClearTrack()">Remove</button>' : ""}</div>
@@ -4348,7 +4411,7 @@ function debTrackCard() {
     ${t.available && t.trust && t.trust.available && trustDanger((t.trust.summary || {}).danger_s, (t.trust.summary || {}).line)
       ? `<div class="mt-6">${trustBanner("Instrument fault in this track", (t.trust.summary || {}).line, "Bad stretches are left out of the polar. Fix the calibration before the next race.")}</div>`
       : t.available && t.trust ? `<div class="t-sm mt-2 muted">Instrument check: ${t.trust.available ? `<b>${esc(((t.trust.summary || {}).line) || "done")}</b>. Bad stretches are left out.` : `<b>not run</b>. ${esc(t.trust.note || "")}`}</div>` : ""}
-    <div class="t-sm mt-4 muted">GPX: export from Expedition, Vakaros, the instruments or a phone. Tracker: our track from YB, or from the fleet file in Fleet retro. ${Deb.trackMsg ? '<b>' + esc(Deb.trackMsg) + '</b>' : ""}</div>
+    <div class="t-sm mt-4 muted">GPX: export from Expedition, Vakaros, the instruments or a phone. Tracker: our track from YB, or from the fleet file in Fleet review. ${Deb.trackMsg ? '<b>' + esc(Deb.trackMsg) + '</b>' : ""}</div>
   </div>`;
 }
 
@@ -4401,7 +4464,7 @@ async function debRunRecording(i, src) {
   if (!x) return;
   if (x.debrief) {
     const go = await askModal("Run this debrief again?",
-      "This adds a new run. The old one stays in the archive. To see it again, tap <b>Open</b>.",
+      "This adds a new run. The old one is kept. To see it again, tap <b>Open</b>.",
       [{ c: "no", label: "Cancel", cls: "ghost" }, { c: "yes", label: "Run again", cls: "primary" }], "no", "no");
     if (go !== "yes") return;
   }
@@ -4496,8 +4559,8 @@ function debRecRows(rs, src) {
     const grew = x.marker_hours != null && x.hours != null && x.hours - x.marker_hours > 0.05
       ? `<div class="t-sm muted">LOG button stopped at ${x.marker_hours} h</div>` : "";
     const state = d
-      ? `<span class="pill ok">debriefed</span> <span class="muted">${isoDate(d.created_at)}${d.polar_pct != null ? " · " + d.polar_pct + "% of polar" : ""}${d.n_bins ? " · " + d.n_bins + " measured cells" : ""}${x.n_debriefs > 1 ? " · " + x.n_debriefs + " runs" : ""}</span>`
-      : (x.track ? `<span class="pill">track loaded</span> <span class="muted">${x.track.n} fixes</span>`
+      ? `<span class="pill ok">debriefed</span> <span class="muted">${isoDate(d.created_at)}${d.polar_pct != null ? " · boat speed vs polar " + d.polar_pct + "%" : ""}${d.n_bins ? " · " + d.n_bins + " measured points" : ""}${x.n_debriefs > 1 ? " · " + x.n_debriefs + " runs" : ""}</span>`
+      : (x.track ? `<span class="pill">track loaded</span> <span class="muted">${x.track.n} positions</span>`
                  : `<span class="muted">not debriefed yet</span>`);
     const isThis = running && j.recording != null && x.recording != null
       && Math.abs(j.recording - x.recording) < 1;
@@ -4565,7 +4628,7 @@ function debRecordingsCard() {
            : '<div class="placeholder">No recordings for this race yet.</div>'}
     ${prog}
     ${Deb.msg ? `<div class="t-sm mt-6 muted"><b>${esc(Deb.msg)}</b></div>` : ""}
-    <div class="t-sm mt-6 muted">A debrief scores boat speed against the polar. With a frozen playbook it also checks the tactics.
+    <div class="t-sm mt-6 muted">A debrief scores boat speed against the polar. With a locked race plan it also checks the tactics.
       ${qhelp("Speed needs only the recording, and it teaches the boat model. Tactics says which side paid and how much time the plan lost.")}</div>
   </div>`;
 }
@@ -4577,7 +4640,7 @@ async function debUploadGpx() {
   try {
     const fd = new FormData(); fd.append("file", f);
     const r = await (await api("/api/debrief/track/upload?race_id=" + encodeURIComponent(Deb.raceId), { method: "POST", body: fd })).json();
-    Deb.trackMsg = r.ok ? `Loaded ${r.n} fixes from ${f.name}.` : (r.detail || "upload failed");
+    Deb.trackMsg = r.ok ? `Loaded ${r.n} positions from ${f.name}.` : (r.detail || "upload failed");
     if (r.ok && typeof manForget === "function") manForget();
   } catch (e) { Deb.trackMsg = "upload failed"; }
   Deb.trackBusy = false;
@@ -4590,7 +4653,7 @@ async function debFetchYb() {
   Deb.trackBusy = true; Deb.trackMsg = ""; paintDebrief();
   try {
     const r = await (await apiPost("/api/debrief/track/fetch", { race_id: Deb.raceId, boat })).json();
-    Deb.trackMsg = r.ok ? `Fetched ${r.n} fixes for ${esc(r.boat || boat)} (${r.matched_by || "matched"}).`
+    Deb.trackMsg = r.ok ? `Got ${r.n} positions for ${esc(r.boat || boat)} (${r.matched_by || "matched"}).`
       : (r.note || r.detail || "fetch failed") + (r.boats ? ". Boats: " + r.boats.slice(0, 20).join(", ") : "");
     if (r.ok && typeof manForget === "function") manForget();
   } catch (e) { Deb.trackMsg = "fetch failed"; }
@@ -4632,7 +4695,7 @@ function clipText(s, n) {
 function paintDebrief() {
   const r = Deb.report;
   const running = (Deb.job || {}).state === "running";
-  const pbOpts = (Deb.playbooks || []).map((b) => `<option value="${attr(b.id)}" ${b.id === Deb.playbookId ? "selected" : ""}>${esc((b.signed ? "🔒 " : "") + clipText(b.headline || b.id, 90))} · ${b.n_variants} var</option>`).join("");
+  const pbOpts = (Deb.playbooks || []).map((b) => `<option value="${attr(b.id)}" ${b.id === Deb.playbookId ? "selected" : ""}>${esc((b.signed ? "🔒 " : "") + b.n_variants + " options · " + clipText(b.headline || b.id, 90))}</option>`).join("");
   let body = "";
   if (r && r.available) body = debReport(r);
   else if (r && !r.available) body = `<div class="card"><div class="placeholder">${esc(r.note || "debrief unavailable")}</div></div>`;
@@ -4659,7 +4722,7 @@ function paintDebrief() {
         </select></label>
         ${(Deb.playbooks || []).length
           ? `<label title="The plan to check tactics against. Optional.">Compare to plan <select onchange="Deb.playbookId=this.value" style="min-width:300px">${pbOpts}</select></label>`
-          : `<span class="muted">No frozen playbook for this race. The debrief checks speed only.</span>`}
+          : `<span class="muted">No locked race plan for this race. The debrief checks speed only.</span>`}
       </div>
     </div>
     ${debRecordingsCard()}
@@ -4692,7 +4755,7 @@ function retroCard() {
        : (j.state === "error" ? `<div class="t-sm mt-6 muted"><b>Error:</b> ${esc(j.error || "")}</div>` : ""));
   const su = Retro.setup || {};
   return `<div class="card">
-    <h3>Fleet retro <span class="fw-400 muted">— how every boat sailed a past race</span></h3>
+    <h3>Fleet review <span class="fw-400 muted">— how every boat sailed a past race</span></h3>
     <div style="margin:4px 0 8px">${archived}</div>
     <div class="opt-controls">
       <label title="The fleet is routed on this race's course">Route on <select id="retroDef" onchange="retroSetup(this.value)">
@@ -4705,7 +4768,7 @@ function retroCard() {
       ${su.upload ? "" : `<label>YB race id <input type="text" id="retroYb" value="${attr(Retro.ybId)}" placeholder="from the race's tracker" style="width:170px"></label>`}
       ${Retro.defRace && trackerKind(su.provider) !== "yb" ? `<label title="GPX: one named track per boat, or one file per boat. CSV: boat, time, lat, lon.">Fleet file <input type="file" id="retroFile" multiple accept=".gpx,.csv,application/gpx+xml,text/csv,text/xml"></label>` : ""}
       <button class="mini" onclick="retroIngest()" ${Retro.busy ? "disabled" : ""}>1 · Get race</button>
-      <button class="mini" onclick="retroPolars()" ${Retro.busy ? "disabled" : ""}>2 · Find ORC polars</button>
+      <button class="mini" onclick="retroPolars()" ${Retro.busy ? "disabled" : ""}>2 · Find ORC speeds</button>
       <button class="mini" onclick="retroRun()" ${Retro.busy || running ? "disabled" : ""}>${running ? "Scoring…" : "3 · Score the fleet"}</button>
       <button class="mini" onclick="retroReport()" ${Retro.busy ? "disabled" : ""}>4 · Report</button>
       ${Retro.msg ? `<span class="t-sm muted">${esc(Retro.msg)}</span>` : ""}
@@ -4714,7 +4777,7 @@ function retroCard() {
     ${jobLine}
     ${retroReportHtml()}
     <div class="t-sm mt-6 muted">Compares each boat's line and speed with its best route. Shows patterns, not proof.
-      ${qhelp("Each boat gets its own ORC polar and the forecast at its own start. A good crew both routes well and sails fast. Comparisons run within each division to reduce rating luck. Everything is kept in the retro archive.")}</div>
+      ${qhelp("Each boat gets its own ORC polar and the forecast at its own start. A good crew both routes well and sails fast. Comparisons run within each division to reduce rating luck. Every review is kept.")}</div>
   </div>`;
 }
 
@@ -4722,15 +4785,19 @@ function retroReportHtml() {
   const r = Retro.report;
   if (!r) return "";
   if (!r.ok) return `<div class="mt-8 placeholder">${esc(r.note || "no report")}</div>`;
-  const rho = (v) => v === null || v === undefined ? "—" : `<b style="color:${v > 0.25 ? "var(--ok, #2e7d32)" : (v < -0.25 ? "var(--warn, #b26a00)" : "inherit")}">${v}</b>`;
-  const pooled = r.pooled ? `<div style="margin:6px 0"><b>All boats (${r.pooled.n}):</b>
-      time behind best route ρ=${rho(r.pooled.rho_behind_min)} ·
-      distance off best route ρ=${rho(r.pooled.rho_xte)} ·
-      % of polar ρ=${rho(r.pooled.rho_polar_pct)}
-      <span class="t-sm muted">(ρ above 0 for the first two: boats closer to the best route finished higher. ρ below 0 for polar: faster boats finished higher.)</span></div>` : "";
+  // a rank correlation as yes / no / not clear (`flip` for % of polar, where below 0 means "yes")
+  const rho = (v, flip) => {
+    if (v === null || v === undefined) return "—";
+    const s = flip ? -v : v;
+    return s > 0.25 ? '<b style="color:var(--ok, #2e7d32)">yes</b>' : s < -0.25 ? '<b style="color:var(--warn, #b26a00)">no, the other way</b>' : "not clear";
+  };
+  const pooled = r.pooled ? `<div style="margin:6px 0"><b>All boats (${r.pooled.n}).</b> Finished higher when
+      less behind the best route: ${rho(r.pooled.rho_behind_min)} ·
+      closer to the best route: ${rho(r.pooled.rho_xte)} ·
+      faster vs polar: ${rho(r.pooled.rho_polar_pct, true)}</div>` : "";
   const divs = (r.divisions || []).map((d) => `
-    <details class="mt-6"><summary><b>${esc(d.division)}</b> — n=${d.n} ·
-      behind ρ=${rho(d.rho_behind_min)} · off route ρ=${rho(d.rho_xte)} · extra distance ρ=${rho(d.rho_extra_distance)} · polar ρ=${rho(d.rho_polar_pct)}
+    <details class="mt-6"><summary><b>${esc(d.division)}</b> — ${d.n} boats · finished higher when
+      less behind: ${rho(d.rho_behind_min)} · closer to route: ${rho(d.rho_xte)} · less extra distance: ${rho(d.rho_extra_distance)} · faster vs polar: ${rho(d.rho_polar_pct, true)}
       · top third went: ${esc(Object.entries(d.top_third_sides || {}).map(([s, n]) => s + "×" + n).join(", ") || "—")}</summary>
       <table class="mt-4 tbl"><tr><th>#</th><th>boat</th><th>behind best route</th><th>off route (avg)</th><th>extra distance</th><th>polar %</th><th>side</th></tr>
       ${d.boats.map((b) => `<tr><td>${b.rank}</td><td>${esc(b.boat || "?")}</td><td>${b.behind_min == null ? "—" : Math.round(b.behind_min) + " min"}</td><td>${b.xte_nm == null ? "—" : b.xte_nm + " nm"}</td><td>${b.extra_pct == null ? "—" : b.extra_pct + "%"}</td><td>${b.polar_pct == null ? "—" : b.polar_pct}</td><td>${esc(b.side || "—")}</td></tr>`).join("")}
@@ -4809,8 +4876,8 @@ async function retroPolars() {
   try {
     // Countries come from the picked race (its list, else venue + sail numbers), else sail numbers
     const r = await (await api("/api/retro/polars", { method: "POST", headers: { "Content-Type": "application/json" }, body: retroBody() })).json();
-    Retro.msg = r.ok ? `${r.matched} boats matched to ORC polars (${(r.countries || []).join(", ")})` : (r.note || r.detail || "polar match failed");
-  } catch (e) { Retro.msg = "polar match failed"; }
+    Retro.msg = r.ok ? `Found ORC speeds for ${r.matched} boats (${(r.countries || []).join(", ")})` : (r.note || r.detail || "Couldn't find ORC speeds");
+  } catch (e) { Retro.msg = "Couldn't find ORC speeds"; }
   Retro.busy = false; await retroRefresh(); paintDebrief();
 }
 async function retroRun() {
@@ -4852,7 +4919,7 @@ function debTrackScore(at) {
   const polCls = at.polar_pct == null ? "" : (at.polar_pct > 120 ? "warn" : over ? (at.current_corrected ? "ok" : "warn") : (at.polar_pct >= 90 ? "ok" : "bad"));
   const overNote = over ? (at.current_corrected ? " · over 100%: faster than the rating" : " · over 100%: probably current") : "";
   const pol = at.polar_pct == null ? null
-    : `<span class="pill ${polCls}">${at.polar_pct}% of polar</span> <span class="muted">(${at.polar_samples} samples${overNote})</span>`;
+    : `<span class="pill ${polCls}">${at.polar_pct}%</span> <span class="muted">(${at.polar_samples} readings${overNote})</span>`;
   const ccNote = at.current_corrected
     ? `<span class="muted"> · current removed (avg ${at.current_mean_kn ?? "?"} kts)</span>`
     : (at.polar_pct != null ? '<span class="muted"> · current not removed</span>' : "");
@@ -4860,24 +4927,24 @@ function debTrackScore(at) {
   // helm_factor from. Show it when the seaway materially depressed the raw polar%.
   const helmGap = (at.wave_corrected && at.helm_pct != null && at.polar_pct != null) ? (at.helm_pct - at.polar_pct) : 0;
   const helmRow = helmGap >= 3
-    ? row("Helm (waves removed)", `<span class="pill ok">${at.helm_pct}%</span> <span class="muted">waves ~${at.sea_state_hs_mean ?? "?"} m cost ~${helmGap} pts. This is the crew's number.</span>`)
+    ? row("% of Polar, no waves", `<span class="pill ok">${at.helm_pct}%</span> <span class="muted">waves ~${at.sea_state_hs_mean ?? "?"} m cost ~${helmGap} pts. This is the crew's number.</span>`)
     : "";
   const cav = (at.caveats || []).length
     ? `<div class="mt-8 t-sm banner warn">${at.caveats.map(esc).join("<br>")}</div>` : "";
   return `<div class="card">
-    <h3>Speed vs polar <span class="fw-400 muted">— ${esc(at.source === "boatlog" ? "the boat's own log" : trackSourceLabel(at.source) + " track")}${at.boat ? " · " + esc(at.boat) : ""} · ${at.fixes_scored}/${at.fixes_total} fixes used${(at.perf_bins || at.n_bins) ? " · " + ((at.perf_bins || []).length || at.n_bins) + " measured cells saved" : ""}${(at.trust || {}).refused_samples ? " · " + at.trust.refused_samples + " left out (" + esc((at.trust.refused_channels || []).join(", ")) + ")" : ""}</span></h3>
+    <h3>Speed vs polar <span class="fw-400 muted">— ${esc(at.source === "boatlog" ? "the boat's own log" : trackSourceLabel(at.source) + " track")}${at.boat ? " · " + esc(at.boat) : ""} · ${at.fixes_scored} of ${at.fixes_total} positions used${(at.perf_bins || at.n_bins) ? " · " + ((at.perf_bins || []).length || at.n_bins) + " measured points saved" : ""}${(at.trust || {}).refused_samples ? " · " + at.trust.refused_samples + " left out (" + esc((at.trust.refused_channels || []).join(", ")) + ")" : ""}</span></h3>
     <div class="dep-grid">
       ${at.oracle_hours != null ? row("Vs best route", `${tbTxt} <span class="muted">(sailed ${at.elapsed_hours != null ? at.elapsed_hours.toFixed(1) + " h" : "—"}, best route ${at.oracle_hours.toFixed(1)} h)</span>`)
-        : row("Sailed", `${at.elapsed_hours != null ? at.elapsed_hours.toFixed(1) + " h" : "—"} <span class="muted">(no playbook, so no best route to compare)</span>`)}
+        : row("Sailed", `${at.elapsed_hours != null ? at.elapsed_hours.toFixed(1) + " h" : "—"} <span class="muted">(no race plan, so no best route to compare)</span>`)}
       ${row("Distance sailed", `${at.sailed_nm} nm` + (at.extra_distance_pct != null ? ` · <b>${at.extra_distance_pct}% more</b> than the best route${at.optimal_nm != null ? " (" + at.optimal_nm + " nm)" : ""}` : "") + (at.rhumb_nm ? ` <span class="muted">(direct ${at.rhumb_nm} nm)</span>` : ""))}
       ${at.xte_mean_nm != null ? row("Off the best route", `avg ${at.xte_mean_nm} nm · mostly within ${at.xte_p90_nm} nm · max ${at.xte_max_nm} nm`) : ""}
       ${at.side_worked ? row("First beat side", `<b>${esc(at.side_worked)}</b>`) : ""}
-      ${pol ? row("% of polar", pol + ccNote) : ""}
+      ${pol ? row("Boat speed vs polar", pol + ccNote) : ""}
       ${helmRow}
     </div>
     ${cav}
     <div class="t-sm mt-6 muted">Nobody sails the best route exactly. Use these for coaching.
-      ${qhelp('Extra distance and distance off route = steering and tactics. % of polar = helm and trim. The measured cells feed <a href="#learnings">Sail settings → Refine the boat model</a>.')}</div>
+      ${qhelp('Extra distance and distance off route = steering and tactics. Boat speed vs polar = helm and trim. The measured points feed <a href="#learnings">Sail settings → Refine the boat model</a>.')}</div>
   </div>`;
 }
 
@@ -4887,15 +4954,15 @@ function debReport(r) {
   const head = `<div class="card">
     <h3>${esc(r.race_name || "Debrief")} <span class="fw-400 muted">— ${w && w.start_ts ? esc(new Date(w.start_ts * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") + (w.hours != null ? " · " + w.hours + " h" : "") : "loaded track"}</span></h3>
     ${r.archived_id ? `<div class="t-sm muted">Saved debrief #${r.archived_id}${r.archived_at ? " · " + new Date(r.archived_at * 1000).toLocaleString() : ""}.</div>` : ""}
-    ${r.tactics_available ? "" : `<div class="t-sm mt-6 banner"><b>Speed only.</b> ${esc(r.tactics_note || "No frozen playbook, so tactics aren't checked.")}</div>`}
+    ${r.tactics_available ? "" : `<div class="t-sm mt-6 banner"><b>Speed only.</b> ${esc(r.tactics_note || "No locked race plan, so tactics aren't checked.")}</div>`}
     ${seaDataNote(r.data, true)}
   </div>`;
   return head + (r.tactics_available ? debTacticsCard(r) : "") + `
     <div class="card">
-      <h3>Coach's critique <span class="fw-400 muted">— ${esc(c.model || "built-in")}</span></h3>
+      <h3>Debrief notes</h3>
       <p style="margin:4px 0">${esc(c.assessment || "")}</p>
       ${c.key_lesson ? `<p style="margin:4px 0"><b>Lesson:</b> ${esc(c.key_lesson)}</p>` : ""}
-      ${c.brain_edit ? `<p style="margin:4px 0"><b>Change for the boat's advisor:</b> ${esc(c.brain_edit)}</p>` : ""}
+      ${c.brain_edit ? `<p style="margin:4px 0"><b>Change for the Boat Agent:</b> ${esc(c.brain_edit)}</p>` : ""}
       ${c.boat_model_note ? `<p style="margin:4px 0"><b>Boat model:</b> ${esc(c.boat_model_note)}</p>` : ""}
     </div>
     ${debTrackScore(r.actual_track || {})}
@@ -4909,7 +4976,7 @@ function debReport(r) {
 // The tactics half — only when a frozen playbook gave the oracle something to judge against.
 function debTacticsCard(r) {
   const reg = r.regret, o = r.oracle, pb = r.playbook;
-  const pill = reg.side_matched ? '<span class="pill ok">side matched</span>' : '<span class="pill warn">side missed</span>';
+  const pill = reg.side_matched ? '<span class="pill ok">right side</span>' : '<span class="pill warn">wrong side</span>';
   const regMin = reg.minutes != null ? (reg.minutes >= 0 ? reg.minutes + " min slower than the best route" : Math.abs(reg.minutes) + " min faster (plan beat the best route)") : "—";
   const lostRow = `<div class="dep-row"><b style="min-width:130px;display:inline-block">Time lost</b> ${esc(regMin)}${reg.basis && reg.basis.note ? ` <span class="muted">· ${esc(reg.basis.note)}</span>` : ""}</div>`;
   const vrows = (pb.variants || []).map((v) => `<tr class="${v.side === reg.side_paid ? "winrow" : ""}">
@@ -5008,7 +5075,7 @@ function learnRefineCard(ab) {
   const pending = (L.proposals || []).find((p) => p.status === "proposed" && (p.kind || "boat_model") === "boat_model");
   const adjN = (ab.polar_adjustments || []).length;
   const applied = (ab.helm_factor != null && Math.abs(ab.helm_factor - 1) > 1e-6) || adjN
-    ? `<div class="t-sm muted">In use: helm <b>${ab.helm_factor != null ? ab.helm_factor : 1}</b>${ab.helm_factor > 1 ? " (faster than the rating)" : ""}${adjN ? ` · <b>${adjN}</b> polar tweaks` : " · no polar tweaks"}.</div>` : "";
+    ? `<div class="t-sm muted">In use: <b>${pctOfPolar(ab.helm_factor != null ? ab.helm_factor : 1)}</b> of Polar${ab.helm_factor > 1 ? " (faster than the rating)" : ""}${adjN ? ` · <b>${adjN}</b> speed changes` : " · no speed changes"}.</div>` : "";
   let body;
   if (L.busy) body = '<div class="loading">Working…</div>';
   else if (pending) body = learnProposalReview(pending);
@@ -5019,7 +5086,7 @@ function learnRefineCard(ab) {
     ${applied}
     ${body}
     <div class="t-sm mt-8 muted">The ORC polar stays the base. Approved changes sit on top.
-      ${qhelp("Helm sets the overall speed level. Polar tweaks show where the boat is fast or slow at a given wind speed and angle.")}</div>
+      ${qhelp("% of Polar sets the overall speed level. Speed changes show where the boat is fast or slow at a given wind speed and angle.")}</div>
   </div>`;
 }
 
@@ -5032,13 +5099,13 @@ function learnProposalReview(p) {
     <td><b class="conf ${a.mult < 1 ? "bad" : "ok"}">×${a.mult}</b></td>
     <td class="muted">${esc(a.basis || "")}</td></tr>`).join("");
   return `<div class="mb-8 dep-grid">
-      <div class="dep-row"><b style="min-width:150px;display:inline-block">Overall</b> ${s.overall_pct}% of polar over ${s.n_samples} samples · ${s.recordings ? s.recordings.length + " recording(s) of " : ""}${(s.races || []).length} race(s)${s.excluded_forecast_bins ? ` · <span class="muted">${s.excluded_forecast_bins} from forecasts left out</span>` : ""}${s.excluded_inferred_bins ? ` · <span class="muted">${s.excluded_inferred_bins} from GPS speed left out</span>` : ""}${s.excluded_mixed_bins ? ` · <span class="muted">${s.excluded_mixed_bins} partly measured left out</span>` : ""}${s.thin_cells_skipped ? ` · <span class="muted">${s.thin_cells_skipped} cell(s) under ${s.min_cell_samples} samples skipped</span>` : ""}</div>
-      <div class="dep-row"><b style="min-width:150px;display:inline-block">Helm</b> ${p.helm_current} → <b>${p.helm_proposed}</b>${p.helm_proposed > 1 ? ' <span class="muted">(faster than the rating)</span>' : ""} <input id="learnHelmEdit" type="number" step="0.01" min="0.5" max="1.2" value="${p.helm_proposed}" style="width:70px;margin-left:8px"> <span class="muted">(you can edit)</span></div>
+      <div class="dep-row"><b style="min-width:150px;display:inline-block">Overall</b> boat speed vs polar ${s.overall_pct}% over ${s.n_samples} readings · ${s.recordings ? s.recordings.length + " recording(s) of " : ""}${(s.races || []).length} race(s)${s.excluded_forecast_bins ? ` · <span class="muted">${s.excluded_forecast_bins} from forecasts left out</span>` : ""}${s.excluded_inferred_bins ? ` · <span class="muted">${s.excluded_inferred_bins} from GPS speed left out</span>` : ""}${s.excluded_mixed_bins ? ` · <span class="muted">${s.excluded_mixed_bins} partly measured left out</span>` : ""}${s.thin_cells_skipped ? ` · <span class="muted">${s.thin_cells_skipped} spot(s) with too little data skipped</span>` : ""}</div>
+      <div class="dep-row"><b style="min-width:150px;display:inline-block">% of Polar</b> ${pctOfPolar(p.helm_current)} → <b>${pctOfPolar(p.helm_proposed)}</b>${p.helm_proposed > 1 ? ' <span class="muted">(faster than the rating)</span>' : ""} <input id="learnHelmEdit" type="number" step="0.1" min="50" max="120" value="${polarPctInput(p.helm_proposed)}" style="width:70px;margin-left:8px" aria-label="% of Polar"> % <span class="muted">(you can edit)</span></div>
       ${Object.keys(pos).length ? `<div class="dep-row"><b style="min-width:150px;display:inline-block">By point of sail</b> ${Object.entries(pos).map(([k, v]) => `${k} ${v}%`).join(" · ")}</div>` : ""}
     </div>
-    ${rows ? `<div class="t-sm mb-4 muted">Suggested polar tweaks. Untick any you don't want:</div>
+    ${rows ? `<div class="t-sm mb-4 muted">Suggested speed changes. Untick any you don't want:</div>
     <table class="fleet-tbl" id="learnAdjTbl"><thead><tr><th></th><th>TWS</th><th>TWA</th><th>Point of sail</th><th>Change</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table>`
-      : '<div class="t-sm muted">No polar tweaks. The boat matches the polar shape. Helm only.</div>'}
+      : '<div class="t-sm muted">No speed changes. The boat matches the polar shape. % of Polar only.</div>'}
     <div class="mt-10">
       <button onclick="learnApply(${p.id})">✓ Approve &amp; apply</button>
       <button class="mini" onclick="learnReject(${p.id})">Reject</button>
@@ -5053,8 +5120,8 @@ function learnWaveCard(ab) {
   const pending = (L.proposals || []).find((p) => p.status === "proposed" && p.kind === "wave_coeffs");
   const wc = ab.wave_coeffs || {};
   const appliedTxt = Object.keys(wc).length
-    ? `<div class="t-sm muted">In use, speed loss per metre of wave: upwind <b>${wc.k_up}</b> · reach <b>${wc.k_reach}</b> · run <b>${wc.k_down}</b> (counts above ${wc.hs_deadband} m, floor ${wc.floor}).</div>`
-    : `<div class="t-sm muted">Using default wave settings. Fit them to this boat below.</div>`;
+    ? `<div class="t-sm muted">In use, speed loss per metre of wave: upwind <b>${wc.k_up}</b> · reach <b>${wc.k_reach}</b> · run <b>${wc.k_down}</b> (counts above ${wc.hs_deadband} m, lowest ${wc.floor}).</div>`
+    : `<div class="t-sm muted">Using default wave settings. Work them out for this boat below.</div>`;
   let body;
   if (L.waveBusy) body = '<div class="loading">Fitting…</div>';
   else if (pending) body = learnWaveReview(pending);
@@ -5064,8 +5131,8 @@ function learnWaveCard(ab) {
     <h3>Wave model <span class="fw-400 muted">— you approve every change</span></h3>
     ${appliedTxt}
     ${body}
-    <div class="t-sm mt-8 muted">Keeps wave losses out of the helm number.
-      ${qhelp("Waves are counted here, so helm stays a flat-water number. Each point of sail is fit on its own and kept within safe limits. One with no range of wave heights keeps its default.")}</div>
+    <div class="t-sm mt-8 muted">Keeps wave losses out of % of Polar.
+      ${qhelp("Waves are counted here, so % of Polar stays a flat-water number. Each point of sail is fit on its own and kept within safe limits. One with no range of wave heights keeps its default.")}</div>
   </div>`;
 }
 
@@ -5080,14 +5147,14 @@ function learnWaveReview(p) {
     <td><b class="conf ${d.confidence > 0 ? "ok" : ""}">${d.k_proposed}</b>${d.confidence > 0 ? "" : ' <span class="muted">(kept)</span>'}</td>
     <td>${d.n_cells} / ${d.hs_spread} m</td>
     <td>${d.confidence != null ? Math.round(d.confidence * 100) + "%" : "—"}${d.r2 != null ? ` · r²${d.r2}` : ""}</td>
-    <td class="t-sm muted">${esc(d.note || (d.helm_level != null ? "helm level " + d.helm_level : ""))}</td></tr>`).join("");
+    <td class="t-sm muted">${esc(d.note || (d.helm_level != null ? "% of Polar " + pctOfPolar(d.helm_level) : ""))}</td></tr>`).join("");
   const db = s.deadband || {};
   const dbRow = db.proposed != null
-    ? `<div class="dep-row" style="margin:2px 0"><b style="min-width:150px;display:inline-block">Waves count above</b> ${db.current} → <b>${db.proposed}</b> m <span class="muted">(${esc(db.source === "fit" ? "from the data" : "default")}${db.floor != null ? ` · floor ${db.floor}` : ""})</span></div>`
+    ? `<div class="dep-row" style="margin:2px 0"><b style="min-width:150px;display:inline-block">Waves count above</b> ${db.current} → <b>${db.proposed}</b> m <span class="muted">(${esc(db.source === "fit" ? "from the data" : "default")}${db.floor != null ? ` · lowest ${db.floor}` : ""})</span></div>`
     : "";
-  return `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">From ${p.n_bins} cells in ${(s.races || []).length} race(s). Suggested speed loss per metre of wave:</div>
+  return `<div class="muted" style="font-size:var(--fs-sm);margin:4px 0">From ${p.n_bins} spots in ${(s.races || []).length} race(s). Suggested speed loss per metre of wave:</div>
     ${dbRow}
-    <table class="fleet-tbl"><thead><tr><th>Point of sail</th><th>Now</th><th>Proposed</th><th>Cells / wave range</th><th>Confidence</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="fleet-tbl"><thead><tr><th>Point of sail</th><th>Now</th><th>Proposed</th><th>Spots / wave range</th><th>How sure</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="mt-10">
       <button onclick="learnApplyWave(${p.id})">✓ Approve &amp; apply</button>
       <button class="mini" onclick="learnReject(${p.id})">Reject</button>
@@ -5105,7 +5172,7 @@ function learnConfigCard() {
     : !(cp.configs || []).length
       ? '<div class="t-sm muted">Log sail changes, then run a boat-log debrief.</div>'
       : cp.configs.map((g) => `<details class="mb-6"><summary class="pointer">
-          <b>${esc(g.config)}</b> <span class="muted">· ${g.n_cells} cell${g.n_cells === 1 ? "" : "s"} · ${g.samples} samples · ${g.races} race${g.races === 1 ? "" : "s"}</span></summary>
+          <b>${esc(g.config)}</b> <span class="muted">· ${g.n_cells} spot${g.n_cells === 1 ? "" : "s"} · ${g.samples} readings · ${g.races} race${g.races === 1 ? "" : "s"}</span></summary>
           <table class="mt-6"><thead><tr><th>TWS</th><th>TWA</th><th>best speed</th><th>vs rating</th><th>n</th></tr></thead>
           <tbody>${g.cells.map((c) => `<tr><td>${c.tws}</td><td>${c.twa}°</td><td><b>${c.best_stw}</b> kts</td><td class="muted">${c.target_stw} (${c.pct}%)</td><td class="muted">${c.samples}</td></tr>`).join("")}</tbody></table>
         </details>`).join("");
@@ -5135,22 +5202,22 @@ function learnTrendCard() {
     <td>${d.sea_state_hs_mean != null ? d.sea_state_hs_mean + " m" : "—"}</td></tr>`).join("");
   const ms = (t.milestones || []).map((m) => {
     const a = m.applied || {};
-    const what = a.wave_coeffs ? "wave model" : (a.helm_factor != null ? `helm ${a.helm_factor}` + ((a.polar_adjustments || []).length ? ` + ${a.polar_adjustments.length} polar cells` : "") : "refinement");
+    const what = a.wave_coeffs ? "wave loss" : (a.helm_factor != null ? `${pctOfPolar(a.helm_factor)} of Polar` + ((a.polar_adjustments || []).length ? ` + ${a.polar_adjustments.length} speed changes` : "") : "a change");
     const when = m.decided_at ? isoDate(m.decided_at) : "";
     return `<li>${when} — approved <b>${esc(what)}</b></li>`;
   }).join("");
   return `<div class="card">
     <h3>Performance trend <span class="fw-400 muted">— ${s.length} race(s), oldest → newest</span></h3>
-    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Helm (no waves)</th><th>% of polar</th><th>Behind best route</th><th>Time lost</th><th>Waves</th></tr></thead><tbody>${rows}</tbody></table>
-    ${ms ? `<div class="t-sm mt-8 muted">Applied refinements:</div><ul class="muted" style="font-size:var(--fs-sm);margin:4px 0">${ms}</ul>` : ""}
-    <div class="t-sm mt-6 muted">Helm should go up and time lost should go down as changes land.
-      ${qhelp("Helm has the wave loss removed. % of polar still includes waves. The gap between them is the conditions.")}</div>
+    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>% of Polar, no waves</th><th>Boat speed vs polar</th><th>Behind best route</th><th>Time lost</th><th>Waves</th></tr></thead><tbody>${rows}</tbody></table>
+    ${ms ? `<div class="t-sm mt-8 muted">Changes in use:</div><ul class="muted" style="font-size:var(--fs-sm);margin:4px 0">${ms}</ul>` : ""}
+    <div class="t-sm mt-6 muted">% of Polar should go up and time lost should go down as changes land.
+      ${qhelp("% of Polar, no waves, has the wave loss removed. Boat speed vs polar still includes the waves. The gap between them is the conditions.")}</div>
   </div>`;
 }
 
 function learnArchiveCard() {
   const dbs = (Lab.learning || {}).debriefs || [];
-  if (!dbs.length) return `<div class="card"><h3>Performance archive</h3><div class="t-sm muted">No debriefs yet. Run one in the <a href="#debrief">Debrief</a> tab.</div></div>`;
+  if (!dbs.length) return `<div class="card"><h3>Past debriefs</h3><div class="t-sm muted">No debriefs yet. Run one in the <a href="#debrief">Debrief</a> tab.</div></div>`;
   const rows = dbs.map((d) => `<tr>
     <td>${d.created_at ? isoDate(d.created_at) : ""}</td>
     <td>${esc(d.race_name || d.race_id || "")}${d.window_start ? `<div class="t-sm muted">recording ${new Date(d.window_start * 1000).toISOString().slice(0, 16).replace("T", " ")}Z${d.elapsed_hours != null ? " · " + d.elapsed_hours + " h" : ""}</div>` : ""}</td>
@@ -5162,8 +5229,8 @@ function learnArchiveCard() {
     <td>${esc(d.side_worked || "—")}${d.side_matched != null ? (d.side_matched ? " ✓" : " ✗") : ""}</td>
     <td>${esc(d.track_source || "—")}</td></tr>`).join("");
   return `<div class="card">
-    <h3>Performance archive <span class="fw-400 muted">— ${dbs.length} debrief(s)</span></h3>
-    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Time lost</th><th>Behind best route</th><th>Extra distance</th><th>% of polar</th><th>Helm %</th><th>Side</th><th>Track</th></tr></thead><tbody>${rows}</tbody></table>
+    <h3>Past debriefs <span class="fw-400 muted">— ${dbs.length} debrief(s)</span></h3>
+    <table class="fleet-tbl"><thead><tr><th>Date</th><th>Race</th><th>Time lost</th><th>Behind best route</th><th>Extra distance</th><th>Boat speed vs polar</th><th>% of Polar, no waves</th><th>Side</th><th>Track</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="t-sm mt-6 muted">Every debrief is kept here for the season.</div>
   </div>`;
 }
@@ -5179,7 +5246,7 @@ async function learnPropose() {
 }
 
 async function learnApply(pid) {
-  const helm = parseFloat(document.getElementById("learnHelmEdit").value);
+  const helm = polarPctFactor(document.getElementById("learnHelmEdit").value);   // shown as %, sent as a factor
   const keep = [...document.querySelectorAll("#learnAdjTbl input[data-adj]")];
   const prop = ((Lab.learning || {}).proposals || []).find((p) => p.id === pid) || {};
   const adjustments = (prop.adjustments || []).filter((_, i) => (keep[i] ? keep[i].checked : true));
@@ -5269,11 +5336,11 @@ function optObstacleNote(r) {
   if (ob.source === "enc") {
     return `<div class="t-sm mt-6 muted">⚓ <b>NOAA charts</b>: the route avoids land, shoals and obstructions.
       It keeps out of water under <b>${ob.safety_depth_m ?? "?"} m</b> (${boat} draft plus a margin). Not for navigation. Check the official chart.
-      ${qhelp(`${steps} route steps avoided. Chart cells: land ${L.coastline || 0}, shoal ${L.shoal || 0}, rocks ${L.obstruction || 0}, zones ${L.zones || 0}.`)}</div>`;
+      ${qhelp(`${steps} route steps avoided. Chart spots: land ${L.coastline || 0}, shoal ${L.shoal || 0}, rocks ${L.obstruction || 0}, zones ${L.zones || 0}.`)}</div>`;
   }
   return `<div class="t-sm mt-6 muted">⛰ Basic coastline: the route avoids land, islands and race zones.
     No depths. Pick <b>NOAA charts</b> above to avoid shoals.
-    ${qhelp(`${steps} route steps avoided. Map cells: coastline ${L.coastline || 0}, islands ${L.islands || 0}, zones ${L.zones || 0}. Data: Natural Earth ${esc(ob.data_version || "")}.`)}</div>`;
+    ${qhelp(`${steps} route steps avoided. Map spots: coastline ${L.coastline || 0}, islands ${L.islands || 0}, zones ${L.zones || 0}. Data: Natural Earth ${esc(ob.data_version || "")}.`)}</div>`;
 }
 
 
@@ -5536,7 +5603,7 @@ function polTip(ev, i) {
                : esc(polRaceName(c.recording)));
   tip.innerHTML = `<b>${esc(c.label)}</b> · TWS ${c.tws} · TWA ${c.twa}°<br>` +
     `Speed <b>${kn2(c.stw)}</b> kn (best held) · typical ${kn2(c.median_stw)} kn<br>` +
-    `${c.seconds != null ? c.seconds : c.samples} s of data (${c.samples} fixes) · ${src}`;
+    `${c.seconds != null ? c.seconds : c.samples} s of data (${c.samples} readings) · ${src}`;
 }
 let polTipPinned = null;           // the point whose details were opened by a tap/click
 // Hit circles overlap where points sit close, so the tap goes to the NEAREST point, not to
@@ -5588,15 +5655,15 @@ function polDecisionsCard() {
       <td><label class="pointer"><input type="checkbox" ${on ? "checked" : ""}
         onchange="polToggleUse('${k}', this.checked)"> ${dot}<b>${esc(x.race_name || x.race_id || "recording")}</b></label>
         <div class="t-sm muted">${x.recording ? esc(new Date(x.recording * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : "uploaded track (no recording)"}${x.hours != null ? " · " + x.hours + " h" : ""}${x.track_source ? " · " + esc(x.track_source) : ""}</div></td>
-      <td>${x.measured_bins} measured cell(s)<div class="t-sm muted">${x.samples} samples${x.n_bins > x.measured_bins ? ` · ${x.n_bins - x.measured_bins} from forecasts, not used` : ""}</div></td>
-      <td>${x.polar_pct != null ? x.polar_pct + "% of polar" : "—"}<div class="t-sm muted">${x.debrief_id ? "debrief #" + x.debrief_id : ""}</div></td></tr>`;
+      <td>${x.measured_bins} measured point(s)<div class="t-sm muted">${x.samples} readings${x.n_bins > x.measured_bins ? ` · ${x.n_bins - x.measured_bins} from forecasts, not used` : ""}</div></td>
+      <td>${x.polar_pct != null ? "boat speed vs polar " + x.polar_pct + "%" : "—"}<div class="t-sm muted">${x.debrief_id ? "debrief #" + x.debrief_id : ""}</div></td></tr>`;
   }).join("");
   const undebriefed = polRaces().filter((r) => !src.some((x) => polSameRec(x.recording, r.recording)));
   return `<div class="card">
     <h3>Teach the boat model <span class="fw-400 muted">— pick which races count</span></h3>
     <div class="t-sm mb-6 muted">Only measured wind counts. Nothing changes until you approve it.
       ${qhelp("The route uses the ORC polar plus the changes you approved. Suggestions use measured wind only. Data from forecasts is left out and counted.")}</div>
-    ${pending ? `<div class="dep-row"><span class="pill warn">suggestion #${pending.id} waiting</span> helm ${pending.helm_current} → <b>${pending.helm_proposed}</b> · ${(pending.adjustments || []).length} polar tweak(s) · from ${((pending.summary || {}).recordings || []).length || "?"} recording(s)${(pending.summary || {}).excluded_by_choice ? `, ${(pending.summary || {}).excluded_by_choice} left out by you` : ""} · <a href="#learnings">review it</a></div>` : ""}
+    ${pending ? `<div class="dep-row"><span class="pill warn">suggestion #${pending.id} waiting</span> % of Polar ${pctOfPolar(pending.helm_current)} → <b>${pctOfPolar(pending.helm_proposed)}</b> · ${(pending.adjustments || []).length} speed change(s) · from ${((pending.summary || {}).recordings || []).length || "?"} recording(s)${(pending.summary || {}).excluded_by_choice ? `, ${(pending.summary || {}).excluded_by_choice} left out by you` : ""} · <a href="#learnings">review it</a></div>` : ""}
     ${src.length ? `<div class="muted" style="font-size:var(--fs-sm);margin:8px 0 4px">Which races teach the boat model:</div>
       <table class="fleet-tbl"><thead><tr><th>Race</th><th>Gives</th><th>Debrief</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="mt-4"><button class="mini" onclick="polSetAllUse(true)">All</button> <button class="mini" onclick="polSetAllUse(false)">None</button></div>`
@@ -5627,7 +5694,7 @@ function trustBanner(title, line, tail) {
 function polDangerBanner(races) {
   const bad = races.filter((r) => !r.skipped && trustDanger(r.trust_danger_s, r.trust_line));
   return bad.map((r) => trustBanner(`Instrument fault — ${r.name}`, r.trust_line,
-    `${r.refused_by_trust ? r.refused_by_trust + " fixes left out of the polar." : "Those stretches are left out of the polar."} Fix the calibration before the next race. The same sensor feeds the boat's live numbers.`)).join("");
+    `${r.refused_by_trust ? r.refused_by_trust + " readings left out of the polar." : "Those stretches are left out of the polar."} Fix the calibration before the next race. The same sensor feeds the boat's live numbers.`)).join("");
 }
 
 function paintPolar() {
@@ -5661,7 +5728,7 @@ function paintPolar() {
     ${cells.slice().sort((a, b) => a.twa - b.twa || String(a.config).localeCompare(String(b.config))).map((c) =>
       `<tr><td>${c.twa}°</td><td>${polSwatch(c.config)}${esc(c.config || "unknown")}</td>
        <td><b>${kn2(c.stw)}</b></td><td>${kn2(c.median_stw)}</td><td>${c.seconds != null ? c.seconds : c.samples}</td><td>${esc(c.races ? c.races.join(", ") : polRaceName(c.recording))}</td></tr>`).join("")}
-  </table></div>` : '<div class="placeholder">No measured cells at this TWS for this race.</div>';
+  </table></div>` : '<div class="placeholder">No measured points at this TWS for this race.</div>';
   document.getElementById("view").innerHTML = `<div class="opt">
     ${polDangerBanner(d.races || [])}
     <div class="card">
@@ -5669,7 +5736,7 @@ function paintPolar() {
         ${qhelp("Measured wind and boat speed only. The dashed line is the ORC rating, shown for reference.")}</h3>
       ${(d.races || []).map((r) => r.skipped
         ? `<div class="t-sm muted">⊘ ${esc(r.name)} — ${esc(r.skipped)}</div>`
-        : `<div class="t-sm muted"><b style="color:var(--ink)">${esc(r.name)}</b> · ${r.hours} h · ${r.fixes} fixes (${r.refused_by_trust} failed the instrument check) · ${r.measured_samples} measured${r.refused_below_min_twa ? ", " + r.refused_below_min_twa + " below " + ((d.grid || {}).min_twa_deg || 30) + "° TWA (not sailing)" : ""}${r.cells != null ? " → " + r.cells + " cells" : ""}${r.thin_cells ? " (+" + r.thin_cells + " under " + minS + " s, left out)" : ""} · instruments: ${trustDanger(r.trust_danger_s, r.trust_line) ? '<span class="pill bad">⚠ fault, see above</span>' : esc(r.trust_line || "—")}</div>`).join("")}
+        : `<div class="t-sm muted"><b style="color:var(--ink)">${esc(r.name)}</b> · ${r.hours} h · ${r.fixes} readings (${r.refused_by_trust} failed the instrument check) · ${r.measured_samples} measured${r.refused_below_min_twa ? ", " + r.refused_below_min_twa + " below " + ((d.grid || {}).min_twa_deg || 30) + "° TWA (not sailing)" : ""}${r.cells != null ? " → " + r.cells + " measured points" : ""}${r.thin_cells ? " (+" + r.thin_cells + " under " + minS + " s, left out)" : ""} · instruments: ${trustDanger(r.trust_danger_s, r.trust_line) ? '<span class="pill bad">⚠ fault, see above</span>' : esc(r.trust_line || "—")}</div>`).join("")}
       <div class="mt-6"><button class="mini" onclick="polRefresh()" ${Pol.busy ? "disabled" : ""}>${Pol.busy ? "Rebuilding…" : "Rebuild"}</button>
       <span class="t-sm muted"> built ${d.generated_at ? new Date(d.generated_at * 1000).toISOString().slice(0, 16) + "Z" : "—"}${d.refresh_error ? " · last refresh failed: " + esc(d.refresh_error) : ""}</span></div>
     </div>
@@ -5684,15 +5751,15 @@ function paintPolar() {
       ${typeof polScLegend === "function" ? polScLegend() : ""}
       <div class="t-sm mt-4 muted">Rings every 2 kn, up to ${polMaxV()} kn. The scale never changes, so a longer line is a faster boat.</div>
     </div>
-    <div class="card"><h3>Cells at ${Pol.tws} kn${Pol.race === "all" ? "" : " · " + esc(polRaceName(Pol.race))} <span class="fw-400 muted">— best speed held, at least ${minS} s of data each</span></h3>${tbl}
-      ${thin.length ? `<div class="t-sm mt-6 muted">Not shown: <b>${thin.length}</b> cell(s) with under ${minS} s of data (${thin.slice().sort((x, y) => y.seconds - x.seconds).slice(0, 6).map((c) => `${c.twa}°${c.config ? " " + esc(c.config) : ""} ${c.seconds}s`).join(", ")}${thin.length > 6 ? `, +${thin.length - 6} more` : ""}). Too short to trust.</div>` : ""}</div>
+    <div class="card"><h3>Measured points at ${Pol.tws} kn${Pol.race === "all" ? "" : " · " + esc(polRaceName(Pol.race))} <span class="fw-400 muted">— best speed held, at least ${minS} s of data each</span></h3>${tbl}
+      ${thin.length ? `<div class="t-sm mt-6 muted">Not shown: <b>${thin.length}</b> point(s) with under ${minS} s of data (${thin.slice().sort((x, y) => y.seconds - x.seconds).slice(0, 6).map((c) => `${c.twa}°${c.config ? " " + esc(c.config) : ""} ${c.seconds}s`).join(", ")}${thin.length > 6 ? `, +${thin.length - 6} more` : ""}). Too short to trust.</div>` : ""}</div>
     ${polDecisionsCard()}
     ${polRescoreCard()}
   </div>`;
 }
 
 /* ---------- Re-score (#245) ----------
-   The saved races scored again with today's evidence code, next to what the boat sails on now.
+   The saved races scored again with today's method, next to what the boat sails on now.
    A run changes nothing. Approving one makes an ordinary suggestion, applied (or not) in
    Learnings — the boat only changes there (ADR-0003). */
 const RS_STATUS = { same: "same", changes: "changes", dropped: "back to polar", new: "new" };
@@ -5704,16 +5771,16 @@ function rsData(pct, n) { return n == null ? "—" : `${pct != null ? pct + "% �
 function polRescoreCard() {
   const run = Pol.rescore, job = Pol.rsJob;
   const running = job && job.state === "running";
-  const head = `<h3>Re-score <span class="fw-400 muted">— saved races, today's scoring</span>
+  const head = `<h3>Score again <span class="fw-400 muted">— saved races, today's scoring</span>
     ${qhelp("Scores the saved races again with the fixed scoring and compares with what the boat uses now. Nothing changes until you approve it in Learnings.")}</h3>`;
-  const btn = `<button class="mini" onclick="polRescoreStart()" ${running ? "disabled" : ""}>${running ? "Scoring…" : run ? "Score again" : "Re-score"}</button>
+  const btn = `<button class="mini" onclick="polRescoreStart()" ${running ? "disabled" : ""}>${running ? "Scoring…" : "Score again"}</button>
     <span class="t-sm muted">${esc(running ? ((job.progress || []).slice(-1)[0] || "") : (Pol.rsMsg || ""))}</span>`;
   if (!run) return `<div class="card">${head}<div class="t-sm mb-6 muted">Nothing changes on the boat.</div>${btn}</div>`;
   const cmp = run.comparison || {};
   const recs = (run.recordings || []).map((r) => {
     const when = r.window_start ? new Date(r.window_start * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z" : "uploaded track";
     return r.status === "scored"
-      ? `<div class="t-sm muted">${esc(when)} · ${r.hours != null ? r.hours + " h · " : ""}${r.measured_bins} measured cell(s) · ${r.samples} samples · ${r.polar_pct != null ? r.polar_pct + "% of polar" : "—"}${r.old_polar_pct != null ? " (was " + r.old_polar_pct + "%)" : ""} · ${r.track === "stored" ? "saved track" : "from the boat log"}${r.current_corrected ? "" : " · no current"}${r.wave_corrected ? "" : " · no waves"}${r.trust_checked === false ? ' · <span class="pill bad">instrument check didn\'t run</span>' : ""}</div>`
+      ? `<div class="t-sm muted">${esc(when)} · ${r.hours != null ? r.hours + " h · " : ""}${r.measured_bins} measured point(s) · ${r.samples} readings · ${r.polar_pct != null ? "boat speed vs polar " + r.polar_pct + "%" : "—"}${r.old_polar_pct != null ? " (was " + r.old_polar_pct + "%)" : ""} · ${r.track === "stored" ? "saved track" : "from the boat log"}${r.current_corrected ? "" : " · no current"}${r.wave_corrected ? "" : " · no waves"}${r.trust_checked === false ? ' · <span class="pill bad">instrument check didn\'t run</span>' : ""}</div>`
       : `<div class="t-sm muted">⊘ ${esc(when)} · left out: ${esc(r.note || "")}</div>`;
   }).join("");
   let body;
@@ -5733,23 +5800,23 @@ function polRescoreCard() {
     const wave = w.available
       ? `<div class="t-sm mt-6 muted">Waves: ${Object.entries(w.keys || {}).filter(([, v]) => v.now !== v.new).map(([k, v]) => `${esc(k)} ${v.now} → <b>${v.new}</b>`).join(" · ") || "no change"}. Not part of this suggestion. Fit waves in Learnings.</div>`
       : `<div class="t-sm mt-6 muted">Waves: no change. ${esc(w.note || "")}</div>`;
-    body = `<div class="dep-row">Helm <b>${h.now}</b> → <b>${h.new}</b>${h.change ? " (" + (h.change > 0 ? "+" : "") + h.change + ")" : ""}
-        · ${c.changes || 0} of ${cmp.applied_cells || 0} cells change · ${c.dropped || 0} back to polar · ${c.new || 0} new · ${c.same || 0} same</div>
-      <div class="t-sm muted">Overall ${cmp.overall_pct.now != null ? cmp.overall_pct.now + "%" : "—"} → ${cmp.overall_pct.new}% of polar · samples ${cmp.samples.now != null ? cmp.samples.now : "—"} → ${cmp.samples.new}</div>
+    body = `<div class="dep-row">% of Polar <b>${pctOfPolar(h.now)}</b> → <b>${pctOfPolar(h.new)}</b>${h.change ? " (" + (h.change > 0 ? "+" : "") + Math.round(h.change * 100) + " pts)" : ""}
+        · ${c.changes || 0} of ${cmp.applied_cells || 0} spots change · ${c.dropped || 0} back to polar · ${c.new || 0} new · ${c.same || 0} same</div>
+      <div class="t-sm muted">Overall boat speed vs polar ${cmp.overall_pct.now != null ? cmp.overall_pct.now + "%" : "—"} → ${cmp.overall_pct.new}% · readings ${cmp.samples.now != null ? cmp.samples.now : "—"} → ${cmp.samples.new}</div>
       <div class="mt-6 pg-wrap"><table class="pg">
-        <tr><th>cell</th><th>now</th><th>new</th><th>change</th><th></th><th>data (% · samples)</th></tr>${rows}</table></div>${wave}`;
+        <tr><th>spot</th><th>now</th><th>new</th><th>change</th><th></th><th>data (% · readings)</th></tr>${rows}</table></div>${wave}`;
   }
   const decided = run.status === "proposed"
     ? `<span class="pill ok">suggestion #${run.proposal_id} made</span> <a href="#learnings">review it in Sail settings</a>`
     : run.status === "rejected" ? `<span class="pill">rejected</span>`
-    : run.status === "stale" ? `<span class="pill warn">out of date</span> <span class="muted">A session's boat changed. Re-score again.</span>` : "";
+    : run.status === "stale" ? `<span class="pill warn">out of date</span> <span class="muted">A race's boat changed. Score again.</span>` : "";
   const act = run.status === "ready" && cmp.available
     ? `<button class="mini" onclick="polRescoreDecide(${run.id},'propose')">Approve as suggestion</button>
        <button class="ml-8 mini" onclick="polRescoreDecide(${run.id},'reject')">Reject</button>
        <div class="t-sm mt-4 muted">Approve makes a suggestion. The boat changes only when you apply it in Learnings.</div>`
     : decided;
   return `<div class="card">${head}
-    <div class="t-sm mb-6 muted">Run #${run.id} · ${isoDate(run.created_at)} · scoring ${esc(run.evidence_version || "")}. Nothing changes on the boat.</div>
+    <div class="t-sm mb-6 muted">Run #${run.id} · ${isoDate(run.created_at)}. Nothing changes on the boat.</div>
     ${recs}<div class="mt-6">${body}</div>
     <div class="mt-8">${act}</div>
     <div class="mt-8">${btn}</div></div>`;
@@ -5774,14 +5841,14 @@ async function polRescorePoll() {
   if (Pol.rsJob.state !== "running") {
     if (Pol.rsPoll) { clearInterval(Pol.rsPoll); Pol.rsPoll = null; }
     if (Pol.rsJob.state === "done") Pol.rescore = Pol.rsJob.result || Pol.rescore;
-    else Pol.rsMsg = Pol.rsJob.error || "re-score failed";
+    else Pol.rsMsg = Pol.rsJob.error || "Scoring again failed";
   }
   if (location.hash.replace("#", "") === "polar") paintPolar();
 }
 
 async function polRescoreDecide(id, what) {
   if (what === "reject") {
-    const go = await askModal("Reject this re-score?", "The boat keeps what it uses now.",
+    const go = await askModal("Reject this new scoring?", "The boat keeps what it uses now.",
       [{ c: "no", label: "Cancel", cls: "ghost" }, { c: "yes", label: "Reject", cls: "primary" }], "no", "no");
     if (go !== "yes") return;
   }
@@ -5797,7 +5864,7 @@ async function polPropose() {
   Pol.msg = "Proposing…"; paintPolar();
   try {
     const r = await (await apiPost("/api/learning/propose", { recordings: polSelectedRecordings() })).json();
-    Pol.msg = r.ok ? `Suggestion #${r.id} made from ${(r.summary || {}).n_samples || "?"} samples. Review it in Learnings.`
+    Pol.msg = r.ok ? `Suggestion #${r.id} made from ${(r.summary || {}).n_samples || "?"} readings. Review it in Learnings.`
                    : (r.note || "couldn't suggest changes");
   } catch (e) { Pol.msg = "couldn't suggest changes: " + (e.message || e); }
   renderPolar();

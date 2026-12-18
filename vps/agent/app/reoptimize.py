@@ -33,9 +33,9 @@ EXPECTED_S = 30           # what the progress bar assumes until a run has been t
 BUDGET_S = float(os.environ.get("C4_REROUTE_BUDGET_S", "90"))   # wall-clock limit on one run
 BUSY = "A re-route is already running."
 FAILED = "Re-route failed. Try again."
-NO_ROUTE_YET = "No Pi route yet."
-PI_NO_ROUNDING = "Pi route doesn't check rounding sides."
-NO_ROUNDING = "No rounding sides aboard. Redeploy the course."
+NO_ROUTE_YET = "No simple route yet."
+PI_NO_ROUNDING = "Simple route doesn't check rounding sides."
+NO_ROUNDING = "No rounding sides aboard. Send the course again from the Lab."
 
 _LOCK = threading.Lock()
 _job = {"state": "idle", "job_id": None, "asked_by": None, "started_at": None,
@@ -315,7 +315,7 @@ def _work(job_id, dev, inp):
     now = int(time.time())
     if out.get("available"):
         out = dict(out, job_id=job_id, asked_by=dev, asked_at=asked_at, computed_at=now,
-                   run_s=run_s, source="pi", label="Off the playbook",
+                   run_s=run_s, source="pi", label="Off plan",
                    course_hash=inp.get("course_hash"),
                    computed_from={"lat": round(inp["slat"], 5), "lon": round(inp["slon"], 5)})
         try:
@@ -434,7 +434,7 @@ def _chain(nav, remaining, slat, slon, wind, bundle, avoid, polys):
         **({"warnings": wind.warnings()} if wind.warnings() else {}),
         # Fresh route on the boat's own polars, through the forecast (or measured wind when there
         # is none), from here through the remaining marks. Off the frozen playbook; legal in-race.
-        "note": ("New route from here, off the gameplan"
+        "note": ("New route from here, off plan"
                  + (", avoiding " + " and ".join(
                      ([f"{len(avoid)} island(s)"] if avoid else [])
                      + ([f"{len(polys)} no-go zone(s)"] if polys else []))

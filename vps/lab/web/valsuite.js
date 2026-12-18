@@ -32,7 +32,7 @@ const Valsuite = (function () {
   function summaryText(s) {
     if (!s || !s.n) return "No races compared yet.";
     const parts = [`${s.n} race${s.n === 1 ? "" : "s"} compared.`];
-    if (s.spread_pct != null) parts.push(`Spread ±${s.spread_pct.toFixed(1)}%.`);
+    if (s.spread_pct != null) parts.push(`Range ±${s.spread_pct.toFixed(1)}%.`);
     if (s.bias_pct != null) parts.push(s.bias_pct < 0
       ? `Routes are ${Math.abs(s.bias_pct).toFixed(1)}% faster than boats sail (typical).`
       : `Routes are ${s.bias_pct.toFixed(1)}% slower than boats sail (typical).`);
@@ -42,8 +42,8 @@ const Valsuite = (function () {
   // our own races: the only spread that sets the Study tie (the fleet's holds crew speed)
   function ownText(o) {
     if (!o || (o.n || 0) < 3 || o.spread_pct == null)
-      return `Our races: ${(o && o.n) || 0}. The Study tie stays at the default 5 min until 3 are checked.`;
-    return `Our races: ${o.n}, spread ±${o.spread_pct.toFixed(1)}%. This sets the Study tie (at most 3% of the route).`;
+      return `Our races: ${(o && o.n) || 0}. Too close to call stays at the default 5 min until 3 are checked.`;
+    return `Our races: ${o.n}, range ±${o.spread_pct.toFixed(1)}%. Routes closer than this are too close to call (at most 3% of the route).`;
   }
 
   // re-routes that didn't go through, so stale routes aren't mistaken for today's router
@@ -69,7 +69,7 @@ const Valsuite = (function () {
     return `<div class="vc-sum"><b>${esc(summaryText(s))}</b>
         ${s.p10_pct != null ? `<span class="muted">Most fall between ${fmtPct(s.p10_pct)} and ${fmtPct(s.p90_pct)}.</span>` : ""}
         <span>${esc(ownText(last.summary_own))}</span>
-        <span class="muted">Fleet spread includes crew speed, so it doesn't set the tie.</span>
+        <span class="muted">The fleet's range includes crew speed, so it doesn't set "too close to call".</span>
         <span class="muted">Ran ${esc(fmtWhen(last.ran_at))}.</span></div>
       ${refreshHtml(last.refreshed, esc)}
       ${rows ? `<div class="vc-scroll"><table class="vc-table">
@@ -80,9 +80,9 @@ const Valsuite = (function () {
 
   function pageHtml(esc, qhelp) {
     const d = V.data || {};
-    return `<div class="card vc"><h3>Router check</h3>
+    return `<div class="card vc"><h3>Route vs real races</h3>
       <div class="t-sm muted">Past races routed on the forecast known at the gun, against the times sailed.
-        ${qhelp("The router never sees the track. Fleet boats use their ORC polar; our own recordings use the active boat. Our races' spread sets the Study's tie: two routes closer than that can't be told apart. Runs nightly.")}</div>
+        ${qhelp("The route never sees the track. Fleet boats use their ORC polar; our own recordings use the active boat. Our races' range sets \"too close to call\": two routes closer than that can't be told apart. Runs nightly.")}</div>
       <div style="margin:8px 0"><button class="primary" ${V.running ? "disabled" : ""} onclick="Valsuite.run()">${V.running ? "Running…" : "Run now"}</button>
         <span class="muted vc-msg">${esc(V.msg || "")}</span></div>
       ${resultsHtml(d.last, esc)}

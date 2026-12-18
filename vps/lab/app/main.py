@@ -283,8 +283,8 @@ async def ingest_upload(files: list[UploadFile] = File(...)):
 # A big document set takes minutes (Bayview NOR+SER+SI: 164 s) against the gateway's 300 s cap.
 # POST starts the job and returns its job_id; the page polls the status with that id. The jobs
 # registry is in memory, so after a Lab restart the id is unknown → "interrupted", not a spinner.
-INGEST_INTERRUPTED = "Ingest was interrupted. Run it again."
-INGEST_BUSY = "Another ingest is already running. Wait for it to finish, then try again."
+INGEST_INTERRUPTED = "Reading stopped. Run it again."
+INGEST_BUSY = "Already reading another race. Wait for it to finish, then try again."
 # Finished ingests by job_id, kept apart from the single-flight job slot: starting the next ingest
 # clears that slot, and a draft that cost $1-4 must still reach the page that asked for it.
 _INGEST_DONE: dict = {}          # job_id -> {"state": "done", "result", "progress", "finished_at"}
@@ -368,7 +368,7 @@ async def ingest_run_status(job_id: str = ""):
     if job_id and st.get("job_id") != job_id:
         return {"state": "error", "job_id": job_id, "error": INGEST_INTERRUPTED}
     if st.get("state") == "error":
-        st["error"] = f"Ingest failed ({st.get('error')}). Run it again."
+        st["error"] = f"Reading failed ({st.get('error')}). Run it again."
     return st
 
 
@@ -1199,12 +1199,12 @@ async def playbook_freeze(body: dict):
         st = jobs.status("synthesis", job_id=str(body["job_id"]))
         bundle = st.get("bundle") if st.get("state") == "done" else None
         if not isinstance(bundle, dict) or not bundle.get("variants"):
-            return JSONResponse({"detail": "That playbook is gone. Build it again, then freeze.",
+            return JSONResponse({"detail": "That race plan is gone. Build it again, then lock.",
                                  "frozen": False}, status_code=409)
         import copy
         bundle = copy.deepcopy(bundle)
     elif body.get("bundle"):
-        return JSONResponse({"detail": "Freeze from the playbook you built. Build it again, then freeze.",
+        return JSONResponse({"detail": "Lock the race plan you built. Build it again, then lock.",
                              "frozen": False}, status_code=409)
     if not bundle:
         d, course_id, start_epoch, model_names, ens = _playbook_params(body)
@@ -1220,7 +1220,7 @@ async def playbook_freeze(body: dict):
                                          chart=_playbook_chart(),
                                          **_boat_snapshot())
         if not bundle.get("variants"):
-            return JSONResponse({"detail": "nothing to freeze — no variants",
+            return JSONResponse({"detail": "Nothing to lock: no options.",
                                  "bundle": bundle}, status_code=422)
     from . import routesafety
     why = routesafety.refusal(bundle)          # #242: never freeze a route not proven safe
@@ -1382,7 +1382,7 @@ async def playbooks_list():
 async def playbook_get(pid: str):
     b = pbstore.get(pid)
     if not b:
-        return JSONResponse({"detail": "unknown playbook id"}, status_code=404)
+        return JSONResponse({"detail": "That race plan is gone."}, status_code=404)
     from . import synthesis
     return {"bundle": b, "verified": synthesis.verify_bundle(b)}
 
@@ -1394,7 +1394,7 @@ async def playbook_gpx(pid: str, variants: str = "recommended"):
     variant as a navigable route (+ every variant as a drawn track with variants=all)."""
     b = pbstore.get(pid)
     if not b:
-        return JSONResponse({"detail": "unknown playbook id"}, status_code=404)
+        return JSONResponse({"detail": "That race plan is gone."}, status_code=404)
     from . import routesafety
     why = routesafety.refusal(b)               # #242: no GPX of a route not proven safe
     d = store.get_race(b.get("race_id") or "")
@@ -1424,7 +1424,7 @@ async def playbook_download(pid: str):
     Pi passes it to the Orin copilot and approves it); never copy it to the Orin directly."""
     raw = pbstore.get_raw(pid)
     if raw is None:
-        return JSONResponse({"detail": "unknown playbook id"}, status_code=404)
+        return JSONResponse({"detail": "That race plan is gone."}, status_code=404)
     from fastapi.responses import Response
     return Response(content=raw, media_type="application/json", headers={
         "Content-Disposition": f'attachment; filename="{pid}.json"'})
@@ -1716,7 +1716,7 @@ async def retro_ingest(body: dict):
     try:
         return await run_in_threadpool(retro.ingest_race, rid)
     except Exception as exc:
-        return JSONResponse({"detail": f"retro ingest failed: {exc}"}, status_code=500)
+        return JSONResponse({"detail": f"Couldn't get the race: {exc}"}, status_code=500)
 
 
 @app.post("/api/retro/upload")
@@ -1795,7 +1795,7 @@ async def retro_report(race_id: str):
     try:
         return await run_in_threadpool(retro.report, race_id)
     except Exception as exc:
-        return JSONResponse({"detail": f"retro report failed: {exc}"}, status_code=500)
+        return JSONResponse({"detail": f"Couldn't make the report: {exc}"}, status_code=500)
 
 
 @app.post("/api/retro/polars")
@@ -1810,7 +1810,7 @@ async def retro_polars(body: dict):
         return await run_in_threadpool(retro.match_polars, rid, b.get("country") or None,
                                        b.get("def_race_id") or None)
     except Exception as exc:
-        return JSONResponse({"detail": f"retro polar match failed: {exc}"}, status_code=500)
+        return JSONResponse({"detail": f"Couldn't find ORC speeds: {exc}"}, status_code=500)
 
 
 # ---- Debrief: ACTUAL boat-track ingestion (GPX upload / our boat off the race's tracker) → helm-vs-optimal scoring ---
@@ -2369,7 +2369,7 @@ async def deploy_lock_in(body: dict):
         return JSONResponse({"detail": why}, status_code=409)
     state = deploy.lock_in(race_id, playbook_id)
     if state is None:
-        return JSONResponse({"detail": "playbook not found for this race"}, status_code=404)
+        return JSONResponse({"detail": "No race plan for this race."}, status_code=404)
     return {"locked_in": True, "lock_in": state}
 
 

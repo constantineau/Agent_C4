@@ -77,7 +77,7 @@ RESCORE = "Old scores cleared. Score the fleet again."
 BUSY = "Scoring is running. Upload after it ends."
 STALE_POLARS = "The fleet was imported again while matching. Nothing more saved. Find ORC polars again."
 STALE = "The fleet was imported again while scoring. Nothing more saved. Score the fleet again."
-BATCH_BUSY = "A fleet batch or the router check is running. Try after it ends."
+BATCH_BUSY = "A fleet review or Route vs real races is running. Try after it ends."
 
 
 def ingest_file(race_id: str, files, definition=None) -> dict:
@@ -227,7 +227,7 @@ def run_fleet_held(race_id: str, def_race_id: str = None, course_id: str = None,
         return {"ok": False, "note": f"Race {def_race_id!r} isn't in the library."}
     race = rs.get_race(race_id)
     if not race:
-        return {"ok": False, "note": "race not ingested yet"}
+        return {"ok": False, "note": "Race not read yet."}
     marks, _skipped, course_id = race_def.course_to_marks(d, course_id or default_course(d))
     if len(marks) < 2:
         return {"ok": False, "note": NO_COURSE}
@@ -476,7 +476,7 @@ def match_polars(race_id: str, country=None, def_race_id: str = None) -> dict:
     stamp = (rs.get_race(race_id) or {}).get("ingested_at")
     entries = rs.get_entries(race_id)
     if not entries:
-        return {"ok": False, "note": "race not ingested yet — run ingest first"}
+        return {"ok": False, "note": "Race not read yet. Get the race first."}
     definition = None
     if def_race_id:
         from . import store

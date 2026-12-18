@@ -39,7 +39,7 @@ router = APIRouter()
 
 CHANGED = "The chart changed since you opened it. Reload, then edit again."
 NOT_SAVED = "Save the chart first, then lock it."
-LOCK_CHANGED = "Sail chart lock changed since this playbook. Build it again."
+LOCK_CHANGED = "Sail chart lock changed since this race plan. Build it again."
 
 
 def race_lock(definition, boat_id=None):

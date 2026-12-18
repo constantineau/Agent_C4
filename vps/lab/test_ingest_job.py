@@ -132,7 +132,7 @@ check("result.detail is the plain message", st.get("state") == "done" and st["re
 print("a Lab restart mid-job: the id is unknown → 'interrupted', not a spinner")
 st = asyncio.run(main.ingest_run_status("deadbeef0000"))
 check("plain interrupted message", st == {"state": "error", "job_id": "deadbeef0000",
-                                          "error": "Ingest was interrupted. Run it again."})
+                                          "error": "Reading stopped. Run it again."})
 
 print("one ingest at a time: a second start is refused plainly")
 GATE.clear()
@@ -141,7 +141,7 @@ _sleep(0.3)
 r2 = asyncio.run(main.ingest_run({"urls": ["https://x.org/nor.pdf"]}))
 body = json.loads(r2.body) if hasattr(r2, "body") else {}
 check("409 + plain busy message", getattr(r2, "status_code", 0) == 409
-      and body.get("detail", "").startswith("Another ingest is already running"))
+      and body.get("detail", "").startswith("Already reading another race"))
 check("the first job is still the one reported", asyncio.run(
     main.ingest_run_status(r1["job_id"])).get("state") == "running")
 GATE.set()

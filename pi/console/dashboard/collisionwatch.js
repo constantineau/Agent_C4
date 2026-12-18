@@ -78,11 +78,11 @@
      clock may differ), by noticing when the held result last changed. */
   function offReason(coach, st, nowMs) {
     const since = st.lastOkMs != null ? st.lastOkMs : st.startMs;
-    if (nowMs - since > OFFLINE_MS) return "copilot offline";
+    if (nowMs - since > OFFLINE_MS) return "Boat Agent offline";
     if (!coach) return null;                       // first minute after load: still connecting
-    if (coach.enabled === false || coach.running === false) return "copilot stopped";
+    if (coach.enabled === false || coach.running === false) return "Boat Agent stopped";
     const iv = Math.max(10, Number(coach.interval_s) || 30) * 1000;
-    if (st.lastChangeMs != null && nowMs - st.lastChangeMs > STALL_TICKS * iv + STALL_SLACK_MS) return "copilot stalled";
+    if (st.lastChangeMs != null && nowMs - st.lastChangeMs > STALL_TICKS * iv + STALL_SLACK_MS) return "Boat Agent stalled";
     return null;
   }
 

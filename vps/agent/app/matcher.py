@@ -518,7 +518,7 @@ def get_plays(route=None):
     plays = bundle.get("plays") or []
     if not plays:
         return {"available": False,
-                "note": "Gameplan has no plays. Rebuild it in the Lab."}
+                "note": "Gameplan has no what-ifs. Rebuild it in the Lab."}
     now = time.time()
     signals = gather(route)
     out = [_evaluate(p, signals, now) for p in plays]
@@ -539,4 +539,4 @@ def get_plays(route=None):
             "based": ["get_deviation", "get_drift", "get_tactics", "get_fatigue", "sail_state",
                       "get_buoys"],
             "conf": "engine",
-            "disclaimer": "An armed play is a pointer, not an order. The crew decides."}
+            "disclaimer": "A ready what-if is a pointer, not an order. The crew decides."}

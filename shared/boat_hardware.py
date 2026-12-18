@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 
-NO_ORIN = "No Orin on this boat."
+NO_ORIN = "No GPU on this boat."
 NO_PLOTTER = "No plotter on this boat. Not sent."
 NO_PRIORITY = "No sensor priority set for this boat. Each reading uses the freshest source."
 

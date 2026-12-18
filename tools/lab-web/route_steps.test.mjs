@@ -48,7 +48,7 @@ test("one table row per step, with the columns the crew asked for", () => {
   const { rsSection } = lab({});
   const html = rsSection({ steps: STEPS });
   assert.equal((html.match(/class="legrow rs-row"/g) || []).length, 3);
-  for (const h of ["Time", "Hdg", "TWS", "TWD", "TWA", "BSP", "SOG", "Sail", "Tack", "Current", "Waves", "Conf"])
+  for (const h of ["Time", "Hdg", "TWS", "TWD", "TWA", "BSP", "SOG", "Sail", "Tack", "Current", "Waves", "Forecasts agree"])
     assert.ok(html.includes(`<th>${h}</th>`), h);
   assert.ok(html.includes("12:00Z") && html.includes("0.4 kn → 90°") && html.includes("0.8 m"));
   assert.ok(html.includes("Steps (3)") && html.includes("rsExportCsv()"));

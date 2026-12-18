@@ -290,6 +290,9 @@ tr.needrow { background: var(--watch-fill); }
 .tackbadge { color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .peelbadge { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--fs-sm); }
 .opt-models { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 10px; }
+/* a model name with its plain name small underneath: as wide as before, two short lines */
+.opt-models .mdl { display: inline-flex; flex-direction: column; line-height: 1.15; }
+.opt-models .mdl small { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
 .optchk { font-size: var(--fs-sm); color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
 #optRun { padding: 9px 18px; border: none; border-radius: 8px; background: var(--accent);
   color: var(--ink-on-accent); font-weight: 700; cursor: pointer; }
@@ -454,6 +457,9 @@ tr.winrow { background: var(--ok-fill); font-weight: 600; }
 .req-l1 { display: flex; align-items: center; gap: 8px; }
 .req-l1 input.ein { flex: 1; }
 .req-l2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 5px; font-size: var(--fs-sm); color: var(--muted); }
+/* the detail boxes give way first, so "must do" stays beside its tick at laptop width */
+.req-l2 input.ein { flex: 1 1 0; min-width: 6em; }
+.req-l2 .echk { white-space: nowrap; }
 .req-l2 select { font-size: var(--fs-sm); padding: 3px 5px; background: var(--panel); color: var(--ink);
   border: 1px solid var(--line); border-radius: 6px; }
 .req-chk input, .req-flag input { transform: scale(1.05); }
