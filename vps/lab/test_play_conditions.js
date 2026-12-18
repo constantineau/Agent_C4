@@ -1,5 +1,6 @@
 // Jargon pass (#546 review): a what-if's start condition reads as a sentence, and a signed signal
-// keeps its direction for every sign / operator combination (time_behind_min <= -60 is AHEAD).
+// keeps its direction for every sign / operator combination (time_behind_min <= -60 is AHEAD), and
+// a threshold on the far side says it also lets in the whole near side (>= -5: "…, or behind").
 // Run: node vps/lab/test_play_conditions.js  (CI: tools/ci/run.sh node_area)
 "use strict";
 const fs = require("fs");
@@ -29,14 +30,19 @@ const TABLE = [
   // [predicate, the sentence]
   [P("time_behind_min", "<=", -60), "60 min+ ahead of the plan"],
   [P("time_behind_min", ">=", 45, 45), "45 min+ behind the plan for 45 min"],
-  [P("time_behind_min", ">=", -5), "no more than 5 min ahead of the plan"],
-  [P("time_behind_min", "<=", 10), "no more than 10 min behind the plan"],
+  [P("time_behind_min", ">=", -5), "at most 5 min ahead of the plan, or behind"],
+  [P("time_behind_min", "<=", 10), "at most 10 min behind the plan, or ahead"],
+  [P("time_behind_min", ">", -5), "under 5 min ahead of the plan, or behind"],
+  [P("time_behind_min", "<", 10), "under 10 min behind the plan, or ahead"],
+  [P("time_behind_min", ">=", 0), "level or behind the plan"],
+  [P("time_behind_min", "<", 0), "ahead of the plan"],
   [P("time_behind_min", "<", -30), "30 min or more ahead of the plan"],
   [P("time_behind_min", ">", 30), "30 min or more behind the plan"],
   [P("drift_twd_signed_deg", ">=", 12, 20), "wind shifted 12°+ right of the forecast for 20 min"],
   [P("drift_twd_signed_deg", "<=", -12, 20), "wind shifted 12°+ left of the forecast for 20 min"],
-  [P("drift_twd_signed_deg", ">=", -8), "wind shifted no more than 8° left of the forecast"],
-  [P("drift_twd_signed_deg", "<=", 8), "wind shifted no more than 8° right of the forecast"],
+  [P("drift_twd_signed_deg", ">=", -8), "wind shifted at most 8° left of the forecast, or right"],
+  [P("drift_twd_signed_deg", "<=", 8), "wind shifted at most 8° right of the forecast, or left"],
+  [P("drift_tws_kn", ">=", -2), "at most 2 kn less wind than forecast, or more"],
   [P("drift_tws_kn", ">=", 1.8, 20), "1.8 kn+ more wind than forecast for 20 min"],
   [P("drift_tws_kn", "<=", -1.8, 20), "1.8 kn+ less wind than forecast for 20 min"],
   [P("upcourse_twd_shift_deg", ">=", 10), "wind up the course shifted 10°+ right"],

@@ -73,7 +73,7 @@ test("the summary says what was found and what was left out", () => {
 test("a proposal shows its evidence and Accept / Reject", () => {
   const f = lab();
   assert.deepEqual(plain(f.sclEvidence(PROP)),
-    ["J3: 5 stretches, 10 min, 100% of polar", "J2: 4 stretches, 8 min, 94% of polar"]);
+    ["J3: 5 stretches, 10 min, boat speed vs polar 100%", "J2: 4 stretches, 8 min, boat speed vs polar 94%"]);
   const h = f.sclProposalHtml(PROP, 7, false);
   assert.match(h, /Move J2\/J3 from 14 to 12 kn/);
   assert.match(h, /sclDecide\(7,'accept'\)/);

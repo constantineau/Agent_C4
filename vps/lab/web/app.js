@@ -2696,22 +2696,25 @@ const PLAY_KIND = { external: "weather", internal: "on board" };
 // [value at least / more, value at most / less] for an unsigned amount
 const PRED_CMP = { ">=": "at least", ">": "over", "<=": "at most", "<": "under", "==": "exactly" };
 // a signed amount: pos / neg = what + and − mean ("behind the plan" / "ahead of the plan")
-function pbSigned(v, op, unit, pos, neg) {
+// posS / negS: the short word for each side ("behind" / "ahead"), for a threshold that also lets
+// in the whole other side: `>= -5` is "at most 5 min ahead of the plan, or behind".
+function pbSigned(v, op, unit, pos, neg, posS, negS) {
   const a = Math.abs(v), up = op === ">=" || op === ">", strict = op === ">" || op === "<";
   if (op === "==") return `exactly ${a}${unit} ${v >= 0 ? pos : neg}`;
-  if (v === 0) return `${up ? "" : "not "}${pos}`.trim();          // >= 0: on that side at all
+  if (v === 0) return `${strict ? "" : "level or "}${up ? pos : neg}`;   // >= 0: level or that side
   if (up === v > 0) return `${a}${unit}${strict ? " or more" : "+"} ${v > 0 ? pos : neg}`;
-  return `no more than ${a}${unit} ${v > 0 ? pos : neg}`;           // e.g. >= -5: at most 5 ahead
+  // the threshold is on the far side: everything on the near side matches too
+  return `${strict ? "under" : "at most"} ${a}${unit} ${v > 0 ? pos : neg}, or ${v > 0 ? negS : posS}`;
 }
 function pbPredText(x) {
   const v = Number(x.value), a = Math.abs(v), cmp = PRED_CMP[x.op] || x.op;
   const hold = x.sustain_min ? ` for ${x.sustain_min} min` : "";
   switch (x.signal) {
-    case "drift_twd_signed_deg": return `wind shifted ${pbSigned(v, x.op, "°", "right of the forecast", "left of the forecast")}${hold}`;
-    case "upcourse_twd_shift_deg": return `wind up the course shifted ${pbSigned(v, x.op, "°", "right", "left")}${hold}`;
-    case "drift_tws_kn": return `${pbSigned(v, x.op, " kn", "more wind than forecast", "less wind than forecast")}${hold}`;
-    case "upcourse_tws_delta_kn": return `${pbSigned(v, x.op, " kn", "more wind up the course", "less wind up the course")}${hold}`;
-    case "time_behind_min": return `${pbSigned(v, x.op, " min", "behind the plan", "ahead of the plan")}${hold}`;
+    case "drift_twd_signed_deg": return `wind shifted ${pbSigned(v, x.op, "°", "right of the forecast", "left of the forecast", "right", "left")}${hold}`;
+    case "upcourse_twd_shift_deg": return `wind up the course shifted ${pbSigned(v, x.op, "°", "right", "left", "right", "left")}${hold}`;
+    case "drift_tws_kn": return `${pbSigned(v, x.op, " kn", "more wind than forecast", "less wind than forecast", "more", "less")}${hold}`;
+    case "upcourse_tws_delta_kn": return `${pbSigned(v, x.op, " kn", "more wind up the course", "less wind up the course", "more", "less")}${hold}`;
+    case "time_behind_min": return `${pbSigned(v, x.op, " min", "behind the plan", "ahead of the plan", "behind", "ahead")}${hold}`;
     case "shift_persistent": return x.value ? "the shift holds" : "the shift doesn't hold";
     case "polar_pct": return `boat speed ${cmp} ${a}% of polar${hold}`;
     case "xte_nm": return `${cmp} ${a} nm off the route${hold}`;
@@ -2763,7 +2766,7 @@ function safetyPanel(s, what, ctx) {
   const at = `data-race="${esc((ctx && ctx.race) || "")}" data-course="${esc((ctx && ctx.course) || "")}" data-what="${esc(what)}"`;
   const click = (remove) => `onclick="chartOverride(this.dataset.mark, ${remove}, this.dataset.race, this.dataset.course, this.dataset.what, this)"`;
   const done = new Set((s.overrides || []).map((o) => o.mark));
-  const ov = (s.overrides || []).map((o) => `<li>${esc(o.mark)}: chart fixed by hand${o.by && o.by !== "Lab" ? " by " + esc(o.by) : ""}${o.at ? ", " + esc(new Date(o.at * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : ""}.${o.why ? " " + esc(o.why) : ""}
+  const ov = (s.overrides || []).map((o) => `<li>${esc(o.mark)}: overridden, route allowed through this area${o.by && o.by !== "Lab" ? " by " + esc(o.by) : ""}${o.at ? ", " + esc(new Date(o.at * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : ""}.${o.why ? " " + esc(o.why) : ""}
       <button class="mini" data-mark="${esc(o.mark)}" ${at} ${click(true)}>Remove</button></li>`).join("");
   // Cole on #242: no ENC depths (Canada) never fails a route; those legs are named here
   const notes = (s.notes || []).map((n) => `<div class="pill warn" style="display:block;margin-top:6px;text-align:left">
@@ -2775,7 +2778,7 @@ function safetyPanel(s, what, ctx) {
   return `<div class="pill bad" style="display:block;margin-top:8px;text-align:left">
     <b>⛔ Route checks failed. No lock, no send to the boat, no GPX${what === "route" ? " from this route" : ""}.</b>
     <ul style="margin:4px 0 0 16px;padding:0">${items}</ul>
-    ${ov ? `<div class="fw-400 mt-4">Fixed by hand:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
+    ${ov ? `<div class="fw-400 mt-4">Overrides:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
 }
 
 // One click (#325): save (or remove) the override, then route again. `what` = which result the button
@@ -2891,7 +2894,7 @@ function pbSigBox(b) {
   const pid = Pb.frozenId || "";        // the server's id (race, course, content digest: #249)
   return `<div class="pb-sig">
     <span class="pill ok">🔒 Locked</span>
-    <span class="t-sm muted">New version. Send it from <a href="#deploy">Lock in &amp; send to boat</a>.</span>
+    <span class="t-sm muted">New version locked. In <a href="#deploy">Lock in &amp; send to boat</a>, pick it (Use this one), then send. Until then, Send sends the version in use.</span>
     <button class="mini" onclick="downloadPlaybook('${esc(pid)}')">Download race plan</button>
     <button class="mini" onclick="downloadPlaybookGpx('${esc(pid)}')" title="Marks, route and options for the chartplotter. Load it with ActiveCaptain or a memory card.">⤓ GPX for chartplotter</button>
   </div>`;

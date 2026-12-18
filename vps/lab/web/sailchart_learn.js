@@ -34,7 +34,7 @@ function sclSummary(d) {
 function sclEvidence(p) {
   const ev = (p && p.proposal && p.proposal.evidence) || {};
   return ((p && p.proposal && p.proposal.sails) || []).filter((s) => ev[s]).map((s) =>
-    `${s}: ${ev[s].n} stretches, ${sclDur(ev[s].seconds)}${ev[s].pct != null ? `, ${Math.round(ev[s].pct)}% of polar` : ""}`);
+    `${s}: ${ev[s].n} stretches, ${sclDur(ev[s].seconds)}${ev[s].pct != null ? `, boat speed vs polar ${Math.round(ev[s].pct)}%` : ""}`);
 }
 // what Accept would do to each sail, in words: ["J3: 4 cells added", "J2: 4 cells removed"]
 function sclChangeLines(p) {

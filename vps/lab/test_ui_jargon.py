@@ -265,7 +265,8 @@ SHOWN_KEYS = {"message", "msg", "note", "notes", "error", "detail", "summary", "
               "hint", "warning", "warnings", "reason", "label", "title", "text", "headline",
               "explain", "explanation", "status_text", "advice", "help", "caption", "blurb",
               "problem", "problems", "issues", "missing", "tip", "what", "say", "narrative",
-              "tactics_note", "lock_note", "lock_problem", "headline", "fix", "reason_text"}
+              "tactics_note", "lock_note", "lock_problem", "headline", "fix", "reason_text",
+              "assessment", "key_lesson", "proposed_learnings", "brain_edit", "boat_model_note"}
 PROMPTISH = r"CHILD|SCRIPT|PROMPT|SYSTEM|SQL|QUERY|SCHEMA|INSTRUCT|TOOL|_RE$|PATTERN|FMT|URL|PATH|HEADER|UA$|AGENT"
 LOG_FUNCS = {"print", "debug", "info", "warning", "error", "exception", "critical", "log"}
 

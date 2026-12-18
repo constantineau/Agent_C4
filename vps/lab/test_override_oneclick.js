@@ -53,7 +53,7 @@ h = panel([{ code: "blocked", mark: "W", text: "W is on land." }], [{ mark: "W",
 check("already overridden: no second Override, a Remove", !/>Use anyway</.test(h) && />Remove</.test(h) &&
   /chartOverride\(this\.dataset\.mark, true,/.test(h));
 check("...the record says overridden and when, no 'by Lab', no blank reason",
-  /W: chart fixed by hand, 2026-11-11 \d\d:\d\dZ\./.test(h) && !/by Lab/.test(h));
+  /W: overridden, route allowed through this area, 2026-11-11 \d\d:\d\dZ\./.test(h) && !/by Lab/.test(h));
 
 console.log("One click: no prompts, no confirm, no alert");
 const calls = { prompt: 0, confirm: 0, alert: 0, posts: [], runs: 0, synced: null };

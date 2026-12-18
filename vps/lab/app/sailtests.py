@@ -462,7 +462,7 @@ def _boundary(b, s1, s2, band_rows, ras):
     own = sorted({ti for ti, ai in ras.get(win, set()) if a_lo <= ai <= a_hi})
     n = ew["n"] + el["n"]
     ev = (f"{n} stretches, {win} {abs(kn):.1f} kn faster "
-          f"({ew['pct']:.0f}% vs {el['pct']:.0f}% of polar).")
+          f"(boat speed vs polar {ew['pct']:.0f}% vs {el['pct']:.0f}%).")
     if own and len(_runs(rows_add)) == 1 and own[0] == rows_add[-1] + 1:
         lighter, heavier = lose, win                  # the winner moves down in wind
         text = (f"Move {lighter}/{heavier} from {_f(T_EDGES[own[0]])} to {_f(t_lo)} kn "
@@ -514,7 +514,7 @@ def _outside(b, sail, rows, band_rows, ras, claimed, usual=None):
         lo, hi = _band_range(b)
         t_lo, t_hi = T_EDGES[r0], T_EDGES[r1 + 1]
         text = (f"Add {sail} at {_f(t_lo)}–{_f(t_hi)} kn, {_f(lo)}–{_f(hi)}°: sailed there, "
-                f"outside its shape, {ev['n']} stretches at {ev['pct']:.0f}% of polar.")
+                f"outside its shape, {ev['n']} stretches, boat speed vs polar {ev['pct']:.0f}%.")
         out.append({"key": f"outside:{sail}:{_f(lo)}-{_f(hi)}:{_f(t_lo)}-{_f(t_hi)}",
                     "kind": "outside", "text": text, "sails": [sail], "band": [lo, hi],
                     "tws": [t_lo, t_hi], "n": ev["n"], "evidence": {sail: ev},
