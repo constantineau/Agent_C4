@@ -149,7 +149,7 @@ check("the undo hits the race it saved, not one switched to meanwhile",
       "const checked = Lab.checked" in tick and "Lab.checked[id] = true" not in tick.split("catch")[1])
 check("one tick saves at a time (a failed one undoes exactly)",
       "if (Lab.checkSaving)" in tick and "finally { Lab.checkSaving = false; }" in tick)
-check("activate checks res.ok", "res.ok" in lock and "Couldn't activate" in lock)
+check("activate checks res.ok", "res.ok" in lock and "Couldn't pick it" in lock)
 check("route poll sends its job_id", '"/api/optimize/status?job_id="' in js)
 check("playbook poll sends its job_id", '"/api/playbook/synthesize/status?job_id="' in js)
 

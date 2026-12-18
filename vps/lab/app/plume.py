@@ -543,7 +543,7 @@ def run_once(on_progress=None, do_push=None, now=None):
                if do_push is None else do_push)
     spec = resolve_target(t_now)
     if not spec:
-        return {"ok": False, "note": "no target — lock in + push a race, or set a plume target"}
+        return {"ok": False, "note": "No race to follow. Send a race to the boat, or pick one to follow."}
     rs = race_start_of(spec)
 
     def paused_out():

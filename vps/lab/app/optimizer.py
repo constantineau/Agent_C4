@@ -20,6 +20,7 @@ import os
 import time
 
 from shared import race_def
+from shared.windphrase import agree_word
 from shared import route_limits as RL
 from shared import laylines as LL
 from shared import polar as SPOL
@@ -2775,7 +2776,7 @@ SAFE_SIDE = "Route leaves {mark} on the wrong side."
 SAFE_BLOCKED_FIXED = "{mark} is in a race zone, by an island or off the chart."
 # what to click, beside each problem (#325): the Lab shows it under the problem; Freeze, Lock-in,
 # Deploy and GPX refusals say it too (routesafety.refusal)
-FIX_OVERRIDE = "Chart wrong? Click Override."
+FIX_OVERRIDE = "Chart wrong? Click Use anyway."
 FIX_MOVE = "Move it in Course & Marks."
 FIX_RERUN = "Run it again."
 FIX_AVOID = "Tick Avoid land & zones and run again."
@@ -3341,7 +3342,7 @@ def briefing(result: dict, race_name: str = "") -> str:
         w = l["wind"] or {}
         lines.append(f"• To {l['to']}: {l['leg_minutes']} min, {l['point_of_sail'] or '?'}, "
                      f"{l['tacks']} tacks; wind {w.get('tws','?')} kts @ {w.get('twd','?')}° "
-                     f"(conf {w.get('confidence','?')}).")
+                     f"(forecasts agree: {agree_word(w.get('confidence'))}).")
     if result.get("skipped_marks"):
         lines.append("")
         lines.append("Marks skipped (no coordinates — review): " + ", ".join(result["skipped_marks"]))

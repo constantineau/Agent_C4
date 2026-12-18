@@ -146,7 +146,7 @@ def fleet_tracks(definition, race_id, t0=None, t1=None, own_name=None):
             keys.append(k)
     rid = next((k for k in keys if rs.get_race(k)), None)
     if not rid:
-        return {"boats": [], "note": "No fleet loaded. Load it in Fleet retro below."}
+        return {"boats": [], "note": "No fleet loaded. Load it in Fleet review below."}
     boats_out = []
     entries = rs.get_entries(rid)
     have = rs.teams_with_tracks(rid)

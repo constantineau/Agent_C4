@@ -797,7 +797,7 @@ def test_fleet_ratings_say_which_number():
     assert res.get("ok") and res.get("matched") == 1
     head = {k: v for k, v in res.items() if k != "entries"}
     assert re.search(r"offshore|generic|no (known|race)|column unknown", json.dumps(head).lower()), head
-    assert res["note"] == "Rating column unknown: pick one", head
+    assert res["note"] == "Rating not known: pick one", head
     assert res["entries"][0].get("rating") is None, res["entries"]   # no guessed offshore number
 
 

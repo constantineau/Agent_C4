@@ -133,3 +133,13 @@ def describe_drift(ref_twd, now_twd, *, tws_change_kn=None, leg=None, pos=None) 
     if fav:
         base += f" — would favour the {fav}"
     return base
+
+
+def agree_word(conf):
+    """A 0-1 forecast agreement (route / leg confidence) as a plain word: high, some or low.
+    The Lab shows the same three words (app.js agreeWord); '?' when there is no number."""
+    try:
+        c = float(conf)
+    except (TypeError, ValueError):
+        return "?"
+    return "high" if c >= 0.6 else "some" if c >= 0.4 else "low"

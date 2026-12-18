@@ -37,6 +37,13 @@ from shared import sail_vocab
 from shared import chart_route as CR
 from shared import sail_chart as SC
 from shared import race_def
+from shared.windphrase import agree_word
+
+# What the model writes is read by the crew (jargon pass): the Lab's own plain words, in its text too.
+PLAIN_WORDS_PROMPT = ("PLAIN WORDS: the crew reads this. Say 'race plan', not 'playbook'; 'what-if', not "
+               "'play'; 'locked', not 'frozen'; 'forecasts agree' (high / some / low), not "
+               "'confidence' or a 0-1 number; 'forecast', not 'scenario' or 'model'. Never print a "
+               "field name.")
 from . import forecast_ref
 from . import jobs
 from . import llm as lab_llm
@@ -135,7 +142,7 @@ def _deterministic_synthesis(playbook: dict, definition, course_id):
     syn = {}
     for v in variants:
         side, label = v["side"], v["label"]
-        models = ", ".join(m.upper() for m in v.get("supported_by", [])) or "the blended field"
+        models = ", ".join(m.upper() for m in v.get("supported_by", [])) or "the mixed forecast"
         share = int(round((v.get("share") or 0) * 100))
         hrs = v.get("total_hours")
         rng = v.get("hours_range")
@@ -143,12 +150,12 @@ def _deterministic_synthesis(playbook: dict, definition, course_id):
         if best_h is not None and hrs is not None:
             cost = round((hrs - best_h) * 60)
         syn[side] = {
-            "summary": f"{label}: {models} back it ({share}% of scenarios), ~{hrs} h.",
-            "rationale": (f"{models} favor committing {side} off the line. Representative route "
-                          f"~{hrs} h" + (f" (scenario spread {rng[0]}–{rng[1]} h)" if rng else "")
-                          + f", route confidence {v.get('route_confidence')}."),
+            "summary": f"{label}: {models} back it ({share}% of forecasts), ~{hrs} h.",
+            "rationale": (f"{models} favor committing {side} off the line. Typical route "
+                          f"~{hrs} h" + (f" (forecasts range {rng[0]}–{rng[1]} h)" if rng else "")
+                          + f", forecasts agree: {agree_word(v.get('route_confidence'))}."),
             "tradeoffs": (f"If you commit {side} and the wind ends up favoring the {_OPP[side]}, you "
-                          f"give up roughly the {round(spread)} min decision spread across the side "
+                          f"give up roughly {round(spread)} min, the gap between the side "
                           "options." if spread else
                           f"Low stakes here — the side options finish within a few minutes; commit "
                           f"{side} for the cleaner lane."),
@@ -218,6 +225,7 @@ def _opus_synthesis(playbook: dict, definition, course_id, race_name):
         "Then pick `recommended` (the default to start on — normally the highest-agreement variant) "
         "and build a `decision_tree`: an ordered list the crew follows from the gun — the start "
         "default, then observe→switch branches. Be specific, concise, no preamble.\n"
+        + PLAIN_WORDS_PROMPT + "\n"
         f"Return STRICT JSON only, no markdown, with keys: headline (str), recommended (one of "
         f"{ids}), variants (object keyed by the variant id, each {{summary,rationale,tradeoffs,"
         "what_flips_it}}), decision_tree (list of {observe,action,variant}). variant ids in "
@@ -616,6 +624,7 @@ def _play_synthesis(plays_in, corridor, profile, race_name):
         "scenario has passed / reversed — hand back to the nominal). WIND LANGUAGE: never "
         "'veer'/'back' — say RIGHT/LEFT with degrees (baseline → new). Do NOT invent numbers "
         "beyond the provided params/divergences.\n"
+        + PLAIN_WORDS_PROMPT + "\n"
         f"Course context: corridor verdict = {corridor.get('verdict')} ({corridor.get('note')}); "
         f"point-of-sail profile = {profile}.\n"
         "Return STRICT JSON only: an object keyed by play id, each value "

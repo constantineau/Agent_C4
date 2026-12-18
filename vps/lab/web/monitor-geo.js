@@ -37,14 +37,14 @@ const MonGeo = (function () {
     return { hull, cog, cogDim, headingFresh, headingRef: own.heading_ref || null };
   }
 
-  // Short text for heading: "HDG 339°T", "HDG 339°M", "HDG 339° (old)", "HDG ?".
+  // Short text for heading: "Heading 339°T", "Heading 339°M", "Heading 339° (old)", "Heading ?".
   function headingText(own) {
     own = own || {};
-    if (typeof own.heading !== "number") return "HDG ?";
+    if (typeof own.heading !== "number") return "Heading ?";
     const s = ownSymbol(own);
     const ref = own.heading_ref === "true" ? "T" : own.heading_ref === "magnetic" ? "M" : "";
     const old = typeof own.heading_age_s === "number" && !s.headingFresh;
-    return `HDG ${Math.round(own.heading)}°${ref}${old ? " (old)" : ""}`;
+    return `Heading ${Math.round(own.heading)}°${ref}${old ? " (old)" : ""}`;
   }
 
   function distNm(a, b) {

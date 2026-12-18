@@ -286,8 +286,8 @@ const Replay = (function () {
       if (!S.chans.length) S.chans = have.slice(0, 3);
     } else if (!S.chans) S.chans = [];
     const note = ch && ch.note ? `<span class="t-sm muted">${esc(ch.note)}</span>` : "";
-    node.querySelector(".rp-chans").innerHTML = S.chBusy && !ch ? '<span class="muted">Loading channels…</span>'
-      : (ch && !ch.available ? `<span class="muted">${esc(ch.note || "No channels.")}</span>`
+    node.querySelector(".rp-chans").innerHTML = S.chBusy && !ch ? '<span class="muted">Loading the data…</span>'
+      : (ch && !ch.available ? `<span class="muted">${esc(ch.note || "No data.")}</span>`
       : Object.keys(C.LABELS).filter((c) => have.includes(c)).map((c) =>
           `<label class="mv-chk"><input type="checkbox" ${S.chans.includes(c) ? "checked" : ""} onchange="Replay.chan('${c}', this.checked)"> ${C.LABELS[c]}</label>`).join("") + " " + note);
     sizeChart();
@@ -338,7 +338,7 @@ const Replay = (function () {
     const head = (lbl, st) => `${lbl} <span class="fw-400 muted">${C.fmtClock(st.start)} · ${C.fmtDur(st.seconds)}${st.left_out ? ` · ${st.left_out} left out` : ""}</span>`;
     const okLen = a.seconds >= TEST_MIN && a.seconds <= TEST_MAX;
     const coarse = a.coarse || (b && b.coarse)
-      ? `<div class="t-sm muted">Few samples at ${S.ch.step_s} s each. Zoom to markers for finer data.</div>` : "";
+      ? `<div class="t-sm muted">Few readings (${S.ch.step_s} s apart). Zoom to markers for finer data.</div>` : "";
     el.innerHTML = `<table class="fleet-tbl rp-stbl"><thead><tr><th></th><th>${head("A", a)}</th>${b ? `<th>${head("B", b)}</th><th>B − A</th>` : ""}</tr></thead><tbody>${rows}</tbody></table>${coarse}
       <div class="mt-6 opt-controls">
         <input id="rpTestName" placeholder="Test name, e.g. port, new jib" style="width:240px" maxlength="80">
@@ -375,7 +375,7 @@ const Replay = (function () {
       S.view = r.available ? [a != null ? a : S.data.own.t0, b != null ? b : S.data.own.t1] : null;
     } catch (e) {
       if (!current()) return;
-      S.ch = { available: false, note: "Couldn't load the channels." };
+      S.ch = { available: false, note: "Couldn't load the data." };
     }
     S.chBusy = false;
     paintChans(); paintTools(); paintStats(); queueDraw();

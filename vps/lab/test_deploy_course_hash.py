@@ -137,7 +137,7 @@ posted.clear()
 res = D.push("r1")
 check("SI amendment after the freeze → refused before any post", posted == [] and res["refused"]
       and res["ok"] is False and res["steps"] == [])
-check("says why, plainly", res["detail"] == "Course changed since this playbook. Freeze a new one. Not sent.")
+check("says why, plainly", res["detail"] == "Course changed since this plan. Lock a new one. Not sent.")
 check("readiness says so before Push", D.readiness("r1")["lock_problem"] == D.PB_COURSE)
 RACE["r1"] = copy.deepcopy(BASE)
 

@@ -93,7 +93,7 @@ def test_course_column_follows_course():
     # a division the race doesn't list never inherits OUR course (A): no race-wide column → unknown
     en = fleetimport.enrich_from_orc([{"boat": "Il Mostro", "sail": "USA 60", "division": "Class E"}],
                                      country="USA", definition=d)
-    assert en["entries"][0]["rating"] is None and en["note"] == "Rating column unknown: pick one", en
+    assert en["entries"][0]["rating"] is None and en["note"] == "Rating not known: pick one", en
     # ...and with a race-wide column it gets that one
     d2 = dict(_race(course_columns=_PER_COURSE, rating_column="TMF_Inshore"), own={"division": "A"})
     en = fleetimport.enrich_from_orc([{"boat": "Il Mostro", "sail": "USA 60", "division": "Class E"}],
@@ -219,19 +219,19 @@ def test_missing_column_no_guess():
     en = fleetimport.enrich_from_orc(entries, country="USA", definition=_race())
     bysail = next(e for e in entries if e["boat"] == "Il Mostro")
     assert bysail.get("rating") is None and bysail["orc_gph"] == 500.0, bysail   # NOT TMF_Offshore
-    assert en["tot_col"] is None and en["note"] == "Rating column unknown: pick one", en
+    assert en["tot_col"] is None and en["note"] == "Rating not known: pick one", en
     assert "TMF_Offshore" in en["orc_columns"] and "GPH" not in en["orc_columns"], en
     # the same through the import (what the Fleet tab shows)
     out = fleetimport.import_fleet(_race(), source="both", country="USA")
-    assert out["rating_note"] == "Rating column unknown: pick one", out
+    assert out["rating_note"] == "Rating not known: pick one", out
     assert all(e.get("rating") is None for e in out["entries"]), out
     # a race with no definition at all is no different
     en = fleetimport.enrich_from_orc([{"boat": "Il Mostro", "sail": "USA 60"}], country="USA")
-    assert en["entries"][0].get("rating") is None and en["note"] == "Rating column unknown: pick one"
+    assert en["entries"][0].get("rating") is None and en["note"] == "Rating not known: pick one"
     # a race that already names a column still gets every cert column (the picker's Other list)
     en = fleetimport.enrich_from_orc(entries, country="USA", definition=_race(rating_column="TMF_Inshore"))
-    assert "TMF_Offshore" in en.get("orc_columns", []) and en.get("note") != "Rating column unknown: pick one", en
-    print("PASS missing_column: no column named → ratings empty, 'Rating column unknown: pick one'")
+    assert "TMF_Offshore" in en.get("orc_columns", []) and en.get("note") != "Rating not known: pick one", en
+    print("PASS missing_column: no column named → ratings empty, 'Rating not known: pick one'")
 
 
 def test_non_us_orc_race():
@@ -297,7 +297,7 @@ def test_candidates_use_race_column():
     r = fleetimport.candidates("Il Mostro", "USA 60", "USA", _race(rating_column="TMF_Inshore"))
     assert r["candidates"][0]["rating"] == 1.20 and r["tot_col"] == "TMF_Inshore", r
     r = fleetimport.candidates("Il Mostro", "USA 60", "USA", _race())
-    assert r["candidates"][0]["rating"] is None and r["note"] == "Rating column unknown: pick one", r
+    assert r["candidates"][0]["rating"] is None and r["note"] == "Rating not known: pick one", r
     print("PASS candidates: the find button reads the race's column too")
 
 

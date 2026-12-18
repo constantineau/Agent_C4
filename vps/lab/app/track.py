@@ -239,7 +239,7 @@ def fetch_yb_track(definition, boat_name=None):
     cfg = (definition or {}).get("tracker") or {}
     prov = (cfg.get("provider") or "").lower()
     if prov not in _YB_HOSTS:
-        return {"ok": False, "note": "no YB tracker configured for this race (tracker.provider)"}
+        return {"ok": False, "note": "No YB tracker set for this race. Set the tracker site in Fleet."}
     base, race = _yb_base(cfg)
     if not race:
         return {"ok": False, "note": "tracker has no race id (tracker.race)"}
