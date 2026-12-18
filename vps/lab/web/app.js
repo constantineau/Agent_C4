@@ -1943,7 +1943,7 @@ async function pickBoat(id) {
   if (!saved || !saved.ok) {                     // the server kept the old boat: say so, fill nothing
     await reloadBoats(() => !later());
     if (hadModel && !later()) {                  // the card goes back to the boat still active
-      try { const bm = await (await apiGet("/api/crossovers")).json(); if (!later()) bmLoaded(bm); }
+      try { const bm = await (await apiGet("/api/boat-model")).json(); if (!later()) bmLoaded(bm); }
       catch (e) { if (!later()) bmLoaded({ error: String(e) }); }
     }
     if (!later() && here()) { repaintBoatPage(); alert("Couldn't switch the boat. Try again."); }
@@ -1953,7 +1953,7 @@ async function pickBoat(id) {
   if (later()) return false;
   if (hadModel) {   // the card shows the new boat's model, not the old one's
     let bm;
-    try { bm = await (await apiGet("/api/crossovers")).json(); } catch (e) { bm = { error: String(e) }; }
+    try { bm = await (await apiGet("/api/boat-model")).json(); } catch (e) { bm = { error: String(e) }; }
     if (later()) return false;                   // never over a later pick's model
     bmLoaded(bm);
   }
@@ -2043,7 +2043,7 @@ function newBoatFromCert() {
         // edits (confirmLeave asks) and never with a failed fetch (the card keeps what it had)
         if (Opt.boatModel && await boatGuard()) {
           try {
-            const cr = await apiGet("/api/crossovers");
+            const cr = await apiGet("/api/boat-model");
             if (cr.ok) { bmLoaded(await cr.json()); repaintBoatPage(); }
           } catch (e) { /* keep the card as it was */ }
         }
@@ -2109,14 +2109,16 @@ function sailOfFamily(fam, m) {
 }
 const sailColor = (s) => SAIL_COLORS[s] || FAMILY_COLORS[sailFamily(s)] || "#8899a6";
 
-// The Sail settings card: the boat's sails, its main reef points and the polar grid. The sail choice
-// (which sail at which wind) is the Sail chart tab's (#501), the Lab's one sail chart.
+// The Sail settings card: the boat's sails, its sail chart (read only, #544), its main reef points
+// and the polar grid. Which sail at which wind is the Sail chart tab's (#501), the Lab's one sail
+// chart: the jib change-downs and Code 0 band are read off it, never edited here.
 function boatModelCard(m) {
   const inv = (m.inventory || []).map((s) => `<span class="sail sail-${esc(s)}">${esc(s)}</span>`).join(" ");
   return `<div class="card boatmodel">
     <h3>Boat model — sails and reefs</h3>
     <div class="t-sm mb-10 muted">Which sail to fly is in the <a href="#sailchart">Sail chart</a>. Source: ${esc(m.source || "—")}.</div>
     <div class="bm-inv">Sails: ${inv}</div>
+    ${typeof ChartSails !== "undefined" ? ChartSails.cardHtml(m, esc) : ""}
     ${renderSailConfig(m)}
     <div class="jib-edit bm-save">
       <button class="mini" onclick="bmSaveClick()">Save sail settings</button>
@@ -2127,9 +2129,8 @@ function boatModelCard(m) {
 }
 
 /* Mainsail reef points: a crew sail-config overlay the ORC cert can't express. They set the reef
-   calls (routing legs, the frozen bundle boat_model, the copilot digest); routing SPEED stays the
-   rated envelope. The Code 0 band and the jib change-downs are still read from the boat file by the
-   router (no locked sail chart), the playbook freeze and the copilot, but are no longer edited here. */
+   calls (routing legs, the frozen bundle boat_model, the Boat Agent's digest); routing SPEED stays
+   the rated envelope. The Code 0 band and the jib change-downs are read off the sail chart (#544). */
 function renderSailConfig(m) {
   const f = Opt.bmEdit || bmFormFrom(m);
   const kite = esc(sailOfFamily("asym", m) || "kite");    // the boat's own asym (#305)
@@ -2151,12 +2152,12 @@ function bmFormFrom(m) {
   const mr = (m && m.main_reefs) || {};
   return { r1: bmStr(mr.r1_tws_kn), slot: bmStr(mr.r1_a3_slot_tws_kn) };
 }
-// A fresh /api/crossovers: the new baseline. Unsaved edits (if any) are kept on top of it — but only
+// A fresh /api/boat-model: the new baseline. Unsaved edits (if any) are kept on top of it — but only
 // for the same boat; another boat's model starts clean (its thresholds are not this boat's edits).
 function bmLoaded(m) {
   const keep = bmDirty() && !!m && !!Opt.boatModel && m.boat_id === Opt.boatModel.boat_id;
   Opt.boatModel = m;
-  const f = m && m.crossovers ? bmFormFrom(m) : null;
+  const f = m && m.boat_id ? bmFormFrom(m) : null;
   Opt.bmClean = f ? JSON.stringify(f) : null;
   if (!keep) Opt.bmEdit = f;
 }
@@ -2165,7 +2166,7 @@ function bmDirty() { return !!(Opt.bmEdit && Opt.bmClean) && JSON.stringify(Opt.
 function bmDiscard() { Opt.bmEdit = Opt.bmClean ? JSON.parse(Opt.bmClean) : null; repaintBoatModel(); }
 function repaintBoatModel() {
   const el = document.querySelector(".card.boatmodel");
-  if (el && Opt.boatModel && Opt.boatModel.crossovers) el.outerHTML = boatModelCard(Opt.boatModel);
+  if (el && Opt.boatModel && Opt.boatModel.boat_id) el.outerHTML = boatModelCard(Opt.boatModel);
   syncDirty();
 }
 function bmMsg(t, bad) {
@@ -2215,8 +2216,8 @@ async function saveBoatModel() {
       return false;
     }
     let fresh = null;
-    try { fresh = await (await apiGet("/api/crossovers")).json(); } catch (e) {}
-    if (fresh && fresh.crossovers) {
+    try { fresh = await (await apiGet("/api/boat-model")).json(); } catch (e) {}
+    if (fresh && fresh.boat_id) {
       Opt.boatModel = fresh;   // the bars + chart redraw from what the server now has
       if (JSON.stringify(Opt.bmEdit) === sent) { Opt.bmEdit = bmFormFrom(fresh); Opt.bmClean = JSON.stringify(Opt.bmEdit); }
       else Opt.bmClean = sent;   // edited again while the save ran → those edits stay unsaved
@@ -5013,7 +5014,7 @@ async function renderLearnings() {
   const gen = Lab.learnGen = (Lab.learnGen || 0) + 1, late = () => gen !== Lab.learnGen;   // the last load wins
   try {
     await (typeof reloadBoatsSettled === "function" ? reloadBoatsSettled() : reloadBoats());
-    const bm = await (await apiGet("/api/crossovers")).json();
+    const bm = await (await apiGet("/api/boat-model")).json();
     const grid = await (await apiGet("/api/polars")).json();
     if (late()) return;                                    // an older boat's model never lands over a newer one
     bmLoaded(bm); Opt.polarGrid = grid;
@@ -5052,7 +5053,7 @@ async function learnSaveNotes() {
 function paintLearnings() {
   const ab = (Opt.boats || []).find((b) => b.boat_id === Opt.activeBoat) || {};
   const m = Opt.boatModel;
-  const card = (m && m.crossovers) ? boatModelCard(m) : `<div class="card"><div class="placeholder">Boat model unavailable.</div></div>`;
+  const card = (m && m.boat_id) ? boatModelCard(m) : `<div class="card"><div class="placeholder">Boat model unavailable.</div></div>`;
   const d = Lab.editDef || {};
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
@@ -5359,24 +5360,29 @@ function optObstacleNote(r) {
    polar diagram + tables, and the decision hook for what future optimizer runs sail on. Data is
    /api/polar/observed (app/obspolar.py): measured TWS/TWA/STW only, trust-gated, kite-gated —
    never GRIB, never the cert (the cert appears only as a dashed reference curve). */
-const Pol = { data: null, tws: null, config: "all", race: "all", split: "config",
+const Pol = { data: null, sails: [], tws: null, config: "all", race: "all", split: "config",
   busy: false, proposals: null, sources: null, use: null, msg: "", _maxV: null,
   rescore: null, rsJob: null, rsPoll: null, rsMsg: "" };
 
-// Colour follows the sail, never the filter: each sail wears its SAIL_COLORS colour, the same one
-// as the crossover chart and its legend (#240). A two-sail set is drawn in its first sail's colour
-// with the second sail's colour dashed over it. Configs sort like the crossover chart (#305): by the
-// first sail's family (headsail, Code 0, asym, sym, staysail), then single sails before sets.
+// Colour follows the sail, never the filter: each sail wears its colour on the sail chart (#544,
+// Pol.sails from /api/boat-model), the same one as the Sail chart tab. A sail not on the chart wears
+// its SAIL_COLORS / family colour. A two-sail set is drawn in its first sail's colour with the second
+// sail's colour dashed over it. Configs sort in the chart's sail order, then (sails not on the chart)
+// by the first sail's family (headsail, Code 0, asym, sym, staysail); single sails before sets.
 const POL_FAMILY_ORDER = ["jib", "genoa", "code0", "asym", "sym", "staysail"];
+function polFamRank(s) {
+  const i = POL_FAMILY_ORDER.indexOf(sailFamily(s));
+  return i < 0 ? POL_FAMILY_ORDER.length : i;
+}
 function polRank(cfg) {
-  if (!cfg || cfg === "—") return 99;
-  const parts = String(cfg).split("+"), i = POL_FAMILY_ORDER.indexOf(sailFamily(parts[0]));
-  return (i < 0 ? POL_FAMILY_ORDER.length : i) * 10 + Math.min(parts.length, 9);
+  return ChartSails.configRank(cfg, Pol.sails, polFamRank);
 }
 const polOrder = (x, y) => polRank(x) - polRank(y) || x.localeCompare(y);
 const POL_SS = "#f28cc4";             // the staysail's colour, until SAIL_COLORS carries SS (#259)
 const POL_SPARE = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"];
 function polSailHex(t) {
+  const c = ChartSails.colorOf(t, Pol.sails);       // the chart's colour first (#544)
+  if (c) return c;
   if (typeof SAIL_COLORS !== "undefined" && SAIL_COLORS[t]) return SAIL_COLORS[t];
   return t === "SS" ? POL_SS : null;
 }
@@ -5439,7 +5445,9 @@ async function renderPolar() {
       Pol.data = data; Pol.boat = boat; Pol._maxV = null; Opt.polarGrid = grid;
     } catch (e) { if (!late()) view.innerHTML = '<div class="placeholder">Failed to load.</div>'; return; }
   }
-  let proposals, sources, rescore;
+  let proposals, sources, rescore, sails;
+  // the chart's sails (colour + order), fresh each time: the chart may have changed in Sail chart
+  sails = await ChartSails.load(apiGet);
   try { proposals = ((await (await apiGet("/api/learning/proposals")).json()).proposals || []); }
   catch (e) { proposals = []; }
   try { sources = ((await (await apiGet("/api/learning/bin-sources")).json()).sources || []); }
@@ -5447,7 +5455,7 @@ async function renderPolar() {
   try { rescore = (await (await apiGet("/api/learning/rescore/latest")).json()).run || null; }
   catch (e) { rescore = null; }
   if (late()) return;
-  Pol.proposals = proposals; Pol.sources = sources; Pol.rescore = rescore;
+  Pol.proposals = proposals; Pol.sources = sources; Pol.rescore = rescore; Pol.sails = sails;
   if (stale("polar")) return;
   // every race teaches the model until a human says otherwise
   if (!Pol.use) {

@@ -322,14 +322,37 @@ def wave_coeffs(b):
     return wc if isinstance(wc, dict) and wc else None
 
 
-def sail_config(b):
+def chart_sail_settings(b, chart=None):
+    """Boat `b`'s jib change-downs and Code 0 band (#544): read off the sail chart, never edited
+    on their own. `chart` (a race lock or a playbook's frozen chart) when it is one for this boat,
+    else the boat's current chart. → {jib_crossovers: [{sail, tws_min, tws_max}], code0: {enabled,
+    tws_max, twa_min, twa_max} | {}, from: "Unlocked chart v3" | None}. A boat with no chart keeps
+    the values stored on its profile (from None): the old model, until it has a chart."""
+    from shared import chart_route as CR, sail_chart as SC
+    b = b or {}
+    bid = b.get("boat_id")
+    c = (CR.routable(chart, bid) if chart is not None else None) \
+        or CR.routable(b.get("sail_chart"), bid)
+    if c is None:
+        return {"jib_crossovers": list(b.get("jib_crossovers") or []),
+                "code0": dict(b.get("code0") or {}), "from": None}
+    return {"jib_crossovers": SC.jib_bands(c, b), "code0": SC.code0_band(c, b),
+            "from": SC.chart_label(c)}
+
+
+def jib_crossovers(b, chart=None):
+    """Boat `b`'s upwind jib change-downs, from its sail chart (see `chart_sail_settings`)."""
+    return chart_sail_settings(b, chart)["jib_crossovers"]
+
+
+def sail_config(b, chart=None):
     """Boat `b`'s crew sail-config overlay (NOT in the ORC cert): the Code 0 band + the main
     reef points. {'code0': {enabled,tws_max,twa_min,twa_max}, 'main_reefs': {r1_tws_kn,
     r1_a3_slot_tws_kn}} or None when neither is set. Label-layer only — routing speed stays the
-    rated envelope; these drive the sail CALLS (legs, sail plan, crossover chart, bundle boat_model,
-    copilot digest, sail-guidance plays)."""
+    rated envelope; these drive the sail CALLS (legs, sail plan, bundle boat_model, copilot digest,
+    sail-guidance plays). The Code 0 band is the sail chart's (#544, `chart_sail_settings`)."""
     b = b or {}
-    c0 = b.get("code0")
+    c0 = chart_sail_settings(b, chart)["code0"]
     mr = b.get("main_reefs")
     cfg = {}
     if isinstance(c0, dict) and c0:

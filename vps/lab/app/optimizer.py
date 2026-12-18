@@ -1869,8 +1869,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if s is None:
             continue
         if not sail_track or sail_track[-1]["sail"] != s:
+            # `t` is where the first segment flown with it ENDS (path[k]); `t_start` where that
+            # segment begins, i.e. when the sail was set (#544: the leg's sail at a time)
             sail_track.append({"sail": s, "lat": path[k]["lat"], "lon": path[k]["lon"],
-                               "t": path[k]["t"]})
+                               "t": path[k]["t"],
+                               "t_start": path[k - 1]["t"] if k > 0 else path[k]["t"]})
     sail_end = sail_track[-1]["sail"] if sail_track else start_sail
     sailed = sum(_hav_nm(path[i]["lat"], path[i]["lon"], path[i + 1]["lat"], path[i + 1]["lon"])
                  for i in range(len(path) - 1))
@@ -2100,6 +2103,29 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
         return None
     return dict(leg, path=list(leg["path"]) + steps, eta=tt,
                 sailed_nm=round(leg["sailed_nm"] + extra, 2), tacks=leg["tacks"] + n_tacks)
+
+
+def _track_sail_at(track, t):
+    """The sail flown INTO the path point at time `t` on a leg's sail track. Each run is recorded
+    at the END of the first segment flown with it (`t`) and begins where that segment starts
+    (`t_start`), so the sail into a point at `t` is the last run set strictly before `t`; a run
+    set AT `t` is the segment leaving that point. A run with no `t_start` (an older track) counts
+    from its `t`. The first run before the track starts; None with no track or no time."""
+    if not track or t is None:
+        return None
+    s = None
+    for e in track:
+        ts = e.get("t_start", e.get("t"))
+        if ts is None:
+            continue
+        on_start = e.get("t_start") is None or ts == e.get("t")   # set at a point, not before it
+        if ts < t - 1e-6 or (on_start and ts <= t + 1e-6):
+            s = e.get("sail") or s
+        elif s is None:
+            return e.get("sail")
+        else:
+            break
+    return s
 
 
 def _sweep(pts, mlat, mlon):
@@ -2599,7 +2625,12 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         if det:
             twa = abs(_wrap180(_bearing(slat, slon, dlat, dlon) - det["twd"]))
         pos = _point_of_sail(twa) if twa is not None else None
-        _sail = (_headline_sail(det["tws"], twa) if det and twa is not None else None)
+        # #544: with a sail chart the leg's sail is the one the route FLIES at the leg's middle
+        # (its sail track, hold rule and all), so the playbook's guidance and the reef call use
+        # the sail the route actually flies; the chart's call there only when the track has none
+        _sail = _track_sail_at(leg.get("sail_track"), mid.get("t")) if _rule is not None else None
+        if _sail is None:
+            _sail = (_headline_sail(det["tws"], twa) if det and twa is not None else None)
         # main reef decoration (crew thresholds — depower in breeze / open the A3 slot); label-only
         _reef = (sailplan.reef_for(det["tws"], pos, _sail,
                                    (sail_config or {}).get("main_reefs"), sail_config)

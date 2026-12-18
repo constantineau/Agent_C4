@@ -193,7 +193,7 @@ test("pick A then B: A's late model reply never replaces B's", async () => {
   const { ctx, f, release, tick } = pickRig();
   ctx.Opt.boatModel = { boat: "old" }; ctx.Opt.showBoatModel = true;
   const pa = f.pickBoat("a"); await tick();
-  await release("active", "a"); await release("reload", "a");   // A's /api/crossovers held
+  await release("active", "a"); await release("reload", "a");   // A's /api/boat-model held
   const pb = f.pickBoat("b"); await tick();
   await release("active", "b"); await release("reload", "b"); await release("model", "b");
   await release("fill", "b"); await pb;
