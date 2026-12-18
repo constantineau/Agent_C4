@@ -235,7 +235,13 @@ def _consistent(r, crew, gone, where):
     else:
         assert not r.get("wrong_sail"), where
         assert "Change to" not in rec and "out of range" not in rec, where
-    if crew and r.get("fit") == "in_range" and r.get("source") == "chart" \
+    # a sail out of service is only ever named as out of service
+    import re
+    for x in g:
+        left = re.sub(r"(Jib \(|Asym |Kite \()?" + re.escape(x) + r"\)? is out of service", "",
+                      rec, flags=re.I)
+        assert not sails._names_any(left, {x}), where
+    if crew and r.get("fit") == "in_range" and r.get("source") == "chart" and r.get("_spd") \
             and crew in SPD.sails and opt in SPD.sails and crew != opt:
         # the route would keep it (its hold rule), unless the chart's edge stickiness holds it
         here = SC.sails_at(r["_chart"], r["_tws"], r["_twa"])
@@ -244,19 +250,33 @@ def _consistent(r, crew, gone, where):
             assert v >= b * 0.94 - 1e-9, where
 
 
-def test_advice_never_contradicts_itself(aboard):
+@pytest.mark.parametrize("curves", [True, False], ids=["curves", "no-curves"])
+def test_advice_never_contradicts_itself(aboard, monkeypatch, curves):
+    """…with the per-sail curves aboard, and without them (an old push: the speed guide's fit and
+    words in a gap, never naming a sail out of service; Codex round 2 on #550)."""
+    monkeypatch.setattr(sails, "_chart_speeds", lambda src=None: SPD if curves else None)
     for chart in (OVERLAP, GAP):
         aboard["put"](chart)
-        for gone in ((), ("A3",), ("J1",)):
+        for gone in ((), ("A3",), ("J1",), ("J2",), ("J2", "J3")):
             aboard["oos"] = set(gone)
             for tws in (6, 9, 12, 16, 22):
-                for twa in range(40, 181, 10):
-                    for crew in (None, "J1", "J2", "A3", "S1", "C0"):
+                for twa in range(40, 181, 10) if curves else (60, 98, 100, 102, 120, 160):
+                    for crew in (None, "J1", "J2", "J3", "A3", "S1", "C0"):
                         r = sails.get_sail_advice(tws, twa, crew, BOAT)
                         if not r.get("available"):
                             continue
-                        r.update(_chart=chart, _tws=tws, _twa=twa)
+                        r.update(_chart=chart, _tws=tws, _twa=twa, _spd=curves)
                         _consistent(r, r.get("crew_sail"), gone,
                                     (chart["sails"][1]["polygon"][0], gone, tws, twa, crew,
                                      r.get("optimal_sail"), r.get("fit"), r.get("change_to"),
                                      r.get("recommendation")))
+
+
+def test_no_curves_gap_never_calls_a_sail_out_of_service(aboard, monkeypatch):
+    """Codex round 2 on #550: no curves aboard, J1 up and overpowered in the gap, J2 out."""
+    monkeypatch.setattr(sails, "_chart_speeds", lambda src=None: None)
+    aboard["put"](GAP)
+    aboard["oos"] = {"J2"}
+    r = sails.get_sail_advice(16, 100, "J1", BOAT)
+    assert r["change_to"] != "J2" and "Change to J2" not in r["recommendation"]
+    assert r["recommendation"].startswith("Keep J1. J2 is out of service.")

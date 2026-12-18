@@ -123,4 +123,43 @@ def get(now=None):
             "chart": {"version": chart.get("version"), "sails": chart.get("sails"),
                       "locked": chart.get("locked")},
             "label": label(chart), "wind": wind, "flying": flying,
-            "advice": SC.advice(chart, tws, twa, flying)}
+            "advice": _advice(chart, tws, twa, flying)}
+
+
+def _advice(chart, tws, twa, flying):
+    """The chart view's advice, on the SAME decision as GET /sail (#544, Codex on #550): sails
+    out of service are left out, and the call, the change and the line for the sail up are
+    /sail's (the router's speed + hold rule), so the tile and the chart view never disagree.
+    A second set sail the chart puts out of range (A3 up with a jib out of range) keeps the
+    chart's own amber line. Without a /sail answer: the chart's own advice."""
+    from . import sails
+    gone = sails._out_of_service()
+    view = dict(chart, sails=[s for s in chart.get("sails") or []
+                              if str(s.get("name")).upper() not in gone])
+    adv = SC.advice(view, tws, twa, [f for f in flying if f.upper() not in gone])
+    if tws is None or twa is None:
+        return adv
+    hoisted = (matcher.get_sail_state() or {}).get("hoisted") or (flying[0] if flying else None)
+    try:
+        from . import deviation
+        bm = (deviation._load_playbook() or {}).get("boat_model")
+        v = sails.get_sail_advice(tws, twa, hoisted, boat_model=bm)
+    except Exception:  # noqa: BLE001 — no /sail answer: the chart's own words
+        return adv
+    if not v.get("available") or v.get("source") != "chart":
+        return adv
+    crew = (v.get("crew_sail") or "").upper()
+    others_out = [n for n in adv.get("out") or [] if n.upper() != crew]
+    if others_out and not v.get("change_to"):
+        return adv
+    to = v.get("change_to")
+    adv = dict(adv, line=v.get("recommendation") or adv["line"], call=v.get("optimal_sail"),
+               change_to=to)
+    if to:
+        adv.update(level="warn", in_range=False)
+    elif crew and v.get("fit") == "in_range":
+        adv.update(level="ok", in_range=True)
+    else:
+        # no change call: never amber (/sail says nothing to change)
+        adv.update(level="ok" if v.get("optimal_sail") else "none", in_range=None)
+    return adv

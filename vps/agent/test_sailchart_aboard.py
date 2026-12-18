@@ -279,3 +279,46 @@ def test_sail_on_dead_wind_does_not_average(clean):
     clean["tws"] = None
     assert SA.advice_wind(None) is None
     assert "wind_window_s" not in E.sail()
+
+
+
+def test_sail_and_the_chart_view_never_disagree(clean, monkeypatch):
+    """Codex round 2 on #550: /sail/chart's line, level and call are /sail's (speed + hold rule,
+    sails out of service left out), across a grid of winds, sails up and exclusions."""
+    from app import sails
+    E = _engine()
+    chart = {"version": 4, "sails": [
+        {"name": "J1", "color": "#4f6bed", "polygon": sq(30, 130, 0, 40)},
+        {"name": "A3", "color": "#e04a5a", "polygon": sq(90, 150, 0, 40)},
+        {"name": "S1", "color": "#f2c230", "polygon": sq(150, 180, 0, 40)}]}
+    p = profile()
+    p["sail_chart"] = locked(chart)
+    push(p, _polar(p))
+    state = {"oos": []}
+    monkeypatch.setattr(SA.matcher, "get_sail_state", lambda: {
+        "flying": clean["flying"], "hoisted": (clean["flying"] or [None])[0],
+        "out_of_service": state["oos"]})
+    monkeypatch.setattr(sails, "_hold_tol", lambda: 0.06)
+    seen = set()
+    for oos in ([], ["A3"], ["J1"]):
+        state["oos"] = oos
+        for crew in (None, "J1", "A3", "S1"):
+            clean["flying"] = [crew] if crew else []
+            for tws in (6, 12, 16, 22):
+                for twa in range(40, 181, 10):
+                    clean["tws"], clean["twa"] = float(tws), float(twa)
+                    s, v = E.sail(), SA.get()
+                    if not s.get("available"):
+                        continue
+                    a = v["advice"]
+                    where = (oos, crew, tws, twa, s.get("recommendation"), a["line"])
+                    assert a["line"] == s["recommendation"], where
+                    assert (a["level"] == "warn") == bool(s.get("change_to")), where
+                    assert a.get("call") == s["optimal_sail"], where
+                    assert "either is fine" not in a["line"] or not s.get("change_to"), where
+                    seen.add(bool(s.get("change_to")))
+    assert seen == {True, False}            # the grid has both calls in it
+    # the exact case: J1 up at 12 kn / 120°, A3 much faster → both say change
+    state["oos"], clean["flying"], clean["tws"], clean["twa"] = [], ["J1"], 12.0, 120.0
+    assert E.sail()["change_to"] == "A3"
+    assert SA.get()["advice"]["line"] == "Change to A3. A3 is faster here."

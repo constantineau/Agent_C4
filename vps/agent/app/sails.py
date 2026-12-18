@@ -491,6 +491,13 @@ def _next_on(zones, a_twa, cur):
             "ok": down.get("ok") or [down["sail"]]}
 
 
+def _names_any(text, names):
+    """Does `text` name any of `names` (whole words, any case)?"""
+    import re
+    t = str(text or "").upper()
+    return any(re.search(r"(?<![A-Z0-9])" + re.escape(n) + r"(?![A-Z0-9])", t) for n in names)
+
+
 def _change(out, to, rec, fit="wrong_angle"):
     out.update(fit=fit, change_to=to, wrong_sail=True, in_range=False, recommendation=rec)
 
@@ -547,8 +554,21 @@ def _with_chart(out, tws, twa, src=None):
         if crew_out:
             _change(out, polar, f"Change to {polar}. {crew} is out of service. {line}")
         elif not call.spd:
-            # no curves aboard: the polar's sail IS the guide's, and so are its fit and words
-            out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
+            # no curves aboard: the polar's sail IS the guide's, and so are its fit and words,
+            # except a sail out of service, which is never the target or named (Codex on #550)
+            to = out.get("change_to")
+            if to and str(to).upper() in call.gone:
+                if crew and str(polar).upper() != str(crew).upper():
+                    _change(out, polar, f"Change to {polar}. {to} is out of service. {line}")
+                else:
+                    _keep(out, f"Keep {crew}. {to} is out of service. {line}")
+            elif _names_any(out.get("recommendation"), call.gone):
+                rec = (f"{crew} is right here. {line}" if crew and not to else
+                       f"Change to {to}. {line}" if to else
+                       f"{polar} for {round(a_twa)}° TWA, {round(tws)} kts. {line}")
+                out["recommendation"] = rec
+            else:
+                out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
         elif not crew:
             out["recommendation"] = f"{polar} for {round(a_twa)}° TWA, {round(tws)} kts. {line}"
         elif call.same_curve(crew, polar):
