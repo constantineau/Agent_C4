@@ -409,11 +409,11 @@ async def review_scenarios() -> bool:
     try:
         await asyncio.sleep(0.01)
         st = await _tick()
-        ok &= _check("tick exception → 'Collision watch OFF: copilot error' replaces the old callout",
-                     [a["headline"] for a in st["active"]] == ["Collision watch OFF: copilot error"]
+        ok &= _check("tick exception → 'Collision watch OFF: Boat Agent error' replaces the old callout",
+                     [a["headline"] for a in st["active"]] == ["Collision watch OFF: Boat Agent error"]
                      and st["new"] and st["updated_at"] > before and "RuntimeError" in st["last_error"])
         ok &= _check("…and it is the newest history line, tagged safety with its id (the iPad skips it once cleared)",
-                     st["history"][0]["spoken"].startswith("Collision watch OFF: copilot error")
+                     st["history"][0]["spoken"].startswith("Collision watch OFF: Boat Agent error")
                      and st["history"][0]["categories"] == ["safety"]
                      and st["history"][0]["ids"] == ["blind:copilot"])
         seq_before = st["seq"]
@@ -421,7 +421,7 @@ async def review_scenarios() -> bool:
                      isinstance(st["seq"], int) and isinstance(st["instance"], str) and len(st["instance"]) >= 16)
         st = await _tick()
         ok &= _check("a second failing tick keeps it up but doesn't re-announce it",
-                     st["active"][0]["headline"] == "Collision watch OFF: copilot error" and st["new"] == [])
+                     st["active"][0]["headline"] == "Collision watch OFF: Boat Agent error" and st["new"] == [])
         ok &= _check("…and still publishes: seq goes up by one per published result",
                      st["seq"] == seq_before + 1)
     finally:

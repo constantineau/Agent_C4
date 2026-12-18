@@ -64,7 +64,7 @@ check("no playbook → honest note", not r["shown"] and "No gameplan" in r["note
 print("show (reoptimize):")
 gpsout.reoptimize.get_reoptimize = lambda route=None: {"available": True, "path": PATH[:10]}
 r = gpsout.show(source="reoptimize")
-check("re-route broadcast, labeled off-book", r["shown"] and "off-book" in (r["label"] or ""))
+check("re-route broadcast, labeled off plan", r["shown"] and "off plan" in (r["label"] or ""))
 gpsout.reoptimize.get_reoptimize = lambda route=None: {"available": False, "note": "cold"}
 r = gpsout.show(source="reoptimize")
 check("unavailable re-route → its note", not r["shown"] and r["note"] == "cold")

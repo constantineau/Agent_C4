@@ -84,7 +84,7 @@ def main():
         set_level(path, 1)
         r = try_chat()
         check("level 1 → refused before any request", r.startswith("paused:") and not calls)
-        check("…with the plain reason", r == "paused:Narration paused: Orin low on memory.")
+        check("…with the plain reason", r == "paused:Full Boat Agent notes paused: GPU low on memory.")
         check("NarrationPaused is an LLMUnavailable (callers fall back)",
               issubclass(llm_mod.NarrationPaused, llm_mod.LLMUnavailable))
         set_level(path, 3)
@@ -120,7 +120,7 @@ def main():
             h = app_mod.health()
             check("level 1 → mode deterministic", h["mode"] == "deterministic")
             check("…and the reason in plain words",
-                  h["shed"]["detail"] == "Narration paused: Orin running hot."
+                  h["shed"]["detail"] == "Full Boat Agent notes paused: GPU running hot."
                   and h["shed"]["guard"] == "on")
         finally:
             app_mod.EngineClient, app_mod.LLMClient, app_mod.config.USE_LLM = o_e, o_l, o_use

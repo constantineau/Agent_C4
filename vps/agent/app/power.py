@@ -93,7 +93,7 @@ CHARGE_V_PER_H = _line("charge_v_per_h")
 # `POWER_CLEAR_MARGIN_V` was a Schmitt release band here until 2026-09-08. It is gone rather
 # than left reading 0.15 and doing nothing: the dwell median is the release band now (see
 # `_tripped`), and an env knob with no effect is the failure this repo has hit six times.
-ASSUMED = "Bank type not set: 12 V lead-acid assumed."
+ASSUMED = "Battery type not set: 12 V lead-acid assumed."
 
 
 def lines_for(bank=None):
@@ -265,19 +265,19 @@ def assess_series(rows, now=None, lines=None):
     # is a projection — draining fast enough to reach the floor within the watch.
     if _tripped(window, danger_v, now):
         status = "danger"
-        reason = (f"bank {level:.2f} V, lowest ever, near the {floor_v:.1f} V floor")
+        reason = (f"battery {level:.2f} V, lowest ever, near the {floor_v:.1f} V floor")
         if charging:
             reason += ", charging"
     elif charging:
         status = "charging"
-        reason = f"bank {level:.2f} V, charging {slope:+.2f} V/h"
+        reason = f"battery {level:.2f} V, charging {slope:+.2f} V/h"
     elif draining:
         status = "warn"
-        reason = (f"bank {level:.2f} V, draining {slope:+.2f} V/h, "
+        reason = (f"battery {level:.2f} V, draining {slope:+.2f} V/h, "
                   f"~{hours_to_floor:.1f} h to {floor_v:.1f} V")
     else:
         status = "ok"
-        reason = f"bank {level:.2f} V" + (f", {slope:+.2f} V/h" if slope is not None else "")
+        reason = f"battery {level:.2f} V" + (f", {slope:+.2f} V/h" if slope is not None else "")
 
     return {
         "available": True,
@@ -374,10 +374,10 @@ def _judge_age(out):
     if age > staleness.RAW_CAP_S:
         return {"available": False, "status": "unknown", "volts_last": out.get("volts_last"),
                 "age_s": age,
-                "note": f"No bank reading for {age / 60.0:.0f} min."}
+                "note": f"No battery reading for {age / 60.0:.0f} min."}
     out = dict(out, status="unknown", stale=True, hours_to_floor=None, dark_at_epoch=None,
                charging=False)
-    out["reason"] = (f"no bank reading for {age:.0f} s, last {out.get('volts_last')} V"
+    out["reason"] = (f"no battery reading for {age:.0f} s, last {out.get('volts_last')} V"
                      if age < 120 else
-                     f"no bank reading for {age / 60.0:.0f} min, last {out.get('volts_last')} V")
+                     f"no battery reading for {age / 60.0:.0f} min, last {out.get('volts_last')} V")
     return out
