@@ -23,20 +23,22 @@ Cloud advice tools withheld while racing, fail-closed — missing race-mode stat
 RACING, and the tools refuse.
 
 **Tier 1 / Tier 2 / Tier 3**:
-Onboard deterministic engine (Pi, no LLM, legal in-race) / onboard LLM copilot (Orin,
-narrates and condition-matches, never originates strategy) / cloud (Lab + agent,
-between races only).
+Onboard deterministic engine (the Pi, shown to the crew as the "sensor computer"; no LLM,
+legal in-race) / onboard LLM copilot (the Orin, shown as the "GPU"; the copilot itself is
+the "Boat Agent"; narrates and condition-matches, never originates strategy) / cloud (Lab +
+agent, between races only).
 
 ### Strategy objects
 
 **Playbook**:
 The signed, frozen bundle of pre-authored strategy — variants, plays, venue stats,
-forecast fingerprint — loaded aboard via `/playbook/load` before the gun.
+forecast fingerprint — loaded aboard via `/playbook/load` before the gun. On screen: "plan" (iPad), "race plan" (Lab).
 
 **Play**:
 One pre-authored conditional recommendation: predicates over live signals, arm-slow /
 clear-fast hysteresis, per-leg applicability, a narrative. Plays arm; they never
-originate aboard.
+originate aboard. On screen a play is a "what-if": armed → "ready", arming → "getting close",
+firing → "kicks in" / "switch now".
 
 **Variant**:
 A pre-computed route alternative in the playbook (e.g. a side variant). The selector
@@ -60,7 +62,8 @@ Which version of the course is aboard: a number that only goes up, a time, and w
 came from — the Lab's Deploy (`lab`) or a change made aboard (`boat`). A boat revision is
 the Lab's course plus the crew's edits (skip to a mark, finish at a mark, change a side).
 Every re-route names the revision it sailed. `course_revision` in the RaceDefinition.
-_Avoid_: course version, course update
+On screen: "Course v4" (never "Course rev 4").
+_Avoid_: course update
 
 **Chart waypoint**:
 A point the team puts on the Lab chart for a race (a shoal to check, a turn to look at),
@@ -84,12 +87,15 @@ signal drift can't produce.
 
 **Selector**:
 The single unified verdict over shift + deviation + drift across the frozen variants:
-HOLD / SWITCH → variant / OFF-SCRIPT, with confidence.
+HOLD / SWITCH → variant / OFF-SCRIPT, with confidence. On screen: HOLD / SWITCH / OFF PLAN,
+confidence as "fairly sure" / "unsure" (nothing when sure).
 
 **Off-script**:
 Conditions outside every frozen variant. Triggers the onboard re-route fallback
-(own polars + live public forecast + frozen obstacles), always flagged off-book.
-_Avoid_: off-plan (off-book is an accepted synonym)
+(own polars + live public forecast + frozen obstacles), always flagged off plan.
+On screen: "OFF PLAN" / "off plan". `off_script` / `off-book` / `off_playbook` stay as code and
+API values only.
+_Avoid_ on screen: off-book, OFF-BOOK, off-script, off the playbook
 
 **Watchlist**:
 The quiet-but-close plays: per-predicate distance-to-trigger surfaced as "what flips
@@ -139,11 +145,32 @@ table (+ jib change-downs, Code 0 band) no longer picks a sail where a chart app
 
 **Oracle re-route**:
 The hindsight-optimal route computed for the conditions that actually occurred; the
-debrief scores the sailed track against it (regret, XTE, helm %).
+debrief scores the sailed track against it (regret, XTE, % of Polar).
 
 **Learning loop**:
 Debrief → score vs the oracle → proposed polar/helm/wave-coefficient refinements —
 every proposal human-approved before it touches the boat model.
+
+### Crew-facing words (UI copy, Cole 2026-12-13)
+
+The code keeps its names (Pi, Orin, copilot, playbook, play, plume); what the crew READS is:
+
+| Code / internal | On screen |
+|---|---|
+| Pi, Pi engine | sensor computer (its route: "simple route") |
+| Orin, Orin copilot, Orin optimizer | GPU (its route: "full route") |
+| copilot, coach, AI, llm-live | Boat Agent |
+| playbook | plan (iPad), race plan (Lab) |
+| play / armed / arming / firing | what-if / ready / getting close / kicks in |
+| OFF-SCRIPT, off-book | OFF PLAN, off plan |
+| Helm %, helm factor | % of Polar (a night figure: "Night: % of Polar") |
+| plume | All forecasts / forecast chart |
+| frozen | locked |
+| course revision N | Course vN |
+| GARMIN 943, steer-to | plotter, GPS route |
+| house bank | battery |
+
+`pi/console/test_console_jargon.js` fails the build if a banned word reaches the iPad console.
 
 ### Crew & ops
 

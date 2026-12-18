@@ -43,7 +43,7 @@ from shared import boat_polar, boat_profile, chart_route, courseedit, race_def  
 from shared import boat_id as boat_id_setting  # noqa: E402
 
 SCHEMA = "c4.reroute/v1"
-LABEL = "Off the playbook"
+LABEL = "Off plan"
 STATE_DIR = os.environ["REROUTE_DIR"]
 CHART_DIR = os.environ.get("REROUTE_CHART_DIR", os.path.join(STATE_DIR, "chart"))
 MODELS = tuple(m.strip() for m in os.environ.get("REROUTE_MODELS", "gfs,hrrr,rrfs").split(",")
@@ -83,7 +83,7 @@ NOT_DEPLOYED_POLAR = "Boat polar not from Deploy."
 BOAT_IN_ZONE = "Boat is inside an exclusion zone. Re-route not run."
 BOAT_IN_ISLAND = "Boat is inside an island's keep-out. Re-route not run."
 INCOMPLETE = "Route incomplete."
-NO_ZONES = "No zones or rounding sides aboard. Redeploy the course."
+NO_ZONES = "No zones or rounding sides aboard. Send the course again from the Lab."
 NO_DEPTH = "Depths not checked aboard. Check the paper chart."     # #405
 PLAN_NEAR_NM = 20.0          # compare with the plan only while the boat is this close to it
 

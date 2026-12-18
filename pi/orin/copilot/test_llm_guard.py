@@ -116,11 +116,11 @@ def test_ground():
 
 def test_coach_line():
     print("\n== coach line ==")
-    dev = co("deviation:left:act", "deviation", "soon", "Off the playbook line",
+    dev = co("deviation:left:act", "deviation", "soon", "Off the route",
              "0.6 nm right of variant left's optimal track")
     rnd = co("rounding:M2:10", "rounding", "soon", "M2 in ~9 min", "on a beat")
 
-    llm = FakeLLM("Soon: Off the playbook line.")
+    llm = FakeLLM("Soon: Off the route.")
     txt, mode = narrate.narrate([dev, rnd], llm)
     check("LLM line that drops the top callout's number → deterministic",
           mode == "deterministic" and "0.6 nm" in txt)
@@ -157,7 +157,7 @@ def test_variant_lookup():
         {"id": "left", "what_flips_it": "a right shift"}, {"id": "right", "summary": "go right"}]})
     c = narrate._tactics_callouts(tac, pb_r)
     check("right shift with a 'right' variant → that variant",
-          len(c) == 1 and c[0]["headline"] == "Consider playbook variant right")
+          len(c) == 1 and c[0]["headline"] == "Consider plan right")
     check("no playbook → no variant", narrate._tactics_callouts(tac, playbook_mod.Playbook(None))[0]["category"] == "shift")
 
 

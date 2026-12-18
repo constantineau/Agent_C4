@@ -100,7 +100,7 @@ def wait_done(timeout=30):
 print("nothing runs on its own:")
 r = reoptimize.get_reoptimize()
 check("GET /reoptimize before any press: no route, nothing computed",
-      r["available"] is False and r["note"] == "No Pi route yet." and CALLS["n"] == 0)
+      r["available"] is False and r["note"] == "No simple route yet." and CALLS["n"] == 0)
 g = orinroute.tile(compact=True)
 check("GET /reroute: Orin unreachable, Pi idle, no route, nothing computed",
       g["orin"]["reachable"] is False and g["pi"]["state"] == "idle" and g["latest"] is None
@@ -152,7 +152,7 @@ check("done: state done, route stored", st["state"] == "done" and st["result"]["
 check("compact status has no track", "path" not in st["result"])
 full = reoptimize.get_reoptimize()
 check("GET /reoptimize returns it (track included), labelled", full["available"]
-      and len(full["path"]) > 2 and full["label"] == "Off the playbook" and full["source"] == "pi"
+      and len(full["path"]) > 2 and full["label"] == "Off plan" and full["source"] == "pi"
       and full["age_s"] is not None)
 check("stored on disk", os.path.exists(os.path.join(_tmp, "engine", "reroute-pi.json")))
 n_after = CALLS["n"]
@@ -503,13 +503,13 @@ g = orinroute.tile(call=orin({("GET", "/status"): (200, {
     "state": "done", "result_job_id": "pC", "last": {"state": "done", "job_id": "pC"}}),
     ("GET", "/result"): (200, RES_C)}), compact=True)
 check("Orin, no definition: the warning leads, plain", g["result"]["no_zones"] is True
-      and g["result"]["warnings"][0] == "No zones or rounding sides aboard. Redeploy the course."
+      and g["result"]["warnings"][0] == "No zones or rounding sides aboard. Send the course again from the Lab."
       and "Course without islands or rounding sides." not in g["result"]["warnings"])
 CALLS["allowed"] = True
 pi_nz = reoptimize.compute()
 check("Pi, no definition and no zones in the bundle: the same warning",
       pi_nz["no_zones"] is True
-      and pi_nz["warnings"][0] == "No zones or rounding sides aboard. Redeploy the course.")
+      and pi_nz["warnings"][0] == "No zones or rounding sides aboard. Send the course again from the Lab.")
 check("redeploy", orinroute.save_definition(DEFN, "c", "race"))
 pi_z = reoptimize.compute()
 CALLS["allowed"] = False
@@ -517,7 +517,7 @@ inside = [p for p in pi_z["path"] if 44.05 <= p["lat"] <= 44.07 and -82.02 <= p[
 check("Pi with the deployed course: routes around its zone, no zone warning",
       pi_z["available"] and pi_z["avoids_zones"] >= 1 and not inside and not pi_z.get("no_zones"))
 check("…and says it doesn't check the rounding sides",
-      "Pi route doesn't check rounding sides." in pi_z["warnings"])
+      "Simple route doesn't check rounding sides." in pi_z["warnings"])
 
 print("GPS thinning keeps a detour round a DEPLOYED zone (Codex repro, #143 review):")
 # a 101-vertex route north through A to the Finish with a sharp jog east round a small
@@ -623,10 +623,10 @@ check("…logged once", sum(1 for r in reroutelog.history(500)
 print("completion records keep the warnings (#143 review):")
 h = reroutelog.history(500)
 pi_nz_done = [r for r in h if r["event"] == "done" and r["engine"] == "pi"
-              and "No zones or rounding sides aboard. Redeploy the course." in (r.get("warnings") or [])]
+              and "No zones or rounding sides aboard. Send the course again from the Lab." in (r.get("warnings") or [])]
 check("Pi: a no-zones route's record carries the warning", pi_nz_done and pi_nz_done[0]["no_zones"] is True)
 o_c = [r for r in h if r["event"] == "done" and r["engine"] == "orin" and r.get("job_id") == "pC"]
-check("Orin: same", o_c and o_c[0]["warnings"][0] == "No zones or rounding sides aboard. Redeploy the course."
+check("Orin: same", o_c and o_c[0]["warnings"][0] == "No zones or rounding sides aboard. Send the course again from the Lab."
       and o_c[0]["no_zones"] is True)
 
 print("GPS steer-to never crosses the deployed land chart (Codex, #143 review):")
@@ -717,8 +717,8 @@ reoptimize._store({"available": True, "source": "pi", "marks": ["A", "Finish"], 
 STATE["latest"] = {"lat": 44.02, "lon": -81.96, "tws": 12.0, "twd": 90.0}
 n_sent = len(SENT)
 r, w = send()
-check("refused: 'Pi route crosses land. Not sent to GPS.'", r["shown"] is False
-      and r["note"] == "Pi route crosses land. Not sent to GPS." and len(SENT) == n_sent)
+check("refused: 'Simple route crosses land. Not sent to GPS.'", r["shown"] is False
+      and r["note"] == "Simple route crosses land. Not sent to GPS." and len(SENT) == n_sent)
 
 print("only the boat's own cell is opened, not a 0.5 nm disk:")
 land = landchart.for_course("race", MARKS, (44.047, -81.96))
