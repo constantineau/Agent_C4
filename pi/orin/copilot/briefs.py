@@ -79,7 +79,7 @@ def _data_notes(snap, engine):
     engine_has_plan = ((snap.get("plays") or {}).get("available")
                        or (snap.get("deviation") or {}).get("available"))
     if (pb is None or not pb.loaded) and not engine_has_plan:
-        notes.append("No playbook aboard — plan-relative reads (plays, deviation, promise) are off.")
+        notes.append("No plan aboard. What-ifs and checks against the plan are off.")
     tr = snap.get("trend") or {}
     note = (tr.get("note") or "").lower()
     if not tr.get("available") and ("thin" in note or "not enough" in note):
@@ -188,6 +188,10 @@ def _strategy_lines(snap):
     return _sec("Strategy", lines, ["get_strategy"])
 
 
+# a what-if's matcher status in crew words (the enum stays armed / arming / quiet)
+_PLAY_WORD = {"armed": "ready", "arming": "getting close", "quiet": "quiet"}
+
+
 def _plays_lines(snap, include_watchlist=True):
     plays = snap.get("plays") or {}
     if not plays.get("available"):
@@ -197,13 +201,13 @@ def _plays_lines(snap, include_watchlist=True):
     arming = [p for p in (plays.get("plays") or []) if p.get("status") == "arming"]
     for p in armed[:3]:
         g = f" — {p['guidance']}" if p.get("guidance") else ""
-        lines.append(f"ARMED: {p.get('name')}{g}")
+        lines.append(f"READY: {p.get('name')}{g}")
     for p in arming[:2]:
         sp = f" ({p['sustain_pct']}% held)" if p.get("sustain_pct") is not None else ""
-        lines.append(f"Arming: {p.get('name')}{sp}")
+        lines.append(f"Getting close: {p.get('name')}{sp}")
     if include_watchlist:
         lines += _watchlist_rows(plays)[:2]
-    return _sec("Plays", lines, ["get_plays"])
+    return _sec("What-ifs", lines, ["get_plays"])
 
 
 def _watchlist_rows(plays):
@@ -271,11 +275,11 @@ def _crew_lines(snap):
     idx, level = fat.get("index"), fat.get("level")
     polar = (plays.get("signals") or {}).get("polar_pct")
     if idx is not None and level in ("watch", "rotate_soon", "rotate_now"):
-        perf = (f" and the boat is at {polar:g}% of polar" if isinstance(polar, (int, float))
+        perf = (f" and the boat is at {polar:g}% of Polar" if isinstance(polar, (int, float))
                 and polar < 97 else "")
         lines.append(f"Helm fatigue {idx:g} ({level.replace('_', ' ')}){perf}.")
     elif isinstance(polar, (int, float)):
-        lines.append(f"Boat at {polar:g}% of polar (10-min window).")
+        lines.append(f"Boat at {polar:g}% of Polar (10-min window).")
     return _sec("Crew", lines, ["get_watch", "get_fatigue", "get_plays"])
 
 
@@ -387,8 +391,9 @@ def _mark_sections(snap, pb):
               if isinstance((p.get("applicability") or {}).get("legs"), list)
               and nxt_leg in p["applicability"]["legs"]]
     if coming:
-        secs.append(_sec("Next leg's plays",
-                         [f"{p.get('name')} ({p.get('status')})" for p in coming[:3]],
+        secs.append(_sec("Next leg's what-ifs",
+                         [f"{p.get('name')} ({_PLAY_WORD.get(p.get('status'), 'quiet')})"
+                          for p in coming[:3]],
                          ["get_plays"]))
     headline = f"{nm['name']} in ~{int(eta)} min" if isinstance(eta, (int, float)) \
         else f"Approaching {nm['name']}"
@@ -420,7 +425,7 @@ def _assemble(kind, snap, pb):
         for p in (plays.get("plays") or []):
             if p.get("status") == "arming":
                 sp = f" ({p['sustain_pct']}% held)" if p.get("sustain_pct") is not None else ""
-                rows.insert(0, f"Arming: {p.get('name')}{sp}")
+                rows.insert(0, f"Getting close: {p.get('name')}{sp}")
         secs = [_sec("Closest to flipping", rows, ["get_plays"]), _divergence_lines(snap)]
         n = len([r for r in rows])
         return [s for s in secs if s], (f"{n} trigger(s) worth watching" if n
@@ -441,7 +446,7 @@ def _phrase(kind, headline, body_text, llm):
     desc, style = _KIND_STYLE[kind]
     from .copilot import _WIND_VOCAB, _extract_json     # shared conventions (no import cycle)
     sys_p = (_WIND_VOCAB + "\n"
-             "You are " + boatname.possessive() + " onboard coach writing the " + desc
+             "You are " + boatname.possessive() + " Boat Agent writing the " + desc
              + ". Below is the "
              "DETERMINISTIC brief — every number in it is an engine fact. Rewrite it as "
              + style + ", plain tactician's language, most important first. Reuse the numbers "

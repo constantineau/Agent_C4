@@ -225,8 +225,8 @@ class Playbook:
         return [str(v.get("id") or v.get("name") or i) for i, v in enumerate(self.variants)]
 
 
-NOT_CONFIRMED = "Playbook not confirmed. Running without it."
-OTHER_BOAT = "Playbook is for another boat. Running without it."
+NOT_CONFIRMED = "Plan not confirmed. Running without it."
+OTHER_BOAT = "Plan is for another boat. Running without it."
 PIN_CACHE_S = 5.0
 _pin = {"at": None, "hash": None, "boat": None, "off": False, "err": False}
 

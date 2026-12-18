@@ -122,7 +122,7 @@ def _shown_facts(snapshot: dict) -> dict:
 
 def _system_prompt(pb: playbook_mod.Playbook) -> str:
     return (
-        f"You are {boatname.possessive(pb)} ONBOARD sailing copilot — bounded decision support "
+        f"You are {boatname.possessive(pb)} Boat Agent, the ONBOARD sailing aide — bounded decision support "
         "during a race.\n"
         "HARD RULES (these are not optional):\n"
         "1. You NEVER do arithmetic or estimate numbers yourself. If you need a number, call a "
@@ -256,7 +256,7 @@ def llm_brief(engine: EngineClient, llm: LLMClient, snapshot: dict, question: st
 
 
 _WHALE_PERSONA = (
-    "You are a sailing copilot who is strangely, delightedly fascinated by whales, and who "
+    "You are the Boat Agent, a sailing aide who is strangely, delightedly fascinated by whales, and who "
     "dearly loves the small plush whale that rides at the nav station as part of the crew. "
     "Reply with EXACTLY ONE short, warm sentence (under 20 words): a whale metaphor for the "
     "given conditions, or a fond aside about the plush whale. No numbers, no advice, no "

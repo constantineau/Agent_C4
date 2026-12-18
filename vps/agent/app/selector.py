@@ -377,10 +377,10 @@ def _decide(route=None, now=None):
         confidence = min(0.7, confidence)
         return {**base, "action": "off_script", "status": "act", "tier": 2, "reoptimize_hint": True,
                 "target_variant": None, "target_label": None,
-                "value": f"Off-script: sail {favored}", "driven_by": driven,
+                "value": f"Off plan: sail {favored}", "driven_by": driven,
                 "confidence": round(confidence, 2), "confidence_label": _conf_label(confidence),
                 "why": f"Lasting shift favours the {favored}. The gameplan has no option for it.",
-                "consider": f"Sail your best angle {favored}. You're off the gameplan.",
+                "consider": f"Sail your best angle {favored}. You're off plan.",
                 "clears": "shift reverses", "based": driven}
 
     # ---- persistent shift CONFIRMS the side we're on → hold, confirmed -------------------------
@@ -390,7 +390,7 @@ def _decide(route=None, now=None):
                 "value": f"Hold: {rec_label}", "driven_by": ["get_tactics"],
                 "confidence": 0.75, "confidence_label": "high",
                 "why": f"Lasting shift favours the {favored}, as '{rec_label}' plans. Stay committed.",
-                "consider": "Commit to the gameplan side. The shift supports it.",
+                "consider": "Stay on plan. The shift supports it.",
                 "clears": "—", "based": ["get_tactics"]}
 
     # ---- no switch signal: is the FORECAST warning us to reassess (drift act, wind not yet shifted)? ----
@@ -401,7 +401,7 @@ def _decide(route=None, now=None):
                 "confidence": 0.5, "confidence_label": "medium",
                 "why": (f"Hold '{rec_label}'. Forecast {_forecast_moved(dft)}, "
                         "wind hasn't followed yet."),
-                "consider": "Hold the gameplan. Watch for the wind to follow the forecast.",
+                "consider": "Stay on plan. Watch for the wind to follow the forecast.",
                 "clears": "forecast settles, or a lasting shift appears",
                 "based": ["get_drift"]}
 
@@ -413,5 +413,5 @@ def _decide(route=None, now=None):
             "value": f"Hold: {rec_label}", "driven_by": ["get_tactics"] if tac.get("available") else [],
             "confidence": 0.6, "confidence_label": "medium",
             "why": f"No lasting shift, forecast unchanged. '{rec_label}' stands ({sub}).",
-            "consider": "Hold the gameplan. Play the shifts.", "clears": "—",
+            "consider": "Stay on plan. Play the shifts.", "clears": "—",
             "based": ["get_tactics"] if tac.get("available") else []}
