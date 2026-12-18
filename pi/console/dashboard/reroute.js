@@ -19,7 +19,7 @@
    explicit tap. The Pi's route is simpler (one forecast, no shore check), so the crew chooses it
    knowingly. The relabelled button ignores taps for ARM_MS, so a double tap can't take it.
    The same offer follows a refusal because the Orin is shedding load (#295, load-shed level 3:
-   "Re-route paused: Orin low on memory."). It ends when the Orin reports a level below 3. */
+   "Re-route paused: GPU low on memory."). It ends when the Orin reports a level below 3. */
 (function (root) {
   "use strict";
 
@@ -28,11 +28,13 @@
   const SUGGEST_TTL_MS = 180000;     // a suggestion older than this is not shown
   const STARTING_MS = 10000;         // "Starting…" until the first poll after a 202 shows the run
   const ARM_MS = 1500;               // the relabelled fallback button ignores taps this long
-  const FALLBACK_MS = 120000;        // the "Use Pi route" offer lasts this long
-  const FALLBACK_WHY = "Pi route: one forecast, no shore check.";
+  const FALLBACK_MS = 120000;        // the "Use simple route" offer lasts this long
+  const FALLBACK_WHY = "Simple route: one forecast, doesn't check the shore.";
   const OLD_COURSE = "Route is for an old course.";
   const INCOMPLETE = "Route incomplete.";
-  const NO_ZONES = "No zones or rounding sides aboard. Redeploy the course.";
+  const NO_ZONES = "No zones or rounding sides aboard. Send the course again from the Lab.";
+  // the same warning from a sensor computer or GPU still running the older words
+  const NO_ZONES_OLD = "No zones or rounding sides aboard. Redeploy the course.";
 
   const LAND_NOT_CHECKED = "Land not checked";
   // #405: the route's safety checks, in the order the Lab lists them (vps/lab/app/routesafety.py)
@@ -50,7 +52,7 @@
     } else {
       // land counts only when the result says outright that the chart was used
       got.land = { state: !shore && orin && r.chart && r.chart.land === true ? "checked" : "not_checked",
-        texts: [orin ? "" : "Pi route: no shore check."] };
+        texts: [orin ? "" : "Simple route: doesn't check the shore."] };
     }
     return CHECKS.map(([id, label]) => {
       const c = got[id] || {};
@@ -125,7 +127,7 @@
     } else {
       wx = String(r.wind_source || "").indexOf("live") === 0 ? "Measured wind only. No forecast."
         : (r.forecast_old ? "Old forecast" : "Forecast") +      // #157: an expired forecast,
-          (r.forecast_gaps ? " with gaps" : "") + " · Open-Meteo";  // gaps filled from nearby
+          (r.forecast_gaps ? " with gaps" : "") + " · web forecast";  // gaps filled from nearby
     }
     const who = (r.asked_by ? "Asked by " + r.asked_by : "Asked") +
       (r.asked_at ? " at " + hhmm(r.asked_at) : fin ? " · done " + hhmm(fin) : "");
@@ -133,9 +135,10 @@
     if (r.sailed_nm != null) bits.push(Math.round(r.sailed_nm) + " nm");
     if (r.tacks != null) bits.push(plural(r.tacks, "tack"));
     if (Array.isArray(r.sail_plan) && r.sail_plan.length) bits.push(r.sail_plan.join("→"));
-    const warns = (r.warnings || []).filter((x) => typeof x === "string");
+    const warns = (r.warnings || []).filter((x) => typeof x === "string")
+      .map((x) => x === NO_ZONES_OLD ? NO_ZONES : x);   // older words → the plain ones
     const labels = [];
-    if (r.off_playbook || r.label) labels.push("Off the playbook");
+    if (r.off_playbook || r.label) labels.push("Off plan");
     const shore = !orin || warns.some((x) => x.indexOf("check the shore") >= 0) ||
       (r.chart && r.chart.land === false);
     if (shore) labels.push("Route doesn't check the shore");
@@ -143,11 +146,11 @@
       !(r.complete === false && x === "Route incomplete.")).slice(0, 2);
     // which course revision the route sailed (#406): a course changed aboard says so
     const cr = r.course_revision || null;
-    const rev = cr && cr.number ? "Course rev " + cr.number +
+    const rev = cr && cr.number ? "Course v" + cr.number +
       (cr.origin === "boat" ? " · changed aboard" : cr.origin === "lab" ? " · from the Lab" : "") : "";
     const checks = checksOf(r, orin, shore);
     const landCheck = checks[0];
-    return { source: src.source, engine: orin ? "Orin" : "Pi", head: head, wx: wx, who: who, rev: rev,
+    return { source: src.source, engine: orin ? "Full" : "Simple", head: head, wx: wx, who: who, rev: rev,
       shape: bits.join(" · "), labels: labels, warnings: other,
       checks: checks, allChecked: checks.every((c) => c.state === "checked"),
       landUnchecked: landCheck.state !== "checked",
@@ -164,7 +167,7 @@
     if (code === 409 && b.busy) return { phase: "busy", engine: engine, at: nowMs };
     if (code === 503 && engine === "orin" && b.paused)
       return { phase: "paused", engine: "orin", at: nowMs, armAt: nowMs + ARM_MS,
-        until: nowMs + FALLBACK_MS, detail: b.detail || "Re-route paused: Orin overloaded." };
+        until: nowMs + FALLBACK_MS, detail: b.detail || "Re-route paused: GPU busy." };
     if (code === 503 && engine === "orin")
       return { phase: "unreachable", engine: "orin", at: nowMs, armAt: nowMs + ARM_MS,
         until: nowMs + FALLBACK_MS };
@@ -201,13 +204,13 @@
       const el = p.elapsed_s != null ? Math.round(p.elapsed_s) : null;
       const exp = p.expected_s != null ? Math.round(p.expected_s) : null;
       progress = { pct: Math.max(3, Math.min(95, p.pct || 0)), engine: orinRun ? "orin" : "pi",
-        text: "Re-routing" + (piRun && !orinRun ? " on the Pi" : "") + "…" +
+        text: "Re-routing" + (piRun && !orinRun ? " (simple)" : "") + "…" +
           (el != null ? " " + el + " s" + (exp ? " of ~" + exp : "") : ""),
         who: (orinRun ? rr.asked_by : pi.asked_by) || null };
     }
 
     let note = null;
-    if (press.phase === "unreachable" && fallback) note = "Can't reach the Orin.";
+    if (press.phase === "unreachable" && fallback) note = "Can't reach the GPU.";
     else if (press.phase === "paused" && fallback) note = press.detail;
     else if (press.phase === "busy" && nowMs - press.at < 20000) note = "Already running. One at a time.";
     else if (press.phase === "refused" && nowMs - press.at < 60000) note = press.detail;
@@ -227,7 +230,7 @@
     let button;
     if (running) button = { label: "Re-routing…", disabled: true, engine: null };
     else if (posting || starting) button = { label: "Starting…", disabled: true, engine: null };
-    else if (fallback) button = { label: "Use Pi route", disabled: nowMs < (press.armAt || 0),
+    else if (fallback) button = { label: "Use simple route", disabled: nowMs < (press.armAt || 0),
       engine: "pi" };
     else button = { label: "Re-route now", disabled: false, engine: "orin" };
 
@@ -235,8 +238,8 @@
     // last route
     let say, sayKind;
     if (progress) { say = progress.text; sayKind = "run"; }
-    else if (posting || starting) { say = "Asking the Orin…"; sayKind = "run";
-      if ((press.engine || "") === "pi") say = "Asking the Pi…"; }
+    else if (posting || starting) { say = "Routing…"; sayKind = "run";
+      if ((press.engine || "") === "pi") say = "Routing (simple)…"; }
     else if (note) { say = note; sayKind = "note"; }
     else if (suggest) { say = suggest; sayKind = "suggest"; }
     else if (last && (last.old || last.incomplete)) { say = last.head; sayKind = "note"; }

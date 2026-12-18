@@ -104,47 +104,47 @@ test("the copilot's own blind callout shows as a safety line", () => {
   assert.match(v.lines[0], /^Collision watch OFF: GPS fix stale/);
 });
 
-test("blind: no answer from the copilot for a minute → OFF: copilot offline (old warning not shown)", () => {
+test("blind: no answer from the copilot for a minute → OFF: Boat Agent offline (old warning not shown)", () => {
   const c = coach({ active: [risk("1", "FERRY", 0.2, 6)] });
   const st = live(c, T0);
   COL.track(st, null, T0 + 30000);                       // failed polls
   assert.equal(COL.offReason(c, st, T0 + 30000), null);  // 30 s: one dropped poll isn't "off"
   COL.track(st, null, T0 + 61000);
   const off = COL.offReason(c, st, T0 + 61000);
-  assert.equal(off, "copilot offline");
+  assert.equal(off, "Boat Agent offline");
   const v = COL.strip(c, off);
   assert.equal(v.kind, "off");
-  assert.deepEqual(v.lines, ["Collision watch OFF: copilot offline. Keep a lookout."]);
+  assert.deepEqual(v.lines, ["Collision watch OFF: Boat Agent offline. Keep a lookout."]);
 });
 
 test("blind: never reached the copilot since the page loaded → OFF after a minute, not a blank strip", () => {
   const st = COL.newState(T0);
   COL.track(st, null, T0 + 5000);
   assert.equal(COL.offReason(null, st, T0 + 5000), null);
-  assert.equal(COL.offReason(null, st, T0 + 61000), "copilot offline");
-  assert.equal(COL.strip(null, "copilot offline").kind, "off");
+  assert.equal(COL.offReason(null, st, T0 + 61000), "Boat Agent offline");
+  assert.equal(COL.strip(null, "Boat Agent offline").kind, "off");
 });
 
-test("blind: the copilot answers but its result stopped moving (a stuck tick) → OFF: copilot stalled", () => {
+test("blind: the copilot answers but its result stopped moving (a stuck tick) → OFF: Boat Agent stalled", () => {
   const c = coach({ updated_at: 1000 });
   const st = live(c, T0);
   for (let t = 15000; t <= 120000; t += 15000) COL.track(st, c, T0 + t);   // same updated_at every poll
   assert.equal(COL.offReason(c, st, T0 + 90000), null);                   // under 3 ticks + slack
-  assert.equal(COL.offReason(c, st, T0 + 120000), "copilot stalled");
+  assert.equal(COL.offReason(c, st, T0 + 120000), "Boat Agent stalled");
   COL.track(st, coach({ updated_at: 1120 }), T0 + 121000);                 // it moves again
   assert.equal(COL.offReason(coach({ updated_at: 1120 }), st, T0 + 121000), null);
 });
 
-test("blind: the coach timer is stopped or disabled → OFF: copilot stopped", () => {
+test("blind: the coach timer is stopped or disabled → OFF: Boat Agent stopped", () => {
   for (const c of [coach({ running: false }), coach({ enabled: false, running: false })]) {
-    assert.equal(COL.offReason(c, live(c), T0), "copilot stopped");
+    assert.equal(COL.offReason(c, live(c), T0), "Boat Agent stopped");
   }
 });
 
 test("repeated HTTP 200 `{}` replies are failed polls: the watchdog still trips (Codex on #191)", () => {
   const st = COL.newState(T0);
   for (let t = 0; t <= 75000; t += 15000) assert.equal(COL.track(st, {}, T0 + t), false);
-  assert.equal(COL.offReason(null, st, T0 + 75000), "copilot offline");
+  assert.equal(COL.offReason(null, st, T0 + 75000), "Boat Agent offline");
   // junk shapes too
   for (const bad of [[], "ok", { active: [] }, { active: [], history: [], running: "yes", updated_at: 1 },
     { active: [], history: [], running: true, updated_at: "1000" }, { active: {}, history: [], running: true, updated_at: 1 }]) {
@@ -154,11 +154,11 @@ test("repeated HTTP 200 `{}` replies are failed polls: the watchdog still trips 
   assert.equal(COL.validCoach(coach({ updated_at: null })), true);    // before the copilot's first tick
 });
 
-test("updated_at must ADVANCE: the same (or an older) stamp replayed goes 'copilot stalled'", () => {
+test("updated_at must ADVANCE: the same (or an older) stamp replayed goes 'Boat Agent stalled'", () => {
   const c = coach({ updated_at: 1000 });
   const st = live(c, T0);
   for (let t = 15000; t <= 120000; t += 15000) COL.track(st, coach({ updated_at: t % 30000 ? 1000 : 900 }), T0 + t);
-  assert.equal(COL.offReason(c, st, T0 + 120000), "copilot stalled");
+  assert.equal(COL.offReason(c, st, T0 + 120000), "Boat Agent stalled");
 });
 
 test("the Orin's clock jumps back (NTP at boot): healthy ticks with rising seq are NOT 'stalled'", () => {
@@ -178,7 +178,7 @@ test("seq not rising goes 'stalled'; a copilot restart (new instance, seq back t
   let c = coach({ updated_at: 1000, seq: 7, instance: "a1" });
   COL.track(st, c, T0);
   for (let t = 15000; t <= 120000; t += 15000) COL.track(st, coach({ updated_at: 1000 + t, seq: 7, instance: "a1" }), T0 + t);
-  assert.equal(COL.offReason(c, st, T0 + 120000), "copilot stalled", "updated_at rising alone isn't progress");
+  assert.equal(COL.offReason(c, st, T0 + 120000), "Boat Agent stalled", "updated_at rising alone isn't progress");
   c = coach({ updated_at: 10, seq: 1, instance: "b2" });
   COL.track(st, c, T0 + 125000);
   assert.equal(COL.offReason(c, st, T0 + 125000), null);
@@ -203,7 +203,7 @@ test("`active: [null]` and other malformed entries are a failed poll (Codex on #
   // a stream of them is a dead copilot to the watchdog
   const st = COL.newState(T0);
   for (let t = 0; t <= 75000; t += 15000) assert.equal(COL.track(st, coach({ active: [null] }), T0 + t), false);
-  assert.equal(COL.offReason(null, st, T0 + 75000), "copilot offline");
+  assert.equal(COL.offReason(null, st, T0 + 75000), "Boat Agent offline");
   // well-formed entries still pass, incl. a safety history entry and detail-less callouts
   assert.equal(COL.validCoach(coach({ active: [risk("1", "F", 0.2, 6), { id: "x", category: "data", urgency: "soon", headline: "h" }],
     history: [{ at: 1, spoken: "s", callouts: ["h"], ids: ["x"], categories: ["safety"] }, { at: null, spoken: "" }] })), true);
@@ -257,14 +257,14 @@ test("the tone sounds again when the risk worsens (watch → act is a new id)", 
 test("the watch going OFF sounds once per episode; recovery re-arms it", () => {
   const alerted = new Set();
   const c = coach({ active: [risk("1", "FERRY", 0.2, 6)] });
-  assert.equal(COL.alertsFor(c, "copilot offline", alerted, levelOf), "act");
-  assert.equal(COL.alertsFor(c, "copilot offline", alerted, levelOf), null);
+  assert.equal(COL.alertsFor(c, "Boat Agent offline", alerted, levelOf), "act");
+  assert.equal(COL.alertsFor(c, "Boat Agent offline", alerted, levelOf), null);
   COL.alertsFor(coach({ active: [] }), null, alerted, levelOf);
-  assert.equal(COL.alertsFor(c, "copilot offline", alerted, levelOf), "act");
+  assert.equal(COL.alertsFor(c, "Boat Agent offline", alerted, levelOf), "act");
 });
 
 test("strip words stay short (12 words max per OFF line)", () => {
-  for (const r of ["copilot offline", "copilot stalled", "copilot stopped"]) {
+  for (const r of ["Boat Agent offline", "Boat Agent stalled", "Boat Agent stopped"]) {
     assert.ok(words(COL.strip(null, r).lines[0]) <= 12, r);
   }
 });
@@ -322,7 +322,7 @@ test("stalled polls: the watchdog alone takes the watch OFF a minute after the l
   // no poll completes after this (each one stalls); only the watchdog runs, every 5 s
   let off = null;
   for (let t = 5000; t <= 65000; t += 5000) off = COL.watchdogStep(c, st, T0 + t);
-  assert.equal(off, "copilot offline");
+  assert.equal(off, "Boat Agent offline");
   assert.equal(COL.strip(c, off).kind, "off");           // the old collision result is not on screen
 });
 

@@ -143,7 +143,7 @@ check("no route computed (no re-optimizer call)", _ro_calls["n"] == 0)
 check("no route offer attached", "reoptimize" not in r and "reoptimize" not in r["recommendation"])
 check("rationale doesn't claim a route is ready", "route ready" not in r["recommendation"]["rationale"].lower())
 sug = r.get("reroute_suggest") or {}
-check("suggestion with a short plain reason", sug.get("reason") == "Off the playbook. The right is paying."
+check("suggestion with a short plain reason", sug.get("reason") == "Off plan. The right is paying."
       and len(sug["reason"].split()) <= 12)
 
 # an ON-PLAN hold: no suggestion, no computation
@@ -153,7 +153,7 @@ check("on-plan hold: no suggestion, nothing computed", "reroute_suggest" not in 
 
 print("suggestion reasons:")
 S = strategy._reroute_suggestion
-check("off-book with no side", S({"vs_playbook": "departs"}, {}, {}, None)["reason"] == "Off the playbook.")
+check("off-book with no side", S({"vs_playbook": "departs"}, {}, {}, None)["reason"] == "Off plan.")
 check("our wind right of the plan", S({"vs_playbook": "on-plan"}, {}, {},
       {"status": "act", "obs_twd": 5, "plan_twd": 350, "obs_tws_kn": 12, "plan_tws_kn": 12})["reason"]
       == "Wind shifted 15° right of the plan.")
