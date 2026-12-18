@@ -728,6 +728,12 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
             # #540: the leg's own angle, not a representative one (a 95° leg isn't a 100° one),
             # held inside the sails' rated span as the router's leg sail is (a dead beat or run)
             twa = _sailable_twa(SP, leg["twa"])
+        if chart and isinstance(leg.get("twa"), (int, float)):
+            # #544 (Codex on #562): the leg's `sail` is the one the route flies (a held J2 can sit
+            # where the chart calls J1). A crossover is where the CHART's call changes from its
+            # call at the forecast wind, never "the held sail differs from the chart 1 kn away".
+            # (An older leg with no angle of its own keeps its sail: its angle is only a guess.)
+            sail = call(w, twa) or sail
         for step, direction in ((1, "over"), (-1, "under")):
             s2, thr = None, None
             for dw in range(1, 8):          # scan for the crossover boundary from the leg's TWS
