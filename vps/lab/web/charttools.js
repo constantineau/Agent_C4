@@ -498,9 +498,14 @@ const ChartTools = (function () {
     const ok = await saveCourse();
     if (!ok) {
       if (Lab.editDef === def && activeSec === "course") {
+        const msg = $("courseMsg");
+        if (def.courses[ci] !== course || !stillMoved(course, undo)) {   // edited while it saved: keep that
+          if (msg) msg.textContent = `Not saved. ${tg.label} changed since; check it.`;
+          return;
+        }
         keepView(T.base && T.base.map);
         undoMove(course, undo); paintCourse();
-        const msg = $("courseMsg"); if (msg) msg.textContent = "Not saved. The mark is back where it was.";
+        if (msg) msg.textContent = "Not saved. The mark is back where it was.";
       }
       return;
     }

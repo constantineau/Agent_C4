@@ -11,6 +11,7 @@
 Run: python3 vps/lab/test_chart_waypoints_388.py
 """
 import copy
+import re
 import os
 import sys
 import tempfile
@@ -74,12 +75,20 @@ check("race saved", r.status_code == 200 and r.json().get("saved"), r.text[:200]
 stale_copy = store.get_race("wp-race")             # a tab's copy, loaded before any waypoint
 r = wp({"op": "add", "name": "Shoal  check ", "lat": 45.1, "lon": -82.45})
 check("add: 200 + saved", r.status_code == 200 and r.json().get("saved"), r.text[:200])
-check("stored", stored() == [{"id": "wp1", "name": "Shoal check", "lat": 45.1, "lon": -82.45}], stored())
-check("answers the whole list and the new point", r.json()["waypoint"]["id"] == "wp1" and len(r.json()["waypoints"]) == 1)
+first = stored()[0]["id"] if stored() else None
+check("stored", stored() == [{"id": first, "name": "Shoal check", "lat": 45.1, "lon": -82.45}], stored())
+check("a random id", bool(re.fullmatch(r"w[0-9a-f]{10}", first or "")), first)
+check("answers the whole list and the new point", r.json()["waypoint"]["id"] == first and len(r.json()["waypoints"]) == 1)
+# the rest of this test talks about wp1..wp3: give the stored points those (old-style) ids
+_d = store.get_race("wp-race"); _d["waypoints"][0]["id"] = "wp1"; main._write_race(_d, waypoints=True)
 check("the course is untouched", store.get_race("wp-race")["courses"] == RACE["courses"])
 # two people, each with an old copy of the list, add at the same time: both points stay
 wp({"op": "add", "name": "From Ann", "lat": 45.2, "lon": -82.3})
 wp({"op": "add", "name": "From Bob", "lat": 45.3, "lon": -82.2})
+_d = store.get_race("wp-race")
+for _i, _w in enumerate(_d["waypoints"]):
+    _w["id"] = f"wp{_i + 1}"                  # old-style ids still work for rename and delete
+main._write_race(_d, waypoints=True)
 check("two adds from two clients both kept", [w["name"] for w in stored()] == ["Shoal check", "From Ann", "From Bob"], stored())
 check("each gets its own id", len({w["id"] for w in stored()}) == 3)
 r = wp({"op": "rename", "id": "wp2", "name": "  Ann's  turn "})
@@ -88,6 +97,16 @@ r = wp({"op": "delete", "id": "wp1"})
 check("delete one, the others stay", [w["id"] for w in stored()] == ["wp2", "wp3"], stored())
 r = wp({"op": "add", "id": "wp1", "at": 0, "name": "Shoal check", "lat": 45.1, "lon": -82.45})
 check("undo of a delete puts it back with its id, in its place", [w["id"] for w in stored()] == ["wp1", "wp2", "wp3"], stored())
+
+r = wp({"op": "delete", "id": "wp3"})            # the last one: a count-based id would come back
+r = wp({"op": "add", "name": "After delete", "lat": 45.0, "lon": -82.0})
+new_id = r.json()["waypoint"]["id"]
+check("an id is never handed out again: the add after deleting wp3 isn't wp3", new_id != "wp3", new_id)
+r = wp({"op": "delete", "id": "wp3"})            # a stale delete from another tab
+check("a stale delete of the old id doesn't remove the new point", r.status_code == 404
+      and any(w["id"] == new_id for w in stored()), stored())
+wp({"op": "delete", "id": new_id})
+wp({"op": "add", "id": "wp3", "at": 2, "name": "From Bob", "lat": 45.3, "lon": -82.2})
 
 print("2) cleaning and refusals")
 r = wp({"op": "add", "id": "wp1", "name": "", "lat": 10, "lon": 190})

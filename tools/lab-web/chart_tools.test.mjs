@@ -374,6 +374,22 @@ test("drag + Save, then the mark is typed in the form: Undo refuses and keeps th
   assert.match(p.els.courseMsg.textContent, /Alpha changed since\. Not undone\./);
 });
 
+test("drag + Save that fails after the mark was typed meanwhile: the newer edit stays", async () => {
+  const p = page({ saveOk: false });
+  p.els.courseMsg = { textContent: "" };
+  let typed = false;
+  p.ctx.saveCourse = async () => { p.def.courses[0].marks[0].lat = 45.31; typed = true; return false; };   // typed while it saved
+  p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
+  p.CT.setMove(true);
+  const h = handles(p.Lf).find((m) => m.opts.title === "Move Alpha");
+  h.setLatLng([45.3, -82.3]);
+  h.handlers.dragend();
+  await tick(); await tick();
+  assert.ok(typed);
+  assert.equal(p.def.courses[0].marks[0].lat, 45.31, "the newer edit stays");
+  assert.match(p.els.courseMsg.textContent, /Not saved\. Alpha changed since; check it\./);
+});
+
 test("drag + Save that fails: the mark goes back, the page says so", async () => {
   const p = page({ saveOk: false });
   p.els.courseMsg = { textContent: "" };

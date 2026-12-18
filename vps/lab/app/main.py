@@ -2491,10 +2491,13 @@ def _wp_point(lat, lon):
 
 
 def _wp_new_id(have):
-    n = len(have) + 1
-    while f"wp{n}" in have:
-        n += 1
-    return f"wp{n}"
+    """A fresh random id, never one used before (#551 review): a reused id would let a stale
+    delete from another tab remove the new point. Older wpN ids stay as they are."""
+    import secrets
+    while True:
+        wid = "w" + secrets.token_hex(5)
+        if wid not in have:
+            return wid
 
 
 def edit_waypoints(current, body):
