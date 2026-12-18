@@ -71,7 +71,7 @@ _GL_FALLBACK = [
 # where that fallback applies (s, n, w, e): the Great Lakes. Anywhere else, with no bundle or env
 # list, the boat says it has no stations here — never another area's (#309).
 _GL_AREA = (40.5, 49.5, -93.0, -75.0)
-NO_STATIONS_NOTE = "No observation stations for this area. The race's playbook lists them."
+NO_STATIONS_NOTE = "No observation stations for this area. The race plan lists them."
 
 _CACHE: dict = {}          # station -> (fetched_at, [(epoch, tws_kn, twd_deg), ...] newest-first)
 

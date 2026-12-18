@@ -109,9 +109,9 @@ def evaluate(playbook, snapshot):
     # No live tactical read yet (pre-start / building the wind baseline) → hold the start plan.
     if not has_tac:
         return {**base, "status": "ok", "value": rec_label, "sub": "start plan · holding",
-                "why": (headline or f"Playbook recommends starting {rec_label}.")
+                "why": (headline or f"The plan starts {rec_label}.")
                        + " No live tactical read yet — holding the recommended start.",
-                "consider": f"Set up for the {rec_label} start per the gameplan.", "clears": "—"}
+                "consider": f"Set up for the {rec_label} start, as planned.", "clears": "—"}
 
     on_rec_side = favored == rec_id
     flip_v = _variant_for_side(playbook, favored) if favored in ("left", "right") else None
@@ -122,11 +122,11 @@ def evaluate(playbook, snapshot):
             flip_label = _label(flip_v, favored)
             trig = flip_v.get("what_flips_it") or f"switch to {flip_label}."
             return {**base, "status": "act", "value": f"Switch → {flip_label}",
-                    "sub": f"branch: persistent shift favors {favored}",
+                    "sub": f"switch now: lasting shift favors {favored}",
                     "why": (f"A persistent shift now favors the {favored} side — against "
-                            f"the recommended '{rec_label}'. This is the playbook's branch trigger: "
+                            f"the recommended '{rec_label}'. The plan says switch when: "
                             + trig),
-                    "consider": f"Execute the branch — commit {favored} per variant '{flip_label}'.",
+                    "consider": f"Switch now. Commit {favored}, as plan '{flip_label}' says.",
                     "clears": "the shift reverses / settles back toward the rhumb",
                     "based": based + ["get_tactics", f"playbook:{flip_v.get('id')}"],
                     "what_flips_it": flip_v.get("what_flips_it") or ""}
@@ -144,7 +144,7 @@ def evaluate(playbook, snapshot):
                 "sub": f"persistent shift confirms {favored}",
                 "why": (f"A persistent shift favors the {favored} side — exactly what the "
                         f"recommended variant '{rec_label}' plays. Stay committed."),
-                "consider": "Commit to the gameplan side — the shift backs it.",
+                "consider": "Stay on plan. The shift backs it.",
                 "clears": "—", "based": based + ["get_tactics"]}
 
     # Oscillating: is the instantaneous lean drifting toward a non-recommended side? → early-warning WATCH.
@@ -159,8 +159,8 @@ def evaluate(playbook, snapshot):
                 "sub": f"watch a {lean} lean → {lean_label}",
                 "why": (f"Still oscillating (±{round(osc / 2)}°) so the recommended "
                         f"'{rec_label}' start holds, but the breeze is leaning {lean}. If it turns "
-                        f"persistent, the playbook branches to '{lean_label}'."),
-                "consider": f"Hold the gameplan but watch the {lean} side — a persistent shift flips it.",
+                        f"persistent, the plan switches to '{lean_label}'."),
+                "consider": f"Stay on plan, but watch the {lean} side. A lasting shift flips it.",
                 "clears": "the breeze settles / the recommended side reasserts",
                 "based": based + ["get_tactics"], "what_flips_it": lean_v.get("what_flips_it") or ""}
 
@@ -170,5 +170,5 @@ def evaluate(playbook, snapshot):
             "why": ("Wind is oscillating — no persistent shift. The recommended variant "
                     f"'{rec_label}' stands; play the shifts within the band."
                     + (f" {headline}" if headline else "")),
-            "consider": "Hold the gameplan — tack on the headers, no branch yet.",
+            "consider": "Stay on plan. Tack on the headers. No switch yet.",
             "clears": "—", "based": based + ["get_tactics"]}

@@ -80,7 +80,7 @@ def frozen_for_current(boat_model):
     return None if known and bid != boat_model["boat_id"] else boat_model
 
 
-PLAYS_OFF = "Playbook is for {boat}. Plays off."
+PLAYS_OFF = "The race plan is for {boat}. What-ifs off."
 # what the Orin copilot needs of the session boat to name it and read its crew thresholds (#335)
 _COPILOT_KEYS = ("boat_id", "name", "boat_class", "sail_number", "sail_inventory", "sail_families",
                  "jib_crossovers", "code0", "main_reefs", "draft_m", "loa_m")
@@ -116,7 +116,7 @@ def boat_label(bid, boat_model=None):
 
 
 def plays_off_note(boat_model):
-    """"Playbook is for <boat>. Plays off." when the playbook is another boat's, else None."""
+    """"The race plan is for <boat>. What-ifs off." when the playbook is another boat's, else None."""
     bid = playbook_for_other_boat(boat_model)
     return PLAYS_OFF.format(boat=boat_label(bid, boat_model)) if bid else None
 

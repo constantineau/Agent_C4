@@ -16,7 +16,7 @@ Pins:
   * PLAYBOOK_LOAD_FROM defaults to the Pi's cable address; the TTL is under the Pi's 4 s wait;
   * the copilot USES a playbook only if its hash is the one the Pi approved (GET /playbook/copilot,
     asked by the copilot itself over the cable): a file that went live late, or that the Pi never
-    confirmed, or a Pi it can't ask → no playbook, "Playbook not confirmed. Running without it."
+    confirmed, or a Pi it can't ask → no playbook, "Plan not confirmed. Running without it."
 
 Temp PLAYBOOK_PATH; no network.
     cd pi/orin && python3 -m copilot.test_playbook_gate
@@ -174,7 +174,7 @@ check("the file the Pi approved → used", pb.loaded and pb.race_id == "r2" and 
 PIN["answer"] = {"hash": pbm.bundle_hash(A)}     # the Pi approved r1; r2 landed late
 pb = fresh()
 check("a file the Pi didn't approve (late rename) → NOT used", not pb.loaded and pb.race_id is None
-      and pb.note == "Playbook not confirmed. Running without it.")
+      and pb.note == "Plan not confirmed. Running without it.")
 PIN["answer"] = {"hash": None}
 check("nothing approved (the commit wasn't confirmed) → not used", not fresh().loaded)
 PIN["answer"] = {"available": False, "error": "timed out"}
@@ -183,7 +183,7 @@ PIN["answer"] = {"hash": "0" * 64}
 pbm._pin.update(at=None, hash=None)
 h = client_from("10.10.10.1").get("/health").json()["playbook"]
 check("/health: not loaded, with the plain note", h["loaded"] is False
-      and h["note"] == "Playbook not confirmed. Running without it.")
+      and h["note"] == "Plan not confirmed. Running without it.")
 PIN["answer"] = {"hash": pbm.bundle_hash(on_file)}
 fresh()
 n = PIN["asks"]
@@ -236,7 +236,7 @@ check("the playbook's own boat sailed: identical", pb.loaded and pb.note is None
 PIN["answer"] = {"hash": None, "playbook_off": True, "boat": BRAVO}
 pb = fresh()
 check("Bravo sailed: not used, plain note naming no boat", not pb.loaded
-      and pb.note == "Playbook is for another boat. Running without it.")
+      and pb.note == "Plan is for another boat. Running without it.")
 check("…the copilot speaks for Bravo, with Bravo's profile",
       boatname.describe() == "the C&C 35 racing yacht 'Bravo'"
       and boatname.possessive(pb) == "the C&C 35's" and boatname.boat_model(pb) == BRAVO["profile"])

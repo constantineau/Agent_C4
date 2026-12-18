@@ -105,7 +105,7 @@ print("a changed rounding side on a repeated mark:")
 hash0 = orinroute.current_course_hash()
 r = edit(op="rounding", pos=2, name="Windward", side="starboard", device="Nav iPad")
 check("saved as revision 2", r["ok"] and r["revision"]["number"] == 2
-      and r["revision"]["origin"] == "boat" and r["note"] == "Course rev 2 saved.")
+      and r["revision"]["origin"] == "boat" and r["note"] == "Course v2 saved.")
 rec = orinroute.record_for("wl", NAV._marks("wl"))
 sides = [m["rounding"] for m in rec["definition"]["courses"][0]["marks"]]
 check("only lap 2's Windward changed side", sides == ["port", "port", "starboard", "starboard"])
@@ -162,14 +162,14 @@ print("skip to a mark:")
 B["t"] += 1
 r = edit(op="skip_to", pos=2, name="Windward")
 check("revision 3, the navigator goes to lap 2's Windward", r["ok"] and r["revision"]["number"] == 3
-      and r["note"] == "Course rev 3 saved. Next mark: Windward."
+      and r["note"] == "Course v3 saved. Next mark: Windward."
       and NAV.get_navigator()["next_mark"]["index"] == 3)
 
 print("a shortened finish:")
 check("a finish behind the boat is refused", edit(op="finish_at", pos=1, name="Leeward")["note"]
       == "That mark is behind you.")
 r = edit(op="finish_at", pos=2, name="Windward")
-check("revision 4", r["ok"] and r["revision"]["number"] == 4 and r["note"] == "Course rev 4 saved.")
+check("revision 4", r["ok"] and r["revision"]["number"] == 4 and r["note"] == "Course v4 saved.")
 check("the navigator's marks end at the new finish", names() == ["Start", "Windward", "Leeward",
                                                                  "Finish"])
 check("…at lap 2's Windward", (NAV._marks("wl")[-1]["lat"], NAV._marks("wl")[-1]["lon"]) == (W, -82.0))
@@ -191,7 +191,7 @@ check("…the run kept", NAV.get_navigator()["next_mark"]["index"] == 3)
 hash_before = orinroute.current_course_hash()
 r = edit(op="undo")
 check("undo of the skip: the navigator back where it was before it (the start)",
-      r["ok"] and r["note"] == "Course rev 6 saved. Next mark: Start."
+      r["ok"] and r["note"] == "Course v6 saved. Next mark: Start."
       and NAV.get_navigator()["next_mark"]["index"] == 0)
 check("…and a route made after the skip is old now (it started at the skipped-to mark)",
       orinroute.current_course_hash() != hash_before)

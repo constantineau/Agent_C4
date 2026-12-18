@@ -31,7 +31,7 @@ from . import navigator as NAV
 from . import reroutelog
 
 SCHEMA = "c4.reroute/v1"
-LABEL = "Off the playbook"
+LABEL = "Off plan"
 MAX_RESULT_BYTES = 1024 * 1024
 _LOCK = threading.Lock()
 # One course change at a time: /course/load holds it for its whole prepare → save marks → activate
@@ -41,11 +41,11 @@ COURSE_LOCK = threading.RLock()
 _SYNC_LOCK = threading.Lock()   # status → fetch → store as one step, so an older route never overwrites a newer
 
 # crew-facing (short and plain: they reach the iPad as-is)
-NO_ORIN = "Can't reach the Orin. Re-route not started."
-NO_ORIN_STATUS = "Can't reach the Orin."
+NO_ORIN = "Can't reach the GPU. Re-route not started."
+NO_ORIN_STATUS = "Can't reach the GPU."
 NO_POSITION = "No boat position yet."
 NO_COURSE = "No course loaded."
-NO_ZONES = "No zones or rounding sides aboard. Redeploy the course."
+NO_ZONES = "No zones or rounding sides aboard. Send the course again from the Lab."
 PENDING_KEEP = 20          # requests remembered until their route comes back (per job id)
 
 
@@ -614,7 +614,7 @@ def _start(call, req, dev):
     if code == 503 and body.get("paused"):
         # the Orin's load shed (#248, level 3): it is up but takes no new run. Said as such (not a
         # failure), so the iPad can offer the Pi's own route as it does for an unreachable Orin (#295)
-        detail = str(body.get("detail") or "Re-route paused: Orin overloaded.")[:120]
+        detail = str(body.get("detail") or "Re-route paused: GPU busy.")[:120]
         reroutelog.record("pressed", "orin", device=dev, outcome="paused", detail=detail)
         return 503, {"ok": False, "orin": "paused", "paused": True, "detail": detail}
     detail = str(body.get("detail") or "Re-route failed. Try again.")[:120]

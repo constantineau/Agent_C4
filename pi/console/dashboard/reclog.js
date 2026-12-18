@@ -61,7 +61,7 @@
     const bs = (session || {}).boats || {};
     if (!(session || {}).homework_aboard || !bs.playbook_boat || !pick) return null;
     if (pick.boat_id && pick.boat_id === bs.playbook_boat) return null;
-    return "Playbook is for " + (bs.playbook_boat_name || bs.playbook_boat) + ".";
+    return "The race plan is for " + (bs.playbook_boat_name || bs.playbook_boat) + ".";
   }
   /* the boat's polar, in one line, when it has none (an Other boat, or a library boat without) */
   const NO_POLAR = "No polar for this boat.";
