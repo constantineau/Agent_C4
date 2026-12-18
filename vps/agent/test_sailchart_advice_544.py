@@ -217,9 +217,11 @@ def _consistent(r, crew, gone, where):
     assert opt is None or opt.upper() not in g, where
     assert not {t.upper() for t in r.get("tossup_with") or ()} & g, where
     if "either is fine" in rec:
-        named = rec.split(":")[0].split(" or ")
-        assert not {n.strip().upper() for n in named} & g, where
+        named = [n.strip() for n in rec.split(":")[0].split(" or ")]
+        assert not {n.upper() for n in named} & g, where
         assert opt in named, where
+        # only the called sail and its toss-ups (within the hold tolerance) are "fine"
+        assert set(named) <= {opt} | set(r.get("tossup_with") or ()), where
     if crew and crew.upper() in g and opt:
         assert to, where                                  # a sail out of service up: change
     if to:
@@ -243,11 +245,46 @@ def _consistent(r, crew, gone, where):
         assert not sails._names_any(left, {x}), where
     if crew and r.get("fit") == "in_range" and r.get("source") == "chart" and r.get("_spd") \
             and crew in SPD.sails and opt in SPD.sails and crew != opt:
-        # the route would keep it (its hold rule), unless the chart's edge stickiness holds it
-        here = SC.sails_at(r["_chart"], r["_tws"], r["_twa"])
-        if crew in here or not here:
-            v, b = SPD(crew, r["_tws"], r["_twa"]), SPD(opt, r["_tws"], r["_twa"])
-            assert v >= b * 0.94 - 1e-9, where
+        # kept only where the route would keep it: allowed here (no edge stickiness) and
+        # within the hold tolerance on its own curve
+        here = [n for n in SC.sails_at(r["_chart"], r["_tws"], r["_twa"]) if n.upper() not in g]
+        assert crew in here or not here, where
+        v, b = SPD(crew, r["_tws"], r["_twa"]), SPD(opt, r["_tws"], r["_twa"])
+        assert v >= b * 0.94 - 1e-9, where
+
+
+# the J1's shape ends at 106°: at 108-110° it is inside the chart view's edge stickiness, and
+# the A3 is >6 % faster there in 16 kn
+EDGE = chart_of(("J1", sq(30, 106, 0, 40)), ("A3", sq(90, 180, 0, 40)))
+# three sails overlap from 90°: at 12 kn / 120° the S1 is within the tolerance of the A3, the J1
+# well off
+THREE = chart_of(("J1", sq(30, 180, 0, 40)), ("A3", sq(90, 180, 0, 40)),
+                 ("S1", sq(90, 180, 0, 40)))
+
+
+def test_a_sail_just_outside_its_shape_is_not_kept(aboard):
+    """Codex round 3 on #550: the edge stickiness never holds a sail the route would change."""
+    aboard["put"](EDGE)
+    r = sails.get_sail_advice(16, 110, "J1", BOAT)
+    assert r["optimal_sail"] == "A3" and r["change_to"] == "A3" and r["fit"] != "in_range"
+    assert r["recommendation"] == "J1 is out of range here. Chart says A3."
+
+
+def test_either_is_fine_lists_only_the_toss_ups(aboard):
+    aboard["put"](THREE)
+    r = sails.get_sail_advice(12, 120, "S1", BOAT)
+    assert r["optimal_sail"] == "A3" and r["tossup_with"] == ["S1"] and r["fit"] == "in_range"
+    assert r["recommendation"] == "S1 or A3: either is fine."
+    r = sails.get_sail_advice(12, 120, "J1", BOAT)
+    assert r["change_to"] == "A3"
+
+
+def test_every_charted_sail_out_of_service(aboard):
+    aboard["put"](OVERLAP)
+    aboard["oos"] = {"J1", "A3", "S1"}
+    r = sails.get_sail_advice(12, 120, "A3", BOAT)
+    assert r["optimal_sail"] is None and r["change_to"] is None
+    assert r["recommendation"].startswith("No sail call here.")
 
 
 @pytest.mark.parametrize("curves", [True, False], ids=["curves", "no-curves"])
@@ -255,12 +292,13 @@ def test_advice_never_contradicts_itself(aboard, monkeypatch, curves):
     """…with the per-sail curves aboard, and without them (an old push: the speed guide's fit and
     words in a gap, never naming a sail out of service; Codex round 2 on #550)."""
     monkeypatch.setattr(sails, "_chart_speeds", lambda src=None: SPD if curves else None)
-    for chart in (OVERLAP, GAP):
+    for chart in (OVERLAP, GAP, EDGE, THREE):
         aboard["put"](chart)
-        for gone in ((), ("A3",), ("J1",), ("J2",), ("J2", "J3")):
+        for gone in ((), ("A3",), ("J1",), ("J2",), ("J2", "J3"), ("J1", "A3", "S1")):
             aboard["oos"] = set(gone)
-            for tws in (6, 9, 12, 16, 22):
-                for twa in range(40, 181, 10) if curves else (60, 98, 100, 102, 120, 160):
+            for tws in (6, 12, 16, 22):
+                for twa in (list(range(40, 181, 10)) + [108, 110] if curves
+                            else (60, 98, 100, 102, 120, 160)):
                     for crew in (None, "J1", "J2", "J3", "A3", "S1", "C0"):
                         r = sails.get_sail_advice(tws, twa, crew, BOAT)
                         if not r.get("available"):

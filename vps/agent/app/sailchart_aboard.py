@@ -26,6 +26,7 @@ from . import boatlib, datasource, matcher, onboard_conditions
 
 WINDOW_S = 30.0
 NO_CHART = "No sail chart aboard."
+NO_CALL = "No sail call here."
 TWS_PATH = "environment.wind.speedTrue"
 TWA_PATH = "environment.wind.angleTrueWater"
 MS_TO_KN = 1.943844
@@ -137,6 +138,10 @@ def _advice(chart, tws, twa, flying):
     view = dict(chart, sails=[s for s in chart.get("sails") or []
                               if str(s.get("name")).upper() not in gone])
     adv = SC.advice(view, tws, twa, [f for f in flying if f.upper() not in gone])
+    if adv is None:
+        # every charted sail is out of service: nothing to call (Codex on #550)
+        adv = {"line": NO_CALL, "level": "none", "allowed": [], "lit": [], "set": None,
+               "out": [], "in_range": None, "overlap": False, "up": None, "down": None}
     if tws is None or twa is None:
         return adv
     hoisted = (matcher.get_sail_state() or {}).get("hoisted") or (flying[0] if flying else None)

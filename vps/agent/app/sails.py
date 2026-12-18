@@ -586,15 +586,22 @@ def _with_chart(out, tws, twa, src=None):
             _change(out, polar, f"Change to {polar}. {polar} is faster here. {line}")
         return out
     optimal = pick
+    # the sails that may stay up instead of the called one: allowed AND within the hold
+    # tolerance on their own curve (the route's hold rule); the "either is fine" list is these
     tossup = [n for n in allowed if n != optimal and call.holds(n, optimal, a_twa, tol)]
     adv = SC.advice(view, tws, a_twa, [crew] if on_chart else [])
     crew_here = next((n for n in allowed if on_chart and n.upper() == str(crew).upper()), None)
-    if on_chart and not (crew_here == optimal and adv.get("overlap") and not tossup):
-        rec = adv["line"]
-    elif crew_here == optimal and not tossup:
-        rec = f"In {optimal}."          # the overlap's other sails are past the hold tolerance
+    keep = crew_here is not None and (crew_here == optimal or crew_here in tossup)
+    either = lambda first: " or ".join([first] + [n for n in [optimal] + tossup  # noqa: E731
+                                                  if n != first]) + ": either is fine."
+    if keep and crew_here == optimal and not tossup:
+        # alone here, or the others are past the hold tolerance: the chart's own line names
+        # the next sail as the wind changes; in an overlap just the sail
+        rec = "In " + optimal + "." if adv.get("overlap") else adv["line"]
+    elif keep:
+        rec = either(crew_here)
     elif tossup:
-        rec = f"{' or '.join([optimal] + tossup)}: either is fine."
+        rec = either(optimal)
     else:
         rec = f"Chart says {optimal}."
     out.update(optimal_sail=optimal, tossup_with=tossup, source="chart", recommendation=rec,
@@ -607,18 +614,16 @@ def _with_chart(out, tws, twa, src=None):
         # the same rule as shared/sail_chart.advice: no call, so the tile and the text agree
         out.update(fit="no_model", change_to=None, wrong_sail=False, in_range=None)
     elif on_chart:
-        if crew_here and crew_here != optimal and not call.holds(crew_here, optimal, a_twa, tol):
+        if keep:
+            out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
+        elif crew_here:
             # allowed, but the route would change: its curve is past the hold tolerance
             _change(out, optimal, f"Change to {optimal}. {optimal} is faster here.")
-        elif adv.get("in_range"):
-            # in range, or in an overlap within the hold tolerance: no change call
-            out.update(fit="in_range", change_to=None, wrong_sail=False, in_range=True)
         else:
-            out.update(fit=_fit_on_chart(view, crew, tws, a_twa),
-                       change_to=(optimal if optimal.upper() != str(crew).upper() else
-                                  next((n for n in allowed if n.upper() != str(crew).upper()),
-                                       optimal)),
-                       wrong_sail=True, in_range=False)
+            # outside its shape (the chart view's edge stickiness doesn't hold it: the route
+            # never flies a sail the chart doesn't allow, Codex on #550)
+            _change(out, optimal, f"{crew} is out of range here. Chart says {optimal}.",
+                    fit=_fit_on_chart(view, crew, tws, a_twa))
     return out
 
 

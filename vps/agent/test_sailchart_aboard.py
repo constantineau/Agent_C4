@@ -300,12 +300,12 @@ def test_sail_and_the_chart_view_never_disagree(clean, monkeypatch):
         "out_of_service": state["oos"]})
     monkeypatch.setattr(sails, "_hold_tol", lambda: 0.06)
     seen = set()
-    for oos in ([], ["A3"], ["J1"]):
+    for oos in ([], ["A3"], ["J1"], ["J1", "A3", "S1"]):
         state["oos"] = oos
         for crew in (None, "J1", "A3", "S1"):
             clean["flying"] = [crew] if crew else []
             for tws in (6, 12, 16, 22):
-                for twa in range(40, 181, 10):
+                for twa in list(range(40, 181, 10)) + [132, 134]:   # 132/134: the J1's edge
                     clean["tws"], clean["twa"] = float(tws), float(twa)
                     s, v = E.sail(), SA.get()
                     if not s.get("available"):
@@ -322,3 +322,18 @@ def test_sail_and_the_chart_view_never_disagree(clean, monkeypatch):
     state["oos"], clean["flying"], clean["tws"], clean["twa"] = [], ["J1"], 12.0, 120.0
     assert E.sail()["change_to"] == "A3"
     assert SA.get()["advice"]["line"] == "Change to A3. A3 is faster here."
+
+
+
+def test_every_charted_sail_out_of_service_still_answers(clean, monkeypatch):
+    """Codex round 3 on #550: the chart with all its sails out of service → no call, never a
+    crash, through the real endpoint."""
+    E = _engine()
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p, _polar(p))
+    monkeypatch.setattr(SA.matcher, "get_sail_state", lambda: {
+        "flying": ["J2"], "hoisted": "J2", "out_of_service": ["J1", "J2", "J3", "A3"]})
+    v = E.sail_chart_ep()
+    assert v["available"] is True and v["advice"]["level"] in ("none", "ok")
+    assert v["advice"]["line"] == E.sail()["recommendation"]
