@@ -2284,7 +2284,11 @@ async function runOptimize() {
     // the race this route was asked for: its override buttons use it, whatever race is picked now
     if (r && typeof r === "object") r.race_id = r.race_id || body.race_id;
     Opt.result = r; Opt.running = false; jobWebVersion(false);
-    renderGameplan();
+    await renderGameplan();
+    // the result lands under the run controls, below the fold on an iPad: bring it into view, or
+    // the button just flips back to "Find route" and nothing seems to happen (U3a walkthrough)
+    const shown = document.getElementById("optOut");
+    if (shown && shown.firstElementChild && shown.scrollIntoView) shown.scrollIntoView({ block: "start" });
   } catch (e) {
     Opt.running = false; jobWebVersion(false);
     Opt.result = null;                                      // the last route is gone from the pane: and from the chart

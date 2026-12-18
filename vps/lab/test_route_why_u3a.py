@@ -170,6 +170,9 @@ check("the route's safety panel leaves the check pills to Why this route",
 sp = app[app.index("function safetyPanel("):app.index("async function chartOverride(")]
 check("safetyPanel still shows the pills by default (playbook, no-route)",
       'opts && opts.checks === false ? ""' in sp)
+run = app[app.index("async function runOptimize("):app.index("function renderOptResult(")]
+check("after Find route, the result is scrolled into view (it sits below the fold on an iPad)",
+      run.index("await renderGameplan();") < run.index('shown.scrollIntoView({ block: "start" })'))
 idx = read("index.html")
 check("index.html loads routewhy.js", '<script src="/routewhy.js"></script>' in idx)
 css = read("styles.css")
