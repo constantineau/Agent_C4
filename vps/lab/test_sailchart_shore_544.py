@@ -60,7 +60,9 @@ def test_jib_bands_and_code0_band_from_the_chart():
         {"sail": "J2", "tws_min": 12.0, "tws_max": 20.0},
         {"sail": "J3", "tws_min": 18.0, "tws_max": 30.0}]
     assert SC.code0_band(CHART, PROFILE) == {"enabled": True, "tws_max": 10.0, "twa_min": 60.0,
-                                             "twa_max": 115.0}
+                                             "twa_max": 115.0,
+                                             "polygon": [[60.0, 0.0], [60.0, 10.0],
+                                                         [115.0, 10.0], [115.0, 0.0]]}
     # a boat whose own words call its reacher something else (#305): its family map decides
     fam = {"sail_families": {"REACHER": "code0"}}
     reach = {"version": 1, "sails": [sail("REACHER", sq(50, 100, 0, 8))]}
@@ -104,7 +106,7 @@ def test_playbook_freezes_the_charts_bands_in_the_keys_the_boat_reads():
                                       code0=bm["code0"]))[0] == []
     # the boat's fit check reads these keys: every band has sail + tws_min/tws_max, Code 0 its 4
     assert all(set(j) == {"sail", "tws_min", "tws_max"} for j in bm["jib_crossovers"])
-    assert set(bm["code0"]) == {"enabled", "tws_max", "twa_min", "twa_max"}
+    assert {"enabled", "tws_max", "twa_min", "twa_max"} <= set(bm["code0"])   # + its polygon
     old = synthesis._boat_model(PROFILE, pol)                       # no chart: the profile's
     assert old["jib_crossovers"] == PROFILE["jib_crossovers"] and old["code0"] == PROFILE["code0"]
     assert "sail_settings_from" not in old
@@ -127,6 +129,27 @@ def test_playbook_routes_with_the_charts_bands(monkeypatch):
     assert seen["jibs"] == SC.jib_bands(CHART, PROFILE)
     assert seen["cfg"]["code0"] == SC.code0_band(CHART, PROFILE)
     assert seen["cfg"]["main_reefs"] == {"r1_tws_kn": 20}
+
+
+# ---- the Code 0 is judged on its shape, not its bounding box (Codex round 2 on #562) ----
+TRI = [[50, 0], [110, 0], [50, 20]]          # Code 0 to 20 kn at 50°, but only to ~0 kn at 110°
+
+
+def test_code0_fit_judges_the_shape_not_its_box():
+    band = SC.code0_band({"version": 1, "sails": [sail("C0", TRI)]}, PROFILE)
+    assert band["tws_max"] == 20.0 and band["twa_max"] == 110.0      # the box: 50-110°, to 20 kn
+    assert band["polygon"] == [[50.0, 0.0], [110.0, 0.0], [50.0, 20.0]]
+    assert SC.code0_fit(band, 20, 110) != "in_range"               # in the box, not the shape
+    assert SC.code0_fit(band, 20, 110) == "overpowered"            # the shape is lighter there
+    assert SC.code0_fit(band, 5, 60) == "in_range"
+    assert SC.code0_fit(band, 5, -60) == "in_range"                 # port or starboard
+    assert SC.code0_fit(band, 5, 150) == "wrong_angle"
+    # an older band with no shape: None, the caller judges the box as before
+    assert SC.code0_fit({"enabled": True, "tws_max": 9, "twa_min": 55, "twa_max": 110}, 5, 80) \
+        is None
+    assert SC.code0_fit(band, None, 80) is None
+    # and the profile still takes it
+    assert boat_profile.validate(dict(PROFILE, draft_m=2.0, code0=band))[0] == []
 
 
 # ---- Lab endpoints ------------------------------------------------------------------------------

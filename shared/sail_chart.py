@@ -374,16 +374,52 @@ def jib_bands(chart, src=None) -> list:
 
 def code0_band(chart, src=None) -> dict:
     """The chart's Code 0 as the older band {enabled, tws_max, twa_min, twa_max} (the shape
-    boat_profile `code0` and the boat's fit check read): the first Code 0 shape's ranges, in
-    chart order. {} = no chart or no Code 0 on it. Read-only (#544)."""
+    boat_profile `code0` reads), plus the shape itself as `polygon` [[twa, tws]]: the first Code 0
+    shape in chart order. The box is only its bounding ranges (what older readers and the Boat
+    Agent's words use); the fit check judges the polygon (`code0_fit`). {} = no chart or no Code 0
+    on it. Read-only (#544)."""
     from shared import sail_vocab as SV
     for s in (chart or {}).get("sails") or []:
         if isinstance(s, dict) and SV.family(s.get("name"), src) == "code0":
             r = ranges(s)
             if r:
                 return {"enabled": True, "tws_max": _r1(r["tws_max"]),
-                        "twa_min": _r1(r["twa_min"]), "twa_max": _r1(r["twa_max"])}
+                        "twa_min": _r1(r["twa_min"]), "twa_max": _r1(r["twa_max"]),
+                        "polygon": [[float(p[0]), float(p[1])] for p in s["polygon"]]}
     return {}
+
+
+def code0_fit(band, tws, twa):
+    """How a flown Code 0 fits the wind, judged on the band's shape (`polygon`, from
+    `code0_band`), not its bounding box: "in_range" inside the shape; else at this TWA the shape
+    lies only below this wind ("overpowered"), only above it ("underpowered"), or not at all
+    ("wrong_angle"). None when the band has no usable polygon (an older profile: the caller judges
+    the box) or there is no wind."""
+    poly = (band or {}).get("polygon")
+    if not isinstance(poly, list) or len(poly) < MIN_POINTS or tws is None or twa is None:
+        return None
+    try:
+        poly = [[float(p[0]), float(p[1])] for p in poly]
+    except (TypeError, ValueError, IndexError):
+        return None
+    a, t = fold(twa), max(0.0, float(tws))
+    if inside(poly, a, t):
+        return "in_range"
+    lo, hi = min(p[1] for p in poly), max(p[1] for p in poly)
+    below = above = False
+    k = lo
+    while k <= hi + 1e-9:
+        if inside(poly, a, k):
+            below = below or k < t
+            above = above or k > t
+        k += _SCAN_STEP
+    if below and not above:
+        return "overpowered"
+    if above and not below:
+        return "underpowered"
+    if below and above:       # a notch in the shape at this wind: out of range, either way
+        return "overpowered"
+    return "wrong_angle"
 
 
 def polar_with_chart(block, chart):
