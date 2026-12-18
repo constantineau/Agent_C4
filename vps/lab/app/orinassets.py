@@ -152,10 +152,21 @@ def build(definition, course_id, now=None, bundle=None):
         polar = None
     if boat is not None:
         # the sail chart aboard is the one the playbook froze (#501: the race's lock, else the
-        # boat's chart as it was then), or without a playbook the race's lock; never the Lab's
-        # working draft as it is now
+        # boat's chart as it was then), or without a playbook the race's lock; with neither,
+        # the boat's current chart frozen now (sailchart.playbook_chart's rule, #544): the boat
+        # then routes and advises on the chart its bands are read off
         from . import sailchart
         locked, why = sailchart.carried_chart(bundle, definition, bid)
+        if locked is None and bundle is None:
+            from shared import chart_route as CR, sail_chart as SC
+            # the chart the boat has saved (never seeded here: a Deploy writes nothing)
+            cur = CR.routable(boat.get("sail_chart"), bid)
+            if cur is not None:
+                # stamped with the chart's own save time, not the push's: Deploying an unchanged
+                # chart again sends the same profile (same version)
+                d = definition or {}
+                locked = SC.frozen_copy(cur, d.get("race_id"), d.get("name"),
+                                        int(cur.get("updated_at") or 0), bid)
         # #544: the jib change-downs and Code 0 band aboard, in the same keys the boat reads:
         # read off the chart that goes aboard; a frozen playbook carrying no chart: the ones it
         # froze (the boat re-routes as the plan was built, never on today's chart); no playbook:

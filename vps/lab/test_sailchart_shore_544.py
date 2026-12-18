@@ -355,3 +355,20 @@ def test_lab_page_reads_the_boat_model_not_the_retired_endpoints():
     assert "ChartSails.cardHtml(m, esc)" in card
     # the card sends only the reef points
     assert "code0" not in fn("bmBodies")
+
+
+def test_deploy_without_a_playbook_or_lock_carries_the_current_chart(lab, monkeypatch):
+    """Held for Cole (#562 round 2): no playbook and no race lock: Deploy carries the boat's current
+    chart, frozen now and labelled unlocked, so the bands aboard and the chart aboard agree."""
+    from app import orinassets as OA
+    from shared import chart_route as CR
+    save_chart(lab, CHART["sails"])
+    monkeypatch.setattr(OA, "build_chart", lambda *a, **k: ({"x": 1}, None))
+    monkeypatch.setenv("DEPLOY_BOAT_ID", "sr33")
+    p, problems = OA.build({"race_id": "r1", "name": "Race 1"}, "c", now=5)
+    ch = p["boat"]["sail_chart"]
+    assert ch["version"] == 1 and ch["locked"]["unlocked"] is True and CR.locked(ch, "sr33") is ch
+    assert SC.chart_label(ch) == "Unlocked chart v1"
+    assert p["boat"]["jib_crossovers"] == SC.jib_bands(ch, p["boat"])
+    assert not [x for x in problems if "Sail chart" in x]
+    assert boat_profile.validate(p["boat"])[0] == []
