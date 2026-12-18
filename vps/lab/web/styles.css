@@ -740,6 +740,26 @@ table.rs-table tr.rs-row td { height: var(--tap); }
 table.rs-table th { position: sticky; top: 0; background: var(--panel2); }
 table.rs-table tr.on td { background: var(--panel2); font-weight: 600; }
 .rs-meteo { display: block; margin: var(--sp-4) 0; }
+/* why this route (U3a, routewhy.js): plain words, token colours; red only for a failed check */
+.rw-conf { font-size: var(--fs-md); font-weight: 600; padding: var(--sp-6) var(--sp-8); border-radius: var(--r-md);
+  border-left: 4px solid var(--na); background: var(--panel); }
+.rw-conf.rw-ok { border-left-color: var(--ok); }
+.rw-conf.rw-watch { border-left-color: var(--watch); }
+.rw-sub { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); }
+.rw-h { margin-top: var(--sp-10); font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.rw-sum { font-weight: 400; }
+.rw-list { list-style: none; margin: var(--sp-4) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+.rw-list li { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rw-model.old b { color: var(--watch); }
+.rw-check { display: grid; grid-template-columns: 1.4em 1fr; align-items: start; }
+.rw-mark { font-weight: 700; text-align: center; color: var(--na); }
+.rw-check.rw-ok .rw-mark { color: var(--ok); }
+.rw-check.rw-watch .rw-mark { color: var(--watch); }
+.rw-check.rw-act .rw-mark, .rw-check.rw-act b { color: var(--act); }
+/* earlier run on the chart (#478 + U3a): the legend's dashed swatch */
+.rh-legend:empty { display: none; }
+.routemap .mv-sw.rh-legend i.rh-dash { width: 22px; height: 0; border-radius: 0; margin-right: var(--sp-4);
+  border-top: 2px dashed var(--muted); }
 /* ---------- chart-first shell (redesign U2, #372; shell.js) ----------
    Top bar (race, mode) · the chart, full bleed · a pane on the right that holds the tab. Wide
    screens: one screen, the pane scrolls on its own. Narrow (iPad upright): chart on top, pane under. */

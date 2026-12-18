@@ -1,6 +1,8 @@
 /* Route steps (#477): one row per router step (r.steps, built by app/routesteps.py), a CSV of
    them, and a small meteogram along the route (wind, waves, current over time) drawn from the
-   same rows. Tap a row to set the map's time. Shown in the Route rail under Legs. */
+   same rows. Tap a row to set the map's time. Shown in the Route rail under Legs.
+   Both ways (U3a): moving the time slider lights the step being sailed and scrolls the table to
+   it; tapping a row (or Enter on it) moves the slider. */
 
 const RS_COLS = [   // [header, key, format]
   ["Time", "t", (v) => rsHm(v)], ["Leg", "leg"], ["Hdg", "hdg", rsDeg], ["TWS", "tws"],
@@ -25,9 +27,9 @@ function rsSection(r) {
   const st = (r && r.steps) || [];
   if (!st.length) return "";
   const head = RS_COLS.map(([h]) => `<th>${h}</th>`).join("");
-  const body = st.map((s, i) => `<tr class="legrow rs-row" data-i="${i}" onclick="rsPick(${i})">${RS_COLS.map(([, k, f]) =>
+  const body = st.map((s, i) => `<tr class="legrow rs-row" data-i="${i}" tabindex="0" onclick="rsPick(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rsPick(${i})}">${RS_COLS.map(([, k, f]) =>
     `<td>${esc(f ? f(s[k], s) : (s[k] == null ? "—" : s[k]))}</td>`).join("")}</tr>`).join("");
-  return `<details class="rail-sec rs-sec"><summary>Steps (${st.length})</summary>
+  return `<details class="rail-sec rs-sec" ontoggle="if(this.open)rsShowLit()"><summary>Steps (${st.length})</summary>
     ${rsMeteogram(st)}
     <div class="legs-head"><span class="t-sm muted">Tap a step to set the map's time.</span>
       <button class="mini" onclick="rsExportCsv()" title="Every step as a spreadsheet file.">⬇ CSV</button></div>
@@ -59,10 +61,32 @@ function rsStepAt(steps, t) {
   for (let i = 0; i < steps.length && steps[i].t <= t; i++) k = i;
   return k;
 }
-function rsMark(i) {
+// light row i; `scroll`: bring it into the table's view (the slider moved, not a tap on the row)
+function rsMark(i, scroll) {
   document.querySelectorAll(".rs-row.on").forEach((el) => el.classList.remove("on"));
   const row = i >= 0 ? document.querySelector(`.rs-row[data-i="${i}"]`) : null;
-  if (row) row.classList.add("on");
+  if (!row) return;
+  row.classList.add("on");
+  if (scroll) rsScrollTo(row);
+}
+
+// scroll only the steps table (never the pane or the page) so the row shows under the sticky
+// header. A closed Steps section isn't scrolled; opening it shows the lit row (rsShowLit).
+function rsScrollTo(row) {
+  const box = row && row.closest ? row.closest(".rs-scroll") : null;
+  if (!box || !box.getBoundingClientRect) return;
+  const sec = box.closest ? box.closest("details") : null;
+  if (sec && !sec.open) return;
+  const head = box.querySelector ? box.querySelector("thead") : null;
+  const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  const hh = head ? head.offsetHeight || 0 : 0;
+  const rh = row.offsetHeight || 0;
+  if (top - hh < box.scrollTop) box.scrollTop = Math.max(0, top - hh);
+  else if (top + rh > box.scrollTop + box.clientHeight) box.scrollTop = top + rh - box.clientHeight;
+}
+function rsShowLit() {
+  const row = document.querySelector(".rs-row.on");
+  if (row) rsScrollTo(row);
 }
 // the slider moves: light up the step it's on (map hooks, #513; absent before that merges)
 if (typeof MapView !== "undefined" && typeof MapView.onTime === "function") {
@@ -71,7 +95,7 @@ if (typeof MapView !== "undefined" && typeof MapView.onTime === "function") {
     if (source !== "route" || !st || t == null) return;
     if (rsPin && rsPin.t === t) { rsMark(rsPin.i); return; }
     rsPin = null;
-    rsMark(rsStepAt(st, t));
+    rsMark(rsStepAt(st, t), true);
   });
 }
 

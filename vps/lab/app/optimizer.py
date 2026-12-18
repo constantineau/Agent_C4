@@ -2142,6 +2142,12 @@ def _wrong_side(pts, mlat, mlon, side, touch=True):
 
 
 # --- sparse-GRIB coverage gate + route-sanity guard --------------------------
+def _wind_uncovered(wf, full_path):
+    """How many route points had no forecast at all (U3a): `wind_coverage` is rounded, so 99.6%
+    reads 1.0; the Lab claims the whole route only when this is 0."""
+    return sum(1 for p in full_path or [] if wf.detail_at(p["lat"], p["lon"], p["t"]) is None)
+
+
 def _wind_coverage(wf, full_path):
     """Fraction of the routed path that had REAL multi-model coverage (vs the optimizer's constant
     fallback wind). A sparse GRIB silently routes on `route_leg`'s fallback; this measures that."""
@@ -2149,6 +2155,53 @@ def _wind_coverage(wf, full_path):
         return 0.0
     covered = sum(1 for p in full_path if wf.detail_at(p["lat"], p["lon"], p["t"]) is not None)
     return round(covered / len(full_path), 2)
+
+
+def _leg_wind(wf, path):
+    """(fewest models, lowest agreement, points with no forecast) over EVERY point of a leg's
+    path (U3a). The leg's `confidence` is one midpoint sample: a split elsewhere on the leg, or a
+    model running out partway (one model has nothing to disagree with and reads 1.0), shows only
+    here. A point with no wind (the router's fallback or borrowed wind) is counted, not skipped:
+    the Lab says that leg's agreement is unknown. Models None when the field never says which
+    models it used (a fixed test wind)."""
+    n_min = c_min = None
+    missing = 0
+    for p in path or []:
+        if p.get("t") is None:
+            continue
+        d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if not d:
+            missing += 1
+            continue
+        c = d.get("confidence")
+        if c is not None:
+            c_min = c if c_min is None or c < c_min else c_min
+        ms = d.get("models")
+        if ms is not None:
+            n = len(set(ms))
+            n_min = n if n_min is None or n < n_min else n_min
+    return n_min, c_min, missing
+
+
+def _held_share(wf, full_path):
+    """{"start", "end": share, "start_n", "end_n": points} of the route sailed on a forecast's edge
+    frame standing in for a time no model's frames reach: before any forecast starts, or past where
+    every model ends, held (`held`) or within one frame step of the edge (`edge_side`) (U3a).
+    `wind_coverage` counts those as covered; this says how much of it wasn't. A share never rounds
+    to 0 while a point is there (one point in 500 is 0.01), and the counts are exact."""
+    n = len(full_path or [])
+    cnt = {"start": 0, "end": 0}
+    for p in full_path or []:
+        d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if not d:
+            q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
+            d = wf.detail_at(*q, p["t"]) if q else None
+        side = (d.get("held_side") or "end") if d and d.get("held") else (d or {}).get("edge_side")
+        if side:      # held, or an edge frame used within one frame step past its time (U3a)
+            cnt["start" if side == "start" else "end"] += 1
+    out = {k: (max(0.01, round(v / n, 2)) if v else 0.0) for k, v in cnt.items()}
+    out.update(start_n=cnt["start"], end_n=cnt["end"])
+    return out
 
 
 def _leg_self_crossings(full_path, legs, start_epoch):
@@ -2566,7 +2619,10 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "peels": leg.get("peels", 0),     # sail changes the router actually made on this leg (2g)
             "realized_factor": leg.get("realized_factor", 1.0),   # % of flat-water polar achieved (helm × sea state)
             "hs_mean": leg.get("hs_mean", 0.0),                   # mean sea state on this leg (m)
-            "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"]}
+            "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"],
+                      # U3a: the fewest models giving wind anywhere on the leg (one = nothing to
+                      # agree with, whatever the confidence says); None = the field doesn't say
+                      **dict(zip(("models", "conf_min", "no_wind"), _leg_wind(wf, leg["path"])))}
                      if det else None),
             "reached": leg.get("reached", True),
             "wind_filled": leg.get("wind_filled", 0),    # nodes on borrowed nearby wind (#203)
@@ -2727,6 +2783,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "route_confidence": round(sum(confs) / len(confs), 2) if confs else None,
         "min_confidence": round(min(confs), 2) if confs else None,
         "wind_coverage": coverage,
+        "wind_uncovered": _wind_uncovered(wf, full_path),     # U3a: points with no forecast
+        "held": _held_share(wf, full_path),        # U3a: share of the route on an edge frame
         "resolution": (resolution or "auto").strip().lower(),
         "time_budget_s": round(time_budget_s),    # #483 (c): the cap this run had, scaled to the course
         "degraded": degraded,
