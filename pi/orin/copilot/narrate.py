@@ -336,7 +336,9 @@ def _sail_callouts(sail):
         hoisted = sail.get("hoisted_sail")
         out.append(_callout(f"sail_change:{optimal}", "sail", "soon",
                             f"Sail change: {optimal}",
-                            f"engine crossover says {optimal} is optimal now"
+                            (f"sail chart says {optimal} is optimal now"
+                             if sail.get("source") == "chart" else
+                             f"engine crossover says {optimal} is optimal now")
                             + (f" — {hoisted} is up" if hoisted else ""),
                             ["get_sail_advice"], "med"))
     nx = sail.get("next_crossover")

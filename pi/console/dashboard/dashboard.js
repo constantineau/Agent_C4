@@ -931,19 +931,22 @@
         when = "change now";
         st = "act";
       } else {
-        const cur = s.hoisted_sail || s.optimal_sail;
+        // with a sail chart aboard (#544) the zones are the chart's, in the boat's sail names, and
+        // a sail the chart also allows there (`ok`) is no change
+        const cur = (s.source === "chart" && crew) ? crew : (s.hoisted_sail || s.optimal_sail);
+        const fine = (x) => !!(x && cur && (x.ok || []).indexOf(cur) >= 0);
         // next-mark look-ahead: what does the leg AFTER the rounding want?
         const nr = (p.navigator || {}).next_rounding;
         if (nr && nr.exit_twa_deg != null) {
           const z = (s.zones || []).find((z) => z.twa_min <= nr.exit_twa_deg && nr.exit_twa_deg <= z.twa_max);
-          if (z && z.sail !== cur) {
+          if (z && z.sail !== cur && !fine(z)) {
             to = z.sail;
             const eta = ((p.navigator || {}).next_mark || {}).eta_min;
             when = "at " + (nr.exit_mark || "the next mark") + " (" + nr.maneuver + (eta != null ? ", ~" + r0(eta) + " min" : "") + ")";
             st = eta != null && eta <= 15 ? "watch" : "ok";
           }
         }
-        if (!to && xo && xo.deg_away <= 8 && xo.to_sail !== cur) {
+        if (!to && xo && xo.deg_away <= 8 && xo.to_sail !== cur && !fine(xo)) {
           to = xo.to_sail;
           when = "as you " + xo.direction + " (" + r0(xo.deg_away) + "° from here)";
           st = "watch";
