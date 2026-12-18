@@ -11,7 +11,10 @@ the dual-input ingestion (auto-find URL / paste-link / upload PDF → Opus extra
 """
 import contextlib
 import datetime
+import functools
+import inspect
 import json
+import math
 import os
 import re
 import threading
@@ -125,6 +128,42 @@ async def submit_feedback(body: dict, request: Request):
     res = await run_in_threadpool(feedback.create_issue, body.get("type"), body.get("title"),
                                   body.get("body"), body.get("source", ""), ctx)
     return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+# One lock per race around every read-edit-write of its file (#551 review). _write_race takes it
+# for its own read of the stored copy (to keep the fields other routes own); a route that reads the
+# race, edits it and writes it back holds it for the whole stretch (`_race_rmw`), so a course save
+# and a waypoint edit (or a stations save, a chart override...) landing together both survive.
+# Re-entrant: a route holding it can call _write_race. Never held across an await.
+_RACE_LOCKS = {}
+_RACE_LOCKS_GUARD = threading.Lock()
+
+
+def _race_key(rid):
+    return re.sub(r"[^a-z0-9_-]", "", str(rid or "").lower())
+
+
+def race_write_lock(rid):
+    with _RACE_LOCKS_GUARD:
+        return _RACE_LOCKS.setdefault(_race_key(rid), threading.RLock())
+
+
+def _race_rmw(fn):
+    """Route decorator: the whole route runs under the race's write lock (its first argument is the
+    race id). The routes it wraps don't await, so an async one holds it only while it runs."""
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def run_async(rid: str, *a, **k):
+            with race_write_lock(rid):
+                return await fn(rid, *a, **k)
+        return run_async
+
+    @functools.wraps(fn)
+    def run(rid: str, *a, **k):
+        with race_write_lock(rid):
+            return fn(rid, *a, **k)
+    return run
+
 
 
 @app.get("/api/races")
@@ -283,8 +322,8 @@ async def ingest_upload(files: list[UploadFile] = File(...)):
 # A big document set takes minutes (Bayview NOR+SER+SI: 164 s) against the gateway's 300 s cap.
 # POST starts the job and returns its job_id; the page polls the status with that id. The jobs
 # registry is in memory, so after a Lab restart the id is unknown → "interrupted", not a spinner.
-INGEST_INTERRUPTED = "Ingest was interrupted. Run it again."
-INGEST_BUSY = "Another ingest is already running. Wait for it to finish, then try again."
+INGEST_INTERRUPTED = "Reading stopped. Run it again."
+INGEST_BUSY = "Already reading another race. Wait for it to finish, then try again."
 # Finished ingests by job_id, kept apart from the single-flight job slot: starting the next ingest
 # clears that slot, and a draft that cost $1-4 must still reach the page that asked for it.
 _INGEST_DONE: dict = {}          # job_id -> {"state": "done", "result", "progress", "finished_at"}
@@ -368,7 +407,7 @@ async def ingest_run_status(job_id: str = ""):
     if job_id and st.get("job_id") != job_id:
         return {"state": "error", "job_id": job_id, "error": INGEST_INTERRUPTED}
     if st.get("state") == "error":
-        st["error"] = f"Ingest failed ({st.get('error')}). Run it again."
+        st["error"] = f"Reading failed ({st.get('error')}). Run it again."
     return st
 
 
@@ -1194,12 +1233,12 @@ async def playbook_freeze(body: dict):
         st = jobs.status("synthesis", job_id=str(body["job_id"]))
         bundle = st.get("bundle") if st.get("state") == "done" else None
         if not isinstance(bundle, dict) or not bundle.get("variants"):
-            return JSONResponse({"detail": "That playbook is gone. Build it again, then freeze.",
+            return JSONResponse({"detail": "That race plan is gone. Build it again, then lock.",
                                  "frozen": False}, status_code=409)
         import copy
         bundle = copy.deepcopy(bundle)
     elif body.get("bundle"):
-        return JSONResponse({"detail": "Freeze from the playbook you built. Build it again, then freeze.",
+        return JSONResponse({"detail": "Lock the race plan you built. Build it again, then lock.",
                              "frozen": False}, status_code=409)
     if not bundle:
         d, course_id, start_epoch, model_names, ens = _playbook_params(body)
@@ -1215,7 +1254,7 @@ async def playbook_freeze(body: dict):
                                          chart=_playbook_chart(),
                                          **_boat_snapshot())
         if not bundle.get("variants"):
-            return JSONResponse({"detail": "nothing to freeze — no variants",
+            return JSONResponse({"detail": "Nothing to lock: no options.",
                                  "bundle": bundle}, status_code=422)
     from . import routesafety
     why = routesafety.refusal(bundle)          # #242: never freeze a route not proven safe
@@ -1230,6 +1269,7 @@ async def playbook_freeze(body: dict):
 
 
 @app.post("/api/races/{rid}/chart-override")
+@_race_rmw
 async def chart_override(rid: str, body: dict):
     """#242: record a chart override on one nav mark of a course (a chart artefact: the chart
     puts the mark on land or in shallow water). Body: {course_id, mark, remove?, by?, why?}. One
@@ -1321,6 +1361,7 @@ def race_stations_check(rid: str, body: dict):
 
 
 @app.post("/api/races/{rid}/stations")
+@_race_rmw
 async def race_stations_save(rid: str, body: dict):
     """Save the race's weather-station picks. Body {picked: [{id, kind, lat, lon, name}]} or
     {picked: null} to go back to automatic. Only this route changes them (see _write_race)."""
@@ -1346,6 +1387,7 @@ async def race_stations_save(rid: str, body: dict):
 
 
 @app.post("/api/races/{rid}/route-limits")
+@_race_rmw
 async def race_route_limits_save(rid: str, body: dict):
     """This race's override of the boat's wind + wave limits (#474). Body {limits: {key: number
     (replaces the boat's) | false (off for this race)}} (null values left out), or {limits: null}
@@ -1377,7 +1419,7 @@ async def playbooks_list():
 async def playbook_get(pid: str):
     b = pbstore.get(pid)
     if not b:
-        return JSONResponse({"detail": "unknown playbook id"}, status_code=404)
+        return JSONResponse({"detail": "That race plan is gone."}, status_code=404)
     from . import synthesis
     return {"bundle": b, "verified": synthesis.verify_bundle(b)}
 
@@ -1389,7 +1431,7 @@ async def playbook_gpx(pid: str, variants: str = "recommended"):
     variant as a navigable route (+ every variant as a drawn track with variants=all)."""
     b = pbstore.get(pid)
     if not b:
-        return JSONResponse({"detail": "unknown playbook id"}, status_code=404)
+        return JSONResponse({"detail": "That race plan is gone."}, status_code=404)
     from . import routesafety
     why = routesafety.refusal(b)               # #242: no GPX of a route not proven safe
     d = store.get_race(b.get("race_id") or "")
@@ -1419,7 +1461,7 @@ async def playbook_download(pid: str):
     Pi passes it to the Orin copilot and approves it); never copy it to the Orin directly."""
     raw = pbstore.get_raw(pid)
     if raw is None:
-        return JSONResponse({"detail": "unknown playbook id"}, status_code=404)
+        return JSONResponse({"detail": "That race plan is gone."}, status_code=404)
     from fastapi.responses import Response
     return Response(content=raw, media_type="application/json", headers={
         "Content-Disposition": f'attachment; filename="{pid}.json"'})
@@ -1711,7 +1753,7 @@ async def retro_ingest(body: dict):
     try:
         return await run_in_threadpool(retro.ingest_race, rid)
     except Exception as exc:
-        return JSONResponse({"detail": f"retro ingest failed: {exc}"}, status_code=500)
+        return JSONResponse({"detail": f"Couldn't get the race: {exc}"}, status_code=500)
 
 
 @app.post("/api/retro/upload")
@@ -1790,7 +1832,7 @@ async def retro_report(race_id: str):
     try:
         return await run_in_threadpool(retro.report, race_id)
     except Exception as exc:
-        return JSONResponse({"detail": f"retro report failed: {exc}"}, status_code=500)
+        return JSONResponse({"detail": f"Couldn't make the report: {exc}"}, status_code=500)
 
 
 @app.post("/api/retro/polars")
@@ -1805,7 +1847,7 @@ async def retro_polars(body: dict):
         return await run_in_threadpool(retro.match_polars, rid, b.get("country") or None,
                                        b.get("def_race_id") or None)
     except Exception as exc:
-        return JSONResponse({"detail": f"retro polar match failed: {exc}"}, status_code=500)
+        return JSONResponse({"detail": f"Couldn't find ORC speeds: {exc}"}, status_code=500)
 
 
 # ---- Debrief: ACTUAL boat-track ingestion (GPX upload / our boat off the race's tracker) → helm-vs-optimal scoring ---
@@ -2364,7 +2406,7 @@ async def deploy_lock_in(body: dict):
         return JSONResponse({"detail": why}, status_code=409)
     state = deploy.lock_in(race_id, playbook_id)
     if state is None:
-        return JSONResponse({"detail": "playbook not found for this race"}, status_code=404)
+        return JSONResponse({"detail": "No race plan for this race."}, status_code=404)
     return {"locked_in": True, "lock_in": state}
 
 
@@ -2417,6 +2459,97 @@ async def save_race(body: dict):
     if report.get("rating_fixes"):
         out["rating_fixes"] = report["rating_fixes"]
     return out
+
+
+# The race's own chart waypoints (#388): [{id, name, lat, lon}], added on the chart. Not course
+# marks: the router, the course hash and the boat never read them. Only POST
+# /api/races/{rid}/waypoints changes them, one edit at a time (add / rename / delete by id), so two
+# people editing at once each keep their change; every other save keeps the stored ones
+# (see _write_race).
+MAX_WAYPOINTS = 200
+WAYPOINT_NAME_MAX = 40
+
+
+def _wp_name(v):
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:WAYPOINT_NAME_MAX]
+
+
+def _wp_point(lat, lon):
+    """(lat, lon) or None. Longitude goes to -180..180 (a chart panned past the dateline)."""
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon)) or abs(lat) > 90:
+        return None
+    return round(lat, 6), round(((lon + 180.0) % 360.0) - 180.0, 6)
+
+
+def _wp_new_id(have):
+    """A fresh random id, never one used before (#551 review): a reused id would let a stale
+    delete from another tab remove the new point. Older wpN ids stay as they are."""
+    import secrets
+    while True:
+        wid = "w" + secrets.token_hex(5)
+        if wid not in have:
+            return wid
+
+
+def edit_waypoints(current, body):
+    """Apply one edit to a waypoint list. Returns (new list, the waypoint touched, None) or
+    (None, None, (status, plain reason))."""
+    wps = [dict(w) for w in (current or []) if isinstance(w, dict) and w.get("id")]
+    ids = {w["id"] for w in wps}
+    op = (body or {}).get("op")
+    if op == "add":
+        if len(wps) >= MAX_WAYPOINTS:
+            return None, None, (422, f"{MAX_WAYPOINTS} waypoints at most.")
+        pt = _wp_point(body.get("lat"), body.get("lon"))
+        if pt is None:
+            return None, None, (422, "The waypoint needs a position on the map.")
+        # Undo of a delete puts it back with its old id, at its old place in the list
+        wid = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("id") or ""))[:24]
+        if not wid or wid in ids:
+            wid = _wp_new_id(ids)
+        w = {"id": wid, "name": _wp_name(body.get("name")) or f"WP {len(wps) + 1}", "lat": pt[0], "lon": pt[1]}
+        at = body.get("at")
+        if isinstance(at, int) and not isinstance(at, bool) and 0 <= at <= len(wps):
+            wps.insert(at, w)
+        else:
+            wps.append(w)
+        return wps, w, None
+    if op in ("rename", "delete"):
+        hit = next((w for w in wps if w["id"] == body.get("id")), None)
+        if hit is None:
+            return None, None, (404, "That waypoint is gone. Someone may have deleted it.")
+        if op == "delete":
+            return [w for w in wps if w is not hit], hit, None
+        name = _wp_name(body.get("name"))
+        if not name:
+            return None, None, (422, "Give the waypoint a name.")
+        hit["name"] = name
+        return wps, hit, None
+    return None, None, (422, "op must be add, rename or delete.")
+
+
+@app.post("/api/races/{rid}/waypoints")
+@_race_rmw
+def race_waypoints_edit(rid: str, body: dict):
+    """One edit to the race's chart waypoints. Body {op: "add", name, lat, lon, id?, at?} |
+    {op: "rename", id, name} | {op: "delete", id}. Answers the whole list as stored now."""
+    d = store.get_race(rid)                    # under the race's lock (_race_rmw)
+    if not d:
+        return JSONResponse({"detail": "unknown race"}, status_code=404)
+    wps, hit, err = edit_waypoints(d.get("waypoints"), body)
+    if err:
+        return JSONResponse({"detail": err[1], "waypoints": d.get("waypoints") or []},
+                            status_code=err[0])
+    if wps:
+        d["waypoints"] = wps
+    else:
+        d.pop("waypoints", None)
+    _write_race(d, waypoints=True)
+    return {"saved": True, "race_id": rid, "waypoint": hit, "waypoints": wps}
 
 
 # Fields OWNED by other tabs / built up over prep — a re-ingested draft (e.g. the SIs landing
@@ -2481,7 +2614,7 @@ def _keep_rating_config(definition, prior):
 
 
 def _write_race(definition, draft=False, overrides=False, report=None, stations=False,
-                limits=False, sail_chart=False):
+                limits=False, sail_chart=False, waypoints=False):
     """Persist a RaceDefinition. A preserved field is restored from the stored copy when the save
     omits the key, or — for a re-ingest `draft` only — sends it empty. An ordinary save that sends
     an empty value (the user cleared the notes / emptied the roster) is stored as sent.
@@ -2492,12 +2625,19 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 
     The race's weather-station picks (`stations`) work the same way: only the stations route
     (`stations=True`) changes them, so a re-ingest or another tab's save keeps them. So do the
-    race's wind + wave limits (#474, `limits=True`) and its locked sail chart (#501,
-    `sail_chart=True`)."""
-    rid = re.sub(r"[^a-z0-9_-]", "", str(definition.get("race_id", "")).lower())
+    race's wind + wave limits (#474, `limits=True`), its locked sail chart (#501,
+    `sail_chart=True`) and its chart waypoints (#388, `waypoints=True`)."""
+    rid = _race_key(definition.get("race_id", ""))
+    with race_write_lock(rid):
+        return _write_race_locked(rid, definition, draft, overrides, report, stations, limits,
+                                  sail_chart, waypoints)
+
+
+def _write_race_locked(rid, definition, draft, overrides, report, stations, limits, sail_chart,
+                       waypoints):
     prior = store.get_race(rid)
     for key, mine in (("stations", stations), ("route_limits", limits),
-                      ("sail_chart", sail_chart)):
+                      ("sail_chart", sail_chart), ("waypoints", waypoints)):
         if not mine:
             if (prior or {}).get(key):
                 definition[key] = prior[key]
@@ -2530,6 +2670,7 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 
 
 @app.post("/api/races/{rid}/approve")
+@_race_rmw
 async def approve_race(rid: str, body: dict):
     """Sign-off: mark a reviewed RaceDefinition approved (persists any edits sent with it). Refuses
     to approve a definition with BLOCKING errors — warnings (needs-review items) don't block sign-off

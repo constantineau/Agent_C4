@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import time
 
-OLD_BUNDLE = "Built before route checks. Build the playbook again."
+OLD_BUNDLE = "Built before route checks. Build the race plan again."
 REFUSED = "Route not proven safe: {why} {fix}"
 # what to click (#325), after the problems: a frozen playbook is fixed in Gameplan, then rebuilt
-FIX_OVERRIDE = "Chart wrong at {marks}? Click Override there in Gameplan, then build the playbook again."
-FIX_MOVE = "Move {marks} in Course & Marks, then build the playbook again."
-FIX_REBUILD = "Build the playbook again in Gameplan."
+FIX_OVERRIDE = "Chart wrong at {marks}? Click Use anyway there in Find route, then build the race plan again."
+FIX_MOVE = "Move {marks} in Course & marks, then build the race plan again."
+FIX_REBUILD = "Build the race plan again in Find route."
 
 
 # ---- per-check states (#405) -------------------------------------------------------------------

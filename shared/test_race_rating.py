@@ -61,7 +61,7 @@ check("saved fleet used when no entries given",
 
 print("validate (race review):")
 _e, w = R.validate(race(rating_system="ORC"))
-check("ORC with no column is flagged", "Rating column unknown: pick one (scoring)" in w)
+check("ORC with no column is flagged", "Rating not known: pick one (scoring)" in w)
 _e, w = R.validate(race(rating_system="ORC", course_columns=PER))
 check("per-course columns satisfy it", not any("Rating column" in x for x in w))
 _e, w = R.validate(dict(race(), fleet=[{"boat": "x"}]))
@@ -203,8 +203,8 @@ sp = R.rating_spec(dt, "long")
 check("the row is read: ToD column named", sp["column_tod"] == "LONG_TOD")
 check("save keeps a tagged ToD allowance on it", R.clear_stale_ratings(dt)["boats"] == []
       and dt["fleet"][0]["tod_allowance"] == 620)
-check("no 'Rating column unknown' for a ToD-only race",
-      not any("Rating column unknown" in x for x in R.validate(dt)[1]))
+check("no 'Rating not known' for a ToD-only race",
+      not any("Rating not known" in x for x in R.validate(dt)[1]))
 
 print("ALL OK" if ok else "FAILURES")
 sys.exit(0 if ok else 1)

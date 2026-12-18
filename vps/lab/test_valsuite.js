@@ -22,7 +22,7 @@ console.log("summary line");
 check("none yet", V.summaryText(null) === "No races compared yet.");
 const s = { n: 5, spread_pct: 7.9, bias_pct: -4.2, p10_pct: -10, p90_pct: 6 };
 check("spread and bias in words", V.summaryText(s).includes("5 races compared") &&
-  V.summaryText(s).includes("Spread ±7.9%") && V.summaryText(s).includes("4.2% faster"));
+  V.summaryText(s).includes("Range ±7.9%") && V.summaryText(s).includes("4.2% faster"));
 check("overall line doesn't claim the tie", !V.summaryText({ n: 2, spread_pct: 3, bias_pct: 1 }).includes("tie"));
 
 console.log("table");
@@ -47,8 +47,8 @@ const l2 = Object.assign({}, last, {
     { race: "yb2", ran: 0, failed: [], note: "gun wind field failed" },
     { race: "yb3", ran: 3, failed: [], note: null }] });
 const h2 = V.resultsHtml(l2, esc);
-check("our races line with the tie", h2.includes("Our races: 4") && h2.includes("±1.3%") && h2.includes("sets the Study tie"));
-check("fleet doesn't set the tie", h2.includes("Fleet spread includes crew speed"));
+check("our races line with the tie", h2.includes("Our races: 4") && h2.includes("±1.3%") && h2.includes("too close to call"));
+check("fleet doesn't set the tie", h2.includes("fleet's range includes crew speed"));
 check("too few of ours: says the default", V.resultsHtml(Object.assign({}, last, { summary_own: { n: 1 } }), esc).includes("default 5 min"));
 check("failed re-route boats listed", h2.includes("Golf") && h2.includes("route incomplete"));
 check("failed race listed", h2.includes("yb2") && h2.includes("gun wind field failed"));

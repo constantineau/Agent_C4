@@ -254,7 +254,7 @@ def validate(d: dict) -> tuple[list, list]:
     # so a saved draft can't look complete when it was built on part of the documents.
     for n in (d.get("provenance") or {}).get("ingest_notes") or []:
         if isinstance(n, dict) and n.get("text") and not n.get("acknowledged"):
-            warnings.append(f"Ingest: {n['text']}")
+            warnings.append(f"Not fully read: {n['text']}")
     for key in ("race_id", "name", "year", "courses", "rules_profile"):
         if not d.get(key):
             errors.append(f"missing required field: {key}")
@@ -615,7 +615,7 @@ def rating_warnings(d: dict) -> list:
         cols = [r for r in (sc.get("course_columns") or [])
                 if isinstance(r, dict) and (r.get("column") or r.get("column_tod"))]
         if not sc.get("rating_column") and not cols:
-            out.append("Rating column unknown: pick one (scoring)")
+            out.append("Rating not known: pick one (scoring)")
     elif not system and d.get("fleet"):
         out.append("Rating system unknown: set it in scoring")
     # boats whose division the race doesn't list can't be put on a course: with per-course

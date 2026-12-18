@@ -178,7 +178,7 @@ function polScLegend(ctx, data) {
     : `<span class="nowrap">${dot(polScColor(ctx.tws, bands))}${ctx.tws} kn</span>`;
   const [kept, total] = polScPooledView(ctx) && sc.kept_pooled != null
     ? [sc.kept_pooled, sc.total_pooled] : [sc.kept, sc.total];
-  const thinned = total > kept ? ` A sample of ${kept} from ${total}.` : "";
+  const thinned = total > kept ? ` Showing ${kept} of ${total}.` : "";
   const off = last.off ? ` ${last.off} faster than the chart, not drawn.` : "";
   const extra = last.extra ? ` ◇ = saved test.` : "";
   return `<div class="t-sm mt-4 muted">${keys} Dots are logged speeds (${last.shown} shown), same filters.${thinned}${off}${extra}</div>`;

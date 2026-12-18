@@ -301,7 +301,7 @@ check("paintPolar shows the Re-score card", "polRescoreCard()" in fn("paintPolar
 check("renderPolar loads the latest run", "/api/learning/rescore/latest" in fn("renderPolar"))
 card = fn("polRescoreCard")
 check("the card shows now vs new per cell with the evidence", all(k in card for k in (
-    "r.now", "r.new", "now_samples", "new_samples", "Helm")))
+    "r.now", "r.new", "now_samples", "new_samples", "% of Polar")))
 dec = fn("polRescoreDecide")
 check("approve posts to the run's propose route, never to apply",
       "/api/learning/rescore/${id}/${what}" in dec and "/apply" not in dec + card + fn("polRescoreStart"))

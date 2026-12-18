@@ -155,7 +155,7 @@ test("the Chart vs polar card: last route, worst cells, counts", () => {
   assert.match(html, /Chart vs polar/);
   assert.match(html, /<b>Chart costs 4 min vs polar\.<\/b> <span class="muted">Last route, chart v3\./);
   assert.match(html, /J3 at 95–110° in 14 kn: polar says C0, 0\.2 kn faster\./);
-  assert.match(html, /Slower than the polar in 4 of 300 cells\. No sail in 0\./);
+  assert.match(html, /Slower than the polar in 4 of 300 spots\. No sail in 0\./);
   assert.match(f.scVsPolarHtml({ worse: [], uncovered: [], cells: 10, worse_cells: 0, uncovered_cells: 0 }, null),
     /polar's fastest sail everywhere/);
   const bad = f.scVsPolarHtml({ worse: [], uncovered: [], cells: 10, worse_cells: 0, uncovered_cells: 0,

@@ -677,7 +677,7 @@ def extract_race_definition(docs, retrieved: str = "", notes: list | None = None
         except lab_llm.BadDocument:
             if not any(b.get("type") == "document" for b in content):
                 raise
-            notes.append("The AI couldn't open a PDF as a PDF, so only the documents' plain text "
+            notes.append("Claude couldn't open a PDF as a PDF, so only the documents' plain text "
                          "was read. Tables and scanned pages may be missing.")
             defn, model = _extract_parts(build_content(_text_only(docs), notes), usage,
                                          on_progress)

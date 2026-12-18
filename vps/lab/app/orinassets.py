@@ -41,9 +41,9 @@ NO_BOAT = "No boat profile for {boat}. Chart and profile not sent."
 NO_POLAR = "No polar for this boat. The boat will show no polar."
 BUILD_FAILED = "Chart build failed. Try again."
 NO_DEPTHS = "Depth chart didn't load. No chart built. Try again."
-DRAFT_CHANGED = "Boat draft changed since this playbook. Build it again."
+DRAFT_CHANGED = "Boat draft changed since this race plan. Build it again."
 NO_DEPLOY_BOAT = "DEPLOY_BOAT_ID is not set. Chart and profile not sent."
-POLAR_CHANGED = "Boat polar changed since this playbook. Build it again."
+POLAR_CHANGED = "Boat polar changed since this race plan. Build it again."
 
 
 def boat_id(bundle=None):

@@ -42,7 +42,7 @@ test("plain words for the errors", () => {
 test("the debrief card shows the lines, the table and the weights switch", () => {
   const c = load();
   const h = c.ownSkillCard(REPORT);
-  assert.match(h, /Models vs our wind log/);
+  assert.match(h, /Forecasts vs our wind log/);
   assert.match(h, /GFS: wind 1.2 kn light, 8° left on average\./);
   assert.match(h, /<td>GFS<\/td>/);
   assert.match(h, /100%/);
