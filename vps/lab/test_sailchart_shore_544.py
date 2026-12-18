@@ -198,6 +198,30 @@ def test_deploy_carries_bands_read_off_the_chart_aboard(lab, monkeypatch):
     assert "code0" not in p["boat"]
 
 
+def test_deploy_of_a_playbook_frozen_without_a_chart_carries_its_frozen_bands(lab, monkeypatch):
+    """A playbook frozen with no sail chart, Deployed after the boat got one: no chart goes
+    aboard, so the bands aboard are the playbook's own (what its routes used), not today's
+    chart's; the boat re-routes as the plan was built."""
+    from app import orinassets as OA
+    save_chart(lab, CHART["sails"])                                    # the boat has one now
+    monkeypatch.setattr(OA, "build_chart", lambda *a, **k: ({"x": 1}, None))
+    monkeypatch.setenv("DEPLOY_BOAT_ID", "sr33")
+    frozen = {"jib_crossovers": [{"sail": "J1", "tws_max": 11}, {"sail": "J2", "tws_min": 11}],
+              "code0": {"enabled": True, "tws_max": 8, "twa_min": 50, "twa_max": 100}}
+    for pb in ({"boat_model": dict(frozen, boat_id="sr33"), "sail_chart": None},   # froze none
+               {"boat_model": dict(frozen, boat_id="sr33")}):                     # before charts
+        p, _ = OA.build({"race_id": "r1"}, "c", now=1, bundle=pb)
+        assert "sail_chart" not in p["boat"]
+        assert p["boat"]["jib_crossovers"] == frozen["jib_crossovers"]
+        assert p["boat"]["code0"] == frozen["code0"]
+        assert p["boat_version"] == boat_profile.version(p["boat"])
+    # a playbook that froze a chart: the bands are that chart's
+    fz = SC.frozen_copy(dict(CHART, version=1), "r1", "Race 1", 1, "sr33")
+    p, _ = OA.build({"race_id": "r1"}, "c", now=1,
+                    bundle={"boat_model": dict(frozen, boat_id="sr33"), "sail_chart": fz})
+    assert p["boat"]["jib_crossovers"] == SC.jib_bands(CHART, p["boat"])
+
+
 # ---- leg headline sail from the routed sail track ------------------------------------------------
 SLAT, SLON = 44.0, -82.0
 UP = (SLAT + 10.0 / 60.0, SLON)              # 10 nm dead upwind in a northerly
@@ -222,11 +246,20 @@ class Easing:
 
 
 def test_track_sail_at():
-    tr = [{"sail": "J2", "t": 0}, {"sail": "J1", "t": 100}, {"sail": "A3", "t": 300}]
-    assert OPT._track_sail_at(tr, 50) == "J2" and OPT._track_sail_at(tr, 100) == "J1"
-    assert OPT._track_sail_at(tr, 299) == "J1" and OPT._track_sail_at(tr, 1e9) == "A3"
+    # as the router records it: path times 0, 10, 20, 30, 40; sails[k] is the sail flown INTO
+    # path[k]; a run is recorded at the end of its first segment (t) and set at its start
+    tr = [{"sail": "J2", "t": 0, "t_start": 0}, {"sail": "J1", "t": 20, "t_start": 10},
+          {"sail": "A3", "t": 40, "t_start": 30}]
+    # a change on the segment INTO the point (10 -> 20): the point at 20 is reached on the J1
+    assert OPT._track_sail_at(tr, 20) == "J1"
+    # a change on the segment LEAVING the point (30 -> 40): the point at 30 is reached on the J1
+    assert OPT._track_sail_at(tr, 30) == "J1"
+    assert OPT._track_sail_at(tr, 10) == "J2" and OPT._track_sail_at(tr, 40) == "A3"
     assert OPT._track_sail_at(tr, -5) == "J2"                       # before the track starts
     assert OPT._track_sail_at([], 5) is None and OPT._track_sail_at(tr, None) is None
+    # an older track with no t_start: each run counts from its t
+    old = [{"sail": "J2", "t": 0}, {"sail": "J1", "t": 100}]
+    assert OPT._track_sail_at(old, 50) == "J2" and OPT._track_sail_at(old, 100) == "J1"
 
 
 def test_leg_sail_is_the_sail_the_route_holds():

@@ -1868,8 +1868,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if s is None:
             continue
         if not sail_track or sail_track[-1]["sail"] != s:
+            # `t` is where the first segment flown with it ENDS (path[k]); `t_start` where that
+            # segment begins, i.e. when the sail was set (#544: the leg's sail at a time)
             sail_track.append({"sail": s, "lat": path[k]["lat"], "lon": path[k]["lon"],
-                               "t": path[k]["t"]})
+                               "t": path[k]["t"],
+                               "t_start": path[k - 1]["t"] if k > 0 else path[k]["t"]})
     sail_end = sail_track[-1]["sail"] if sail_track else start_sail
     sailed = sum(_hav_nm(path[i]["lat"], path[i]["lon"], path[i + 1]["lat"], path[i + 1]["lon"])
                  for i in range(len(path) - 1))
@@ -2102,14 +2105,20 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
 
 
 def _track_sail_at(track, t):
-    """The sail flown at time `t` on a leg's sail track ([{sail, t}], each run from where it
-    starts): the last run begun by `t` (the first run before it starts). None with no track or
-    no time."""
+    """The sail flown INTO the path point at time `t` on a leg's sail track. Each run is recorded
+    at the END of the first segment flown with it (`t`) and begins where that segment starts
+    (`t_start`), so the sail into a point at `t` is the last run set strictly before `t`; a run
+    set AT `t` is the segment leaving that point. A run with no `t_start` (an older track) counts
+    from its `t`. The first run before the track starts; None with no track or no time."""
     if not track or t is None:
         return None
     s = None
     for e in track:
-        if e.get("t") is not None and e["t"] <= t + 1e-6:
+        ts = e.get("t_start", e.get("t"))
+        if ts is None:
+            continue
+        on_start = e.get("t_start") is None or ts == e.get("t")   # set at a point, not before it
+        if ts < t - 1e-6 or (on_start and ts <= t + 1e-6):
             s = e.get("sail") or s
         elif s is None:
             return e.get("sail")

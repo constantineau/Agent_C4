@@ -92,6 +92,22 @@ def build_chart(definition, course_id, boat, open_water=False, source=None):
     return out, None
 
 
+def _carried_sail_settings(boat, bundle, chart):
+    """The jib change-downs and Code 0 band the Deploy push carries (#544) → {jib_crossovers,
+    code0}. A chart going aboard: read off it. A frozen playbook that carries none: its own
+    frozen `boat_model` values (what its routes used). No playbook: the boat's own chart's
+    (boats.chart_sail_settings), else its stored values."""
+    if chart is None and isinstance(bundle, dict):
+        bm = bundle.get("boat_model")
+        if isinstance(bm, dict) and ("jib_crossovers" in bm or "code0" in bm):
+            return {"jib_crossovers": list(bm.get("jib_crossovers") or []),
+                    "code0": dict(bm.get("code0") or {})}
+        b = boat or {}
+        return {"jib_crossovers": list(b.get("jib_crossovers") or []),
+                "code0": dict(b.get("code0") or {})}
+    return boats.chart_sail_settings(boat, chart)
+
+
 def build(definition, course_id, now=None, bundle=None):
     """The Deploy payload → (payload, problems). `problems` lists what's missing (empty when the
     chart and the profile are both in it). A missing part is sent as null, never left out: the
@@ -140,10 +156,11 @@ def build(definition, course_id, now=None, bundle=None):
         # working draft as it is now
         from . import sailchart
         locked, why = sailchart.carried_chart(bundle, definition, bid)
-        # #544: the jib change-downs and Code 0 band aboard are read off the chart that goes
-        # aboard (else the boat's own chart), in the same keys the boat reads; never values
-        # edited apart from the chart
-        ss = boats.chart_sail_settings(boat, locked)
+        # #544: the jib change-downs and Code 0 band aboard, in the same keys the boat reads:
+        # read off the chart that goes aboard; a frozen playbook carrying no chart: the ones it
+        # froze (the boat re-routes as the plan was built, never on today's chart); no playbook:
+        # the boat's own chart's
+        ss = _carried_sail_settings(boat, bundle, locked)
         boat = {k: v for k, v in boat.items() if k not in ("sail_chart", "jib_crossovers", "code0")}
         if ss["jib_crossovers"]:
             boat["jib_crossovers"] = ss["jib_crossovers"]
