@@ -307,6 +307,8 @@ function withOverrides(snap) {
     }
     // the weather-station picks are the server's too (only their own route changes them)
     if (Lab.editDef.stations) b.stations = Lab.editDef.stations; else delete b.stations;
+    // so are the chart waypoints (#388, charttools.js): only their own write changes them
+    if (Lab.editDef.waypoints) b.waypoints = Lab.editDef.waypoints; else delete b.waypoints;
     return JSON.stringify(b);
   } catch (e) { return snap; }
 }
@@ -1467,7 +1469,8 @@ async function saveCourse() {
 // island disks (with the rounding side), gate/finish lines, auto-fit to the course.
 // stations (optional): weather stations as small purple dots, labelled by id; `on: false` = hollow,
 // label on hover only. fitStations: frame them too (the stations card), else just the course.
-function drawCourseMap(id, course, stations, fitStations) {
+// quiet: no "No positions yet" note on an empty course (the chart drawing a study on it, #388).
+function drawCourseMap(id, course, stations, fitStations, quiet) {
   const el = document.getElementById(id);
   if (!el || !window.L) return;
   Lab._courseMaps = Lab._courseMaps || {};
@@ -1539,7 +1542,7 @@ function drawCourseMap(id, course, stations, fitStations) {
   };
   map.on("zoomend moveend resize", declutter);
   if (pts.length) map.fitBounds(pts, { paddingTopLeft: [42, 42], paddingBottomRight: [120, 42], maxZoom: 12 });   // labels sit right
-  else { map.setView([20, 0], 2); L.popup().setLatLng([20, 0]).setContent("No positions yet. Fill in the marks below.").openOn(map); }   // no venue default (#312)
+  else { map.setView([20, 0], 2); if (!quiet) L.popup().setLatLng([20, 0]).setContent("No positions yet. Fill in the marks below.").openOn(map); }   // no venue default (#312)
   setTimeout(() => { try { map.invalidateSize(); declutter(); } catch (e) {} }, 80);   // settle tiles after the innerHTML layout
 }
 

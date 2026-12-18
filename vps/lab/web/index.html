@@ -69,6 +69,15 @@
         <div id="baseMap" class="chart-map routemap"></div>
         <div id="optMap" class="chart-map routemap"></div>
         <div id="monMap" class="chart-map routemap"></div>
+        <!-- chart tools (#388, charttools.js): measure, move marks, and the study layers' legends -->
+        <div id="chartTools" class="ct" hidden>
+          <div class="ct-bar">
+            <button type="button" id="ctMeasure" class="ct-btn" aria-pressed="false">Measure</button>
+            <button type="button" id="ctMove" class="ct-btn" aria-pressed="false" hidden>Move marks</button>
+          </div>
+          <div id="ctRead" class="ct-read" role="status" aria-live="polite" hidden></div>
+          <div id="ctLayers" class="ct-layers" aria-label="Layers on the chart" hidden></div>
+        </div>
       </div>
       <div id="chartRead" class="chart-read" hidden>
         <span id="chartScale" class="chart-scale" hidden><i></i><span></span></span>
@@ -126,6 +135,7 @@
   <script src="/app.js"></script>
   <script src="/chartread.js"></script>
   <script src="/shell.js"></script>
+  <script src="/charttools.js"></script>
   <script src="/safetychecks.js"></script>
   <script src="/modelcorr.js"></script>
   <script src="/venuestudy.js"></script>

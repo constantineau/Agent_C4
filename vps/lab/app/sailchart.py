@@ -367,7 +367,11 @@ def lock_chart(rid: str, body: dict):
     saved version (what the page shows), so an unsaved or stale page can't lock something else.
     {unlock: true} removes the race's lock. Only this route changes it (main._write_race)."""
     from . import main
-    body = body or {}
+    with main.race_write_lock(rid):            # the whole read-edit-write (#551 review)
+        return _lock_chart(rid, body or {}, main)
+
+
+def _lock_chart(rid, body, main):
     d = store.get_race(rid)
     if not d:
         return JSONResponse({"detail": "unknown race"}, status_code=404)
