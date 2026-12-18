@@ -89,6 +89,28 @@ test("a move: every rounding moves, each keeps its side; undo puts back exactly;
   assert.equal(c.finish.coords_source, "si");
 });
 
+test("undo puts back a missing coords_source as missing; stillMoved sees a later edit", () => {
+  const CT = plain();
+  const c = course();
+  delete c.start.coords_source;
+  delete c.marks[0].coords_source;                      // Alpha's first rounding has none, its second has one
+  const before = plainObj(c);
+  const start = CT.dragTargets(c)[0];
+  const u1 = CT.applyMove(c, start, 44.9, -82.6);
+  assert.equal(c.start.coords_source, "approx");
+  assert.ok(CT.stillMoved(c, u1));
+  CT.undoMove(c, u1);
+  assert.ok(!("coords_source" in c.start), "no field before, no field after");
+  const alpha = CT.dragTargets(c).find((x) => x.label === "Alpha");
+  const u2 = CT.applyMove(c, alpha, 45.25, -82.35);
+  CT.undoMove(c, u2);
+  assert.deepEqual(plainObj(c), before, "each rounding back exactly, field or no field");
+  const u3 = CT.applyMove(c, alpha, 45.25, -82.35);
+  c.marks[2].lat = 45.26;                               // typed in the form after the drag
+  assert.equal(CT.stillMoved(c, u3), false, "one rounding edited since");
+  assert.equal(CT.stillMoved(c, null), false);
+});
+
 test("the confirm text: distance, bearing, new position, both roundings, other edits", () => {
   const CT = plain();
   const c = course();
@@ -317,6 +339,24 @@ test("drag + Save: both roundings move through the course save; Undo moves them 
   assert.equal(p.calls.saves, 2, "Undo saves again");
   assert.equal(p.def.courses[0].marks[0].lat, 45.2);
   assert.equal(p.def.courses[0].marks[0].coords_source, "si");
+});
+
+test("drag + Save, then the mark is typed in the form: Undo refuses and keeps the newer position", async () => {
+  const p = page();
+  p.els.courseMsg = { textContent: "" };
+  p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
+  p.CT.setMove(true);
+  const h = handles(p.Lf).find((m) => m.opts.title === "Move Alpha");
+  h.setLatLng([45.3, -82.3]);
+  h.handlers.dragend();
+  await tick(); await tick();
+  assert.equal(p.calls.saves, 1);
+  p.def.courses[0].marks[0].lat = 45.31;               // the user edits it in the form
+  await p.calls.toasts[0].fn();
+  assert.equal(p.calls.saves, 1, "no save");
+  assert.equal(p.def.courses[0].marks[0].lat, 45.31, "the newer edit stays");
+  assert.equal(p.def.courses[0].marks[2].lat, 45.3);
+  assert.match(p.els.courseMsg.textContent, /Alpha changed since\. Not undone\./);
 });
 
 test("drag + Save that fails: the mark goes back, the page says so", async () => {

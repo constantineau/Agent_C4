@@ -55,25 +55,33 @@ const ChartTools = (function () {
     if (!m) return null;
     return ref.end === 2 ? { lat: m.lat2, lon: m.lon2 } : m;
   }
-  function setRef(course, ref, lat, lon, src) {
+  // the object that holds a ref's coords_source (the finish keeps one for both points)
+  function srcHolder(course, ref) {
+    if (ref.kind === "start") return course.start || null;
+    if (ref.kind === "finish") return course.finish || null;
+    return course.marks[ref.mi] || null;
+  }
+  function setRef(course, ref, lat, lon) {
     if (ref.kind === "start") {
       course.start = course.start || {};
       course.start.lat = lat; course.start.lon = lon;
-      if (src !== undefined) course.start.coords_source = src;
     } else if (ref.kind === "finish") {
       const p = course.finish.points[ref.k];
       p.lat = lat; p.lon = lon;
-      if (src !== undefined) course.finish.coords_source = src;
     } else {
       const m = course.marks[ref.mi];
       if (ref.end === 2) { m.lat2 = lat; m.lon2 = lon; } else { m.lat = lat; m.lon = lon; }
-      if (src !== undefined) m.coords_source = src;
     }
   }
+  // src: {had, v} as read before the move; a field that wasn't there goes away again
+  function setSrc(course, ref, src) {
+    const o = srcHolder(course, ref);
+    if (!o) return;
+    if (src.had) o.coords_source = src.v; else delete o.coords_source;
+  }
   function srcOf(course, ref) {
-    if (ref.kind === "start") return (course.start || {}).coords_source;
-    if (ref.kind === "finish") return (course.finish || {}).coords_source;
-    return (course.marks[ref.mi] || {}).coords_source;
+    const o = srcHolder(course, ref);
+    return { had: !!o && Object.prototype.hasOwnProperty.call(o, "coords_source"), v: o ? o.coords_source : undefined };
   }
   // Every point of the course that can be dragged. A mark the course rounds more than once (same
   // name, same place) is ONE target with each rounding's ref and side, so it moves as one place.
@@ -107,11 +115,21 @@ const ChartTools = (function () {
       return { ref, lat: p.lat, lon: p.lon, src: srcOf(course, ref) };
     });
     const la = r6(Math.max(-90, Math.min(90, lat))), lo = r6(wrapLon(lon));
-    target.refs.forEach((ref) => setRef(course, ref, la, lo, "approx"));   // placed by hand, like a typed fix
+    target.refs.forEach((ref) => { setRef(course, ref, la, lo); setSrc(course, ref, { had: true, v: "approx" }); });   // placed by hand, like a typed fix
     return { was, lat: la, lon: lo };
   }
   function undoMove(course, undo) {
-    (undo && undo.was || []).forEach((w) => setRef(course, w.ref, w.lat, w.lon, w.src));
+    const was = (undo && undo.was) || [];
+    was.forEach((w) => setRef(course, w.ref, w.lat, w.lon));
+    was.forEach((w) => setSrc(course, w.ref, w.src));       // after all points: the finish's source is shared
+  }
+  // Is every point still where the move put it? An edit made since (the form, another drag) means
+  // Undo would throw that edit away.
+  function stillMoved(course, undo) {
+    return !!undo && (undo.was || []).every((w) => {
+      const p = getRef(course, w.ref);
+      return !!p && p.lat === undo.lat && p.lon === undo.lon;
+    });
   }
   // The confirm box: {title, html}. otherEdits: the course has other unsaved changes (they save too).
   function moveText(target, from, to, otherEdits) {
@@ -428,6 +446,11 @@ const ChartTools = (function () {
     }
     undoToast(`Moved ${tg.label}.`, async () => {
       if (Lab.editDef !== def || activeSec !== "course") return;      // another race or tab now
+      if (def.courses[ci] !== course || !stillMoved(course, undo)) {  // edited since: keep that edit
+        const msg = $("courseMsg"); if (msg) msg.textContent = `${tg.label} changed since. Not undone.`;
+        setRead(h(`${tg.label} changed since. Not undone.`));
+        return;
+      }
       keepView(T.base && T.base.map);
       undoMove(course, undo); paintCourse();
       await saveCourse();
@@ -686,7 +709,7 @@ const ChartTools = (function () {
 
   return {
     // plain logic (tests)
-    fmtNm, measure, nearLon, dragTargets, applyMove, undoMove, moveText, getRef,
+    fmtNm, measure, nearLon, dragTargets, applyMove, undoMove, stillMoved, moveText, getRef,
     wpNextName, wpCleanName, venueLayer, manLayer, boundsOf,
     // the page
     sync, attach, baseDrawn, raceChanged, showStudy, hideStudy, wantsChart, setMeasure, setMove,
