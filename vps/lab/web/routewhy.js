@@ -7,7 +7,8 @@
       limits (limits, #474) and how much of the route the forecast covers (wind_coverage,
       held, forecast_end, complete).
    Small optimizer fields feed it: legs[].wind.models (the fewest models giving wind on the leg),
-   legs[].wind.conf_min (the lowest agreement on it) and held ({start, end}: the share of the
+   legs[].wind.conf_min (the lowest agreement on it), legs[].wind.no_wind (points with no
+   forecast: that leg's agreement is unknown) and held ({start, end}: the share of the
    route sailed on a forecast's edge frame, held or within one frame step past it).
    Plain functions, no DOM: node tests load this file (tools/lab-web/route_why.test.mjs).
    app.js's renderOptResult puts RouteWhy.paneHtml(r, now) in the Route rail. */
@@ -58,20 +59,22 @@ const RouteWhy = (function () {
     }
     const names = legNames(legs);
     const legacy = !legs.some((l) => l && l.wind && l.wind.models != null);   // a result from before U3a
-    const one = [], unknown = [], scored = [];
+    const one = [], unknown = [], gaps = [], scored = [];
     legs.forEach((l, i) => {
       // the lowest agreement anywhere on the leg (conf_min, U3a), not just at its midpoint
       const w = l && l.wind, c = w ? (w.conf_min != null ? w.conf_min : w.confidence) : null;
-      if (w && w.models === 1) one.push(names[i]);
+      if (w && w.no_wind > 0) gaps.push(names[i]);           // part of the leg on fallback wind
+      else if (w && w.models === 1) one.push(names[i]);
       else if (c == null || !isFinite(c) || (w.models != null && w.models < 1)) unknown.push(names[i]);
       else scored.push({ i, c });
     });
-    if (!scored.length && !one.length) {
+    if (!scored.length && !one.length && !gaps.length) {
       return { level: "na", word: "—", text: "No model agreement for this route.", more: "" };
     }
     const split = scored.filter((x) => x.c < SPLIT).map((x) => names[x.i]);
     const part = scored.filter((x) => x.c >= SPLIT && x.c < AGREE).map((x) => names[x.i]);
     const extra = [];
+    if (gaps.length) extra.push("No forecast for part of " + joinAnd(gaps) + ". Agreement there is unknown.");
     if (one.length) extra.push("Only one model on " + joinAnd(one) + ". Nothing to check it against.");
     if (unknown.length) extra.push("No agreement figure for " + joinAnd(unknown) + ".");
     if (split.length) {
@@ -81,9 +84,19 @@ const RouteWhy = (function () {
     if (part.length) {
       return { level: "watch", word: "Partly", text: "Models partly agree on " + joinAnd(part) + ".", more: extra.join(" ") };
     }
+    // the legs that do agree: "the other legs" when the headline names all the rest
+    const agreeOn = () => !scored.length ? ""
+      : !extra.length ? "Models agree on the other legs."
+      : "Models agree on " + joinAnd(scored.map((x) => names[x.i])) + ".";
+    if (gaps.length) {
+      const text = extra.shift();
+      return { level: "watch", word: "Unknown", text,
+        more: [agreeOn()].concat(extra).filter(Boolean).join(" ") };
+    }
     if (one.length) {
-      return { level: "watch", word: "One model", text: extra.shift(),
-        more: [scored.length ? "Models agree on the other legs." : ""].concat(extra).filter(Boolean).join(" ") };
+      const text = extra.shift();
+      return { level: "watch", word: "One model", text,
+        more: [agreeOn()].concat(extra).filter(Boolean).join(" ") };
     }
     if (unknown.length) {
       return { level: "watch", word: "Partly", text: "Models agree where there is a figure.", more: extra.join(" ") };
@@ -161,7 +174,9 @@ const RouteWhy = (function () {
     // wind_coverage counts a held edge frame as covered: `held` (U3a) says how much was held
     const cov = r && r.wind_coverage;
     const held = (r && r.held) || {};
-    const hs = +held.start || 0, he = +held.end || 0;
+    // any held or edge point fails it: the counts, when there, beat a share rounded to 0
+    const hs = Math.max(+held.start || 0, held.start_n > 0 ? 0.01 : 0);
+    const he = Math.max(+held.end || 0, held.end_n > 0 ? 0.01 : 0);
     const lateWarn = ((r && r.warnings) || []).some((w) => /^Forecast starts after the gun/.test(w));
     const pctOf = (x) => Math.max(1, Math.round(x * 100));
     let cs = "na", ct = "Not known.";

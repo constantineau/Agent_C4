@@ -2150,17 +2150,21 @@ def _wind_coverage(wf, full_path):
     return round(covered / len(full_path), 2)
 
 
-def _leg_wind(wf, path, max_pts=40):
-    """(fewest models, lowest agreement) over a leg's path (U3a). The leg's `confidence` is one
-    midpoint sample: a split elsewhere on the leg, or a model running out partway (one model has
-    nothing to disagree with and reads 1.0), shows only here. Points with no wind (a fallback)
-    don't count; models None when the field never says which models it used (a fixed test wind)."""
-    pts = [p for p in (path or []) if p.get("t") is not None]
-    step = max(1, len(pts) // max_pts)
+def _leg_wind(wf, path):
+    """(fewest models, lowest agreement, points with no forecast) over EVERY point of a leg's
+    path (U3a). The leg's `confidence` is one midpoint sample: a split elsewhere on the leg, or a
+    model running out partway (one model has nothing to disagree with and reads 1.0), shows only
+    here. A point with no wind (the router's fallback or borrowed wind) is counted, not skipped:
+    the Lab says that leg's agreement is unknown. Models None when the field never says which
+    models it used (a fixed test wind)."""
     n_min = c_min = None
-    for p in pts[::step] + pts[-1:]:
+    missing = 0
+    for p in path or []:
+        if p.get("t") is None:
+            continue
         d = wf.detail_at(p["lat"], p["lon"], p["t"])
         if not d:
+            missing += 1
             continue
         c = d.get("confidence")
         if c is not None:
@@ -2169,20 +2173,18 @@ def _leg_wind(wf, path, max_pts=40):
         if ms is not None:
             n = len(set(ms))
             n_min = n if n_min is None or n < n_min else n_min
-    return n_min, c_min
+    return n_min, c_min, missing
 
 
 def _held_share(wf, full_path):
-    """{"start": share, "end": share} of the route's points that sailed on a forecast's edge frame
-    standing in for a time no model's frames reach: before any forecast starts, or past where every
-    model ends, held (`held`) or within one frame step of the edge (`edge_side`) (U3a).
-    `wind_coverage` counts those as covered; this says how much of it wasn't."""
+    """{"start", "end": share, "start_n", "end_n": points} of the route sailed on a forecast's edge
+    frame standing in for a time no model's frames reach: before any forecast starts, or past where
+    every model ends, held (`held`) or within one frame step of the edge (`edge_side`) (U3a).
+    `wind_coverage` counts those as covered; this says how much of it wasn't. A share never rounds
+    to 0 while a point is there (one point in 500 is 0.01), and the counts are exact."""
     n = len(full_path or [])
-    out = {"start": 0.0, "end": 0.0}
-    if not n:
-        return out
     cnt = {"start": 0, "end": 0}
-    for p in full_path:
+    for p in full_path or []:
         d = wf.detail_at(p["lat"], p["lon"], p["t"])
         if not d:
             q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
@@ -2190,7 +2192,9 @@ def _held_share(wf, full_path):
         side = (d.get("held_side") or "end") if d and d.get("held") else (d or {}).get("edge_side")
         if side:      # held, or an edge frame used within one frame step past its time (U3a)
             cnt["start" if side == "start" else "end"] += 1
-    return {k: round(v / n, 2) for k, v in cnt.items()}
+    out = {k: (max(0.01, round(v / n, 2)) if v else 0.0) for k, v in cnt.items()}
+    out.update(start_n=cnt["start"], end_n=cnt["end"])
+    return out
 
 
 def _leg_self_crossings(full_path, legs, start_epoch):
@@ -2611,7 +2615,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"],
                       # U3a: the fewest models giving wind anywhere on the leg (one = nothing to
                       # agree with, whatever the confidence says); None = the field doesn't say
-                      **dict(zip(("models", "conf_min"), _leg_wind(wf, leg["path"])))}
+                      **dict(zip(("models", "conf_min", "no_wind"), _leg_wind(wf, leg["path"])))}
                      if det else None),
             "reached": leg.get("reached", True),
             "wind_filled": leg.get("wind_filled", 0),    # nodes on borrowed nearby wind (#203)

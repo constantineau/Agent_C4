@@ -7,13 +7,15 @@ returns (plus the `run_id` and `race_id` the /api/optimize job adds).
 half an hour after the gun (the first minutes sail on a held frame) and HRRR stops after 1.5 h,
 so the later legs have one model only (confidence 1.0, nothing to agree with). `build("edges")`:
 the models split only away from a leg's midpoint, and the finish is within one frame step past
-the last forecast frame. `trimmed(r)` keeps what the route panes read and drops the
+the last forecast frame. `build("nowind")`: the grid stops short of the top mark, so part of
+every leg near it is on fallback wind. `trimmed(r)` keeps what the route panes read and drops the
 big grids, so the JSON fixture the node tests load stays small:
     tools/lab-web/fixtures/route_result_u3a.json
 Regenerate them (lab image) with:
     python3 /repo/vps/lab/route_result_fixture.py > tools/lab-web/fixtures/route_result_u3a.json
     python3 /repo/vps/lab/route_result_fixture.py gaps > tools/lab-web/fixtures/route_result_u3a_gaps.json
     python3 /repo/vps/lab/route_result_fixture.py edges > tools/lab-web/fixtures/route_result_u3a_edges.json
+    python3 /repo/vps/lab/route_result_fixture.py nowind > tools/lab-web/fixtures/route_result_u3a_nowind.json
 test_route_why_u3a.py checks the committed file still has the shape a fresh run has."""
 import json
 import math
@@ -40,6 +42,7 @@ FIXTURES = os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures")
 FIXTURE = os.path.join(FIXTURES, "route_result_u3a.json")
 FIXTURE_GAPS = os.path.join(FIXTURES, "route_result_u3a_gaps.json")
 FIXTURE_EDGES = os.path.join(FIXTURES, "route_result_u3a_edges.json")
+FIXTURE_NOWIND = os.path.join(FIXTURES, "route_result_u3a_nowind.json")
 
 # windward-leeward twice: beat, run, beat, run (3 nm legs)
 TOP = (F.LAT0 + 0.05, F.LON0)
@@ -99,9 +102,25 @@ def field_edges():
     return WindField({("gfs", "det"): gfs, ("hrrr", "det"): hrrr}, meta, BBOX, T0, T0 + 3 * H)
 
 
+def field_nowind(hours=6):
+    """The forecast grid stops short of the top mark: the end of each beat and the start of each
+    run are on the router's fallback wind (no forecast there). Both models agree where they reach."""
+    lat = np.arange(F.LAT0 - 0.2, F.LAT0 + 0.0301, 0.01)
+    lon = np.arange(F.LON0 - 0.2, F.LON0 + 0.2001, 0.01)
+
+    def ser(model):
+        u, v = _uv(12.0, 0.0)
+        return [grib.GribFrame(model, "det", T0 + k * 900, lat, lon, np.full((lat.size, lon.size), u),
+                               np.full((lat.size, lon.size), v), True) for k in range(hours * 4 + 1)]
+    bbox = (float(lat[-1]), float(lat[0]), float(lon[0]), float(lon[-1]))
+    gfs, hrrr = ser("gfs"), ser("hrrr")
+    meta = [_meta("gfs", 8, len(gfs)), _meta("hrrr", 2, len(hrrr))]
+    return WindField({("gfs", "det"): gfs, ("hrrr", "det"): hrrr}, meta, bbox, T0, T0 + hours * H)
+
+
 def build(case="split"):
     P = F.polar("keelboat")
-    wf = {"gaps": field_gaps, "edges": field_edges}.get(case, field)()
+    wf = {"gaps": field_gaps, "edges": field_edges, "nowind": field_nowind}.get(case, field)()
     r = O.optimize_course(COURSE, "c", T0, wf, polar=P, avoid=False, time_budget_s=300,
                           emit_exploration=False, steps=True,
                           route_limits={"max_tws_up_kn": 30})

@@ -19,7 +19,9 @@
  "forecast_end": null,
  "held": {
   "end": 0.18,
-  "start": 0.0
+  "end_n": 4,
+  "start": 0.0,
+  "start_n": 0
  },
  "incomplete": null,
  "leg_end_idx": [
@@ -58,6 +60,7 @@
     "conf_min": 1.0,
     "confidence": 1.0,
     "models": 2,
+    "no_wind": 0,
     "twd": 0.0,
     "tws": 14.0
    },
@@ -92,6 +95,7 @@
     "conf_min": 0.73,
     "confidence": 1.0,
     "models": 2,
+    "no_wind": 0,
     "twd": 0.0,
     "tws": 14.0
    },
@@ -126,6 +130,7 @@
     "conf_min": 0.0,
     "confidence": 0.0,
     "models": 2,
+    "no_wind": 0,
     "twd": 26.1,
     "tws": 7.27
    },
@@ -160,6 +165,7 @@
     "conf_min": 0.68,
     "confidence": 1.0,
     "models": 2,
+    "no_wind": 0,
     "twd": 0.0,
     "tws": 14.0
    },

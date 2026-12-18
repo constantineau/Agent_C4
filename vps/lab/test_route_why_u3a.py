@@ -40,7 +40,8 @@ saved = json.load(open(RF.FIXTURE))
 
 print("1. the committed fixture is a real optimizer result:")
 legs = lambda r: [(lg["to"], lg["point_of_sail"], (lg.get("wind") or {}).get("confidence"),  # noqa: E731
-                   (lg.get("wind") or {}).get("models"), (lg.get("wind") or {}).get("conf_min"))
+                   (lg.get("wind") or {}).get("models"), (lg.get("wind") or {}).get("conf_min"),
+                   (lg.get("wind") or {}).get("no_wind"))
                   for lg in r["legs"]]
 check("legs: names, points of sail and model agreement match a fresh run", legs(fresh) == legs(saved))
 for key in ("route_confidence", "min_confidence", "wind_coverage", "held", "complete", "forecast_end",
@@ -81,7 +82,7 @@ check("legs with both models carry models == 2", [w["models"] for w in gw][:2] =
 check("wind_coverage still counts the held start as covered (100%)", gfresh["wind_coverage"] == 1.0)
 check("held.start says how much of the route sailed before the forecast",
       0 < gfresh["held"]["start"] < 1 and gfresh["held"]["end"] == 0.0)
-check("the split run has nothing held", fresh["held"] == {"start": 0.0, "end": 0.0})
+check("the split run has nothing held", fresh["held"] == {"start": 0.0, "end": 0.0, "start_n": 0, "end_n": 0})
 check("a fixed test wind (no model list) gives models None, not 0",
       RF.O._leg_wind(RF.F.steady(10, 0), [{"lat": 44.0, "lon": -82.0, "t": 0}])[0] is None)
 
@@ -115,6 +116,45 @@ check("wind field: inside the frames, no edge_side; 15 min past, edge_side 'end'
       "edge_side" not in d_in and d_edge.get("edge_side") == "end" and not d_edge.get("held"))
 check("wind field: past one frame step it is held, as before (no edge_side)",
       d_held.get("held") and d_held.get("held_side") == "end" and "edge_side" not in d_held)
+
+print("2d. Codex round 3: every point, fallback wind, a held point in a long route:")
+
+
+class _OnePointSplit:
+    """A wind field that splits at one point only (index `at`): the old every-other-point walk
+    skipped odd ones."""
+    def __init__(self, at, gap=None):
+        self.at, self.gap = at, gap
+
+    def detail_at(self, lat, lon, t):
+        if t == self.gap:
+            return None
+        return {"tws": 10, "twd": 0, "models": ["gfs", "hrrr"],
+                "confidence": 0.1 if t == self.at else 0.95}
+
+
+long_leg = [{"lat": 44.0, "lon": -82.0, "t": float(k)} for k in range(201)]
+check("a split at one odd point of a 201-point leg is found",
+      RF.O._leg_wind(_OnePointSplit(at=137.0), long_leg)[1] == 0.1)
+check("one point with no wind is counted, not skipped",
+      RF.O._leg_wind(_OnePointSplit(at=-1, gap=99.0), long_leg)[2] == 1)
+nfresh = json.loads(json.dumps(RF.trimmed(RF.build("nowind"))))
+nsaved = json.load(open(RF.FIXTURE_NOWIND))
+check("the nowind fixture matches a fresh run",
+      legs(nfresh) == legs(nsaved) and all(nfresh.get(k) == nsaved.get(k) for k in
+                                           ("held", "wind_coverage", "warnings")))
+check("nowind: every leg has points on fallback wind, and still reads confidence 1.0 / 2 models",
+      all(lg["wind"]["no_wind"] > 0 and lg["wind"]["confidence"] == 1.0 and lg["wind"]["models"] == 2
+          for lg in nfresh["legs"]))
+check("the other runs have no fallback points", all(lg["wind"]["no_wind"] == 0 for lg in fresh["legs"]))
+# one held point in a long route: a real wind field (edges: frames end at 2 h), 300 points
+wfe2 = RF.field_edges()
+end_t = max(fr.valid_time for frs in wfe2.series.values() for fr in frs)
+route = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3600 + k * 10} for k in range(300)]
+route.append({"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 600})
+hs = RF.O._held_share(wfe2, route)
+check("one edge point in 301 keeps a nonzero share and an exact count",
+      hs["end"] == 0.01 and hs["end_n"] == 1 and hs["start"] == 0.0 and hs["start_n"] == 0)
 
 print("3. the page:")
 app = read("app.js")

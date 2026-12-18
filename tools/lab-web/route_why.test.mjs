@@ -16,6 +16,7 @@ const RW = require(path.join(here, "..", "..", "vps", "lab", "web", "routewhy.js
 const REAL = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a.json"), "utf8"));
 const T0 = REAL.start_epoch;                     // 2027-01-15 08:00Z
 const EDGES = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a_edges.json"), "utf8"));
+const NOWIND = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a_nowind.json"), "utf8"));
 const GAPS = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "route_result_u3a_gaps.json"), "utf8"));
 const clone = () => JSON.parse(JSON.stringify(REAL));
 
@@ -221,4 +222,36 @@ test("real run, finish within one frame step past the last forecast: not 'covers
   const cov = RW.checks(EDGES).find((c) => c.id === "coverage");
   assert.equal(cov.state, "act");
   assert.equal(cov.text, `Past the forecast's end for ${Math.round(EDGES.held.end * 100)}% of the route: the last hour is held.`);
+});
+
+// ---- Codex round 3 on #549 ---------------------------------------------------------------------
+test("real run, part of each leg on fallback wind: agreement unknown, never 'agree'", () => {
+  // every leg reads confidence 1.0 from two models where the forecast reaches
+  assert.ok(NOWIND.legs.every((l) => l.wind.confidence === 1 && l.wind.models === 2 && l.wind.no_wind > 0));
+  const c = RW.confidence(NOWIND);
+  assert.equal(c.level, "watch");
+  assert.equal(c.word, "Unknown");
+  assert.equal(c.text, "No forecast for part of the first beat (to M1), the first run (to M2) and 2 more legs. Agreement there is unknown.");
+  assert.equal(c.more, "");
+  assert.equal(RW.confidenceClass(NOWIND), "warn");
+  assert.doesNotMatch(RW.paneHtml(NOWIND, T0), /Models agree on every leg/);
+  assert.equal(RW.checks(NOWIND).find((x) => x.id === "coverage").state, "watch");   // 65%
+});
+
+test("one fallback leg beside agreeing ones names both", () => {
+  const r = JSON.parse(JSON.stringify(NOWIND));
+  r.legs.forEach((l, i) => { if (i !== 1) l.wind.no_wind = 0; });
+  const c = RW.confidence(r);
+  assert.equal(c.text, "No forecast for part of the first run (to M2). Agreement there is unknown.");
+  assert.equal(c.more, "Models agree on the other legs.");
+});
+
+test("one held or edge point fails coverage, even when its share rounds to 0", () => {
+  const r = clone();
+  r.held = { start: 0, end: 0, start_n: 0, end_n: 1 };
+  const cov = RW.checks(r).find((x) => x.id === "coverage");
+  assert.deepEqual([cov.state, cov.text], ["act", "Past the forecast's end for 1% of the route: the last hour is held."]);
+  r.held = { start: 0, end: 0, start_n: 1, end_n: 0 };
+  assert.equal(RW.checks(r).find((x) => x.id === "coverage").state, "act");
+  assert.deepEqual(EDGES.held, { start: 0, end: 0.18, start_n: 0, end_n: 4 });
 });
