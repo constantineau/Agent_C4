@@ -44,7 +44,7 @@ legs = lambda r: [(lg["to"], lg["point_of_sail"], (lg.get("wind") or {}).get("co
                    (lg.get("wind") or {}).get("no_wind"))
                   for lg in r["legs"]]
 check("legs: names, points of sail and model agreement match a fresh run", legs(fresh) == legs(saved))
-for key in ("route_confidence", "min_confidence", "wind_coverage", "held", "complete", "forecast_end",
+for key in ("route_confidence", "min_confidence", "wind_coverage", "wind_uncovered", "held", "complete", "forecast_end",
             "limits", "start_epoch", "finish_epoch", "run_id", "race_id"):
     check(f"{key} matches", fresh.get(key) == saved.get(key))
 check("windfield.models match", fresh["windfield"]["models"] == saved["windfield"]["models"])
@@ -146,6 +146,9 @@ check("the nowind fixture matches a fresh run",
 check("nowind: every leg has points on fallback wind, and still reads confidence 1.0 / 2 models",
       all(lg["wind"]["no_wind"] > 0 and lg["wind"]["confidence"] == 1.0 and lg["wind"]["models"] == 2
           for lg in nfresh["legs"]))
+check("nowind: wind_uncovered counts the points with no forecast, and matches the fixture",
+      nfresh["wind_uncovered"] > 0 and nfresh["wind_uncovered"] == nsaved["wind_uncovered"]
+      and fresh["wind_uncovered"] == 0)
 check("the other runs have no fallback points", all(lg["wind"]["no_wind"] == 0 for lg in fresh["legs"]))
 # one held point in a long route: a real wind field (edges: frames end at 2 h), 300 points
 wfe2 = RF.field_edges()

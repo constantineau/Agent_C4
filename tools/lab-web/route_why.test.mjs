@@ -255,3 +255,29 @@ test("one held or edge point fails coverage, even when its share rounds to 0", (
   assert.equal(RW.checks(r).find((x) => x.id === "coverage").state, "act");
   assert.deepEqual(EDGES.held, { start: 0, end: 0.18, start_n: 0, end_n: 4 });
 });
+
+// ---- Codex round 4 on #549 ---------------------------------------------------------------------
+test("99.6% covered: never 'the whole route'; the points without a forecast are said", () => {
+  const r = clone();
+  r.wind_coverage = 1;            // the optimizer rounds 0.996 to 1.0
+  r.wind_uncovered = 1;
+  const cov = () => RW.checks(r).find((x) => x.id === "coverage");
+  assert.deepEqual([cov().state, cov().text], ["ok", "Forecast covers 99% of the route (1 point without a forecast)."]);
+  r.wind_coverage = 0.996; r.wind_uncovered = 3;
+  assert.equal(cov().text, "Forecast covers 99% of the route (3 points without a forecast).");
+  r.wind_coverage = 0.72; r.wind_uncovered = 40;
+  assert.equal(cov().text, "Forecast covers 72% of the route (40 points without a forecast).");
+  // an older result with no count: floored, and only 1.0 is the whole route
+  delete r.wind_uncovered; r.wind_coverage = 0.996;
+  assert.equal(cov().text, "Forecast covers 99% of the route.");
+  r.wind_coverage = 1;
+  assert.equal(cov().text, "Forecast covers the whole route.");
+});
+
+test("real runs carry the count: 0 where the forecast reaches everywhere, more where it doesn't", () => {
+  assert.equal(REAL.wind_uncovered, 0);
+  assert.equal(RW.checks(REAL).find((x) => x.id === "coverage").text, "Forecast covers the whole route.");
+  assert.ok(NOWIND.wind_uncovered > 0);
+  assert.match(RW.checks(NOWIND).find((x) => x.id === "coverage").text,
+    new RegExp(`\\(${NOWIND.wind_uncovered} points without a forecast\\)`));
+});

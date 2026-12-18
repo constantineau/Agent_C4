@@ -131,7 +131,7 @@ def build(case="split"):
 
 KEEP = ("available", "course_id", "race_id", "run_id", "safety", "start_epoch", "finish_epoch",
         "total_minutes", "total_hours", "total_sailed_nm", "total_direct_nm", "total_tacks",
-        "route_confidence", "min_confidence", "wind_coverage", "held", "degraded", "forecast_end",
+        "route_confidence", "min_confidence", "wind_coverage", "wind_uncovered", "held", "degraded", "forecast_end",
         "complete", "incomplete", "warnings", "data", "legs", "leg_end_idx", "path", "steps",
         "windfield", "limits", "marks")
 

@@ -910,6 +910,7 @@
   "Forecast starts after the gun: first hours use the first forecast."
  ],
  "wind_coverage": 1.0,
+ "wind_uncovered": 0,
  "windfield": {
   "bbox": [
    44.5,

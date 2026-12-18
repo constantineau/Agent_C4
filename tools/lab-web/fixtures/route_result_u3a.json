@@ -908,6 +908,7 @@
  "total_tacks": 3,
  "warnings": [],
  "wind_coverage": 1.0,
+ "wind_uncovered": 0,
  "windfield": {
   "bbox": [
    44.5,

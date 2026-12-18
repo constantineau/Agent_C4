@@ -910,6 +910,7 @@
   "Forecast gaps filled from nearby."
  ],
  "wind_coverage": 0.65,
+ "wind_uncovered": 8,
  "windfield": {
   "bbox": [
    44.02999999999995,

@@ -189,9 +189,14 @@ const RouteWhy = (function () {
       cs = "act"; ct = "Forecast starts after the gun: " + (hs > 0 ? "the first " + pctOf(hs) + "% of the route" : "the start")
         + " uses the first forecast hour, held.";
     } else if (cov != null && isFinite(cov)) {
-      const pct = Math.round(cov * 100);
+      // the whole route only when no point lacks a forecast (wind_uncovered, U3a): the share is
+      // rounded, so 99.6% arrives as 1.0. Otherwise the percent is floored, never rounded up to 100.
+      const miss = r.wind_uncovered;
+      const whole = cov >= 1 && (miss == null || miss === 0);
+      const pct = Math.min(whole ? 100 : 99, Math.floor(cov * 100 + 1e-9));
       cs = cov >= 0.9 ? "ok" : cov >= 0.6 ? "watch" : "act";
-      ct = pct >= 100 ? "Forecast covers the whole route." : "Forecast covers " + pct + "% of the route.";
+      ct = whole ? "Forecast covers the whole route."
+        : "Forecast covers " + pct + "% of the route" + (miss > 0 ? ` (${miss} point${miss === 1 ? "" : "s"} without a forecast)` : "") + ".";
     }
     out.push({ id: "coverage", label: "Forecast coverage", state: cs, text: ct });
     return out;
