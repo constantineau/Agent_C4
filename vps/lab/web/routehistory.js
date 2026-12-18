@@ -3,7 +3,9 @@
    ("ETA 25 min later. Now goes right of the direct line to M3. Splits at M2."); Pin keeps one
    past the 10. A run on a course that has since changed says "course changed".
    The run tapped is drawn faint and dashed on the map (the "Earlier run" layer, through the map
-   hooks in maphooks.js when they are there; without them the list still works).
+   hooks in maphooks.js when they are there; without them the list still works). U3a: the line
+   takes the theme's --muted colour, and the map legend says which run it is and how its time
+   compares ("Run of 13 Dec 10:40: 25 min slower"). It never replaces the route line.
    Server: vps/lab/app/routehistory.py; the comparison: shared/routecompare.py. */
 const RH = { raceId: null, courseId: null, current: null, runs: null, pick: null, diff: {}, err: null,
   pickPath: null };
@@ -119,7 +121,40 @@ async function rhLoadPath(id) {
   rhMapRedraw();
 }
 
+// how the picked run's time compares with the run on screen, from the list's own numbers:
+// elapsed (start to finish) when both have them, so a later start isn't counted as slower
+function rhTimeDiff(pick, cur) {
+  if (!pick || !cur) return "";
+  if (pick.complete === false || !pick.finish_epoch) return "didn't finish";
+  if (cur.complete === false || !cur.finish_epoch) return "";
+  const el = (x) => (x.start_epoch ? x.finish_epoch - x.start_epoch : null);
+  const a = el(pick), b = el(cur);
+  const d = Math.round(((a != null && b != null) ? a - b : pick.finish_epoch - cur.finish_epoch) / 60);
+  if (Math.abs(d) < 1) return "same time";
+  const h = Math.floor(Math.abs(d) / 60), m = Math.abs(d) % 60;
+  const t = h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
+  return `${t} ${d > 0 ? "slower" : "faster"}`;
+}
+
+// the legend line for the line on the map ("" when no run is drawn)
+function rhLegendText() {
+  if (!RH.pick || !RH.pickPath || RH.pickPath.length < 2) return "";
+  const h = typeof MapHooks !== "undefined" && MapHooks.getLayer ? MapHooks.getLayer(RH_LAYER) : null;
+  if (h && !h.on) return "";                         // the layer's box is unticked
+  const runs = RH.runs || [];
+  const p = runs.find((x) => x.run_id === RH.pick), c = runs.find((x) => x.run_id === RH.current);
+  if (!p) return "";
+  const tz = typeof optTz === "function" ? optTz() : "";
+  const diff = rhTimeDiff(p, c);
+  return `<i class="rh-dash"></i>Run of ${rhEsc(rhWhen(p.saved_at, tz))}${diff ? ": " + rhEsc(diff) : ""}`;
+}
+function rhLegend() { return `<span class="mv-sw rh-legend">${rhLegendText()}</span>`; }
+
 function rhMapRedraw() {
+  if (typeof document !== "undefined" && document.querySelectorAll) {
+    const html = rhLegendText();
+    document.querySelectorAll(".rh-legend").forEach((el) => { el.innerHTML = html; });
+  }
   if (typeof MapView !== "undefined" && MapView && typeof MapView.redrawLayer === "function") {
     try { MapView.redrawLayer(RH_LAYER); } catch (e) { /* no map on screen */ }
   }
@@ -130,8 +165,8 @@ function rhDraw(ctx, project, R) {
   const p = RH.pickPath;
   if (!p || p.length < 2 || !R || (R.run_id || null) !== RH.current || R.race_id !== RH.raceId) return;
   ctx.save();
-  ctx.globalAlpha = 0.55;
-  ctx.strokeStyle = "#8a8f98";
+  ctx.globalAlpha = 0.7;
+  ctx.strokeStyle = rhColour();
   ctx.lineWidth = 2;
   ctx.setLineDash([6, 5]);
   ctx.beginPath();
@@ -143,8 +178,24 @@ function rhDraw(ctx, project, R) {
   ctx.restore();
 }
 
+// the theme's muted ink (tokens.css): the line reads in Day, Dusk and Night
+function rhColour() {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
+    if (v) return v;
+  } catch (e) { /* no document (tests) */ }
+  return "gray";
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("c4-theme", () => rhMapRedraw());
+  // the layer's box ticked or unticked (the map's own listener has redrawn the line): the legend
+  document.addEventListener("change", (e) => {
+    if (e && e.target && e.target.dataset && e.target.dataset.hook === RH_LAYER) rhMapRedraw();
+  });
+}
+
 // register with the map hooks (#513) when they are loaded; a Lab without them just has no line
 if (typeof MapView !== "undefined" && MapView && typeof MapView.addLayer === "function") {
   MapView.addLayer(RH_LAYER, { label: "Earlier run", pane: "under", draw: rhDraw,
-    when: (R) => !!(R && R.available && R.race_id) });
+    when: (R) => !!(R && R.available && R.race_id), legend: rhLegend });
 }

@@ -316,7 +316,7 @@ class WindField:
         blending for the rest of the race, #51). When NO model reaches it, the nearest edge frames
         stand in so the route still has wind, and the result carries `held: True`: the optimizer
         marks that route degraded, never silently."""
-        samples, _side = self._samples(lat, lon, epoch, hold=False)
+        samples, edge_side = self._samples(lat, lon, epoch, hold=False)
         held = False
         if not samples:
             samples, side = self._samples(lat, lon, epoch, hold=True)
@@ -324,6 +324,11 @@ class WindField:
         if not samples:
             return None
         out = self._blend(samples)
+        if edge_side and not held:
+            # U3a: no model's own frames reach this time; a series' edge frame within one frame
+            # step stands in (#434). Not `held` (the route isn't degraded for it), but it isn't a
+            # forecast for this time either: the Lab's coverage check counts it with the held.
+            out["edge_side"] = edge_side
         if held:
             out["held"] = True
             # which edge stood in, from the series actually used (not every model's bounds):
@@ -354,12 +359,15 @@ class WindField:
                 items = [(k, fr, e) for k, fr, e in items if gap(fr, e) <= best + 1.0]
                 side = "end" if items[0][2] > items[0][1][-1].valid_time else "start"
         samples, edge = [], []        # (u, v, weight, model); edge = one step outside own frames
+        edge_side = None
         for (model, _member), frames, e in items:
             uv = self._series_uv(frames, lat, lon, e, hold=hold)
             if uv is None:
                 continue
             own = frames[0].valid_time <= e <= frames[-1].valid_time
             out = edge if (not hold and not own) else samples
+            if out is edge and edge_side is None:
+                edge_side = "end" if e > frames[-1].valid_time else "start"
             u, v = uv
             bias = self.model_bias.get(model)
             if bias:                                  # de-bias this model before it enters the mean
@@ -373,7 +381,9 @@ class WindField:
         # #434: a series one step past its own frames holds its edge frame. It only counts when no
         # series covers this time and place inside its own frames; beside one that does, it drops
         # (the debrief's coverage check asks for the same: every moment inside some own span).
-        return (samples or edge), side
+        if samples or hold:
+            return samples, side
+        return edge, (edge_side if edge else None)
 
     @staticmethod
     def _blend(samples):
