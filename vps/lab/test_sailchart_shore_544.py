@@ -304,25 +304,25 @@ def test_leg_sail_is_the_sail_the_route_holds():
     assert lg["sail"] == "J2"
 
 
-def test_a_held_sail_invents_no_crossover():
-    """Codex on #562: the leg flies a held J2 where the chart calls J1 at the forecast 12 kn (and
-    at 11 and 13 kn too: J1 and J2 overlap 10-14 kn, chart order J1 first). No sail boundary near
-    the forecast, so no crossover play 1 kn either side; the real ones, from the chart's call at
-    the forecast wind, still come out."""
+def test_a_held_sail_invents_no_crossover_and_stays_the_hoisted_sail():
+    """Codex on #562 (rounds 3 and 4): the leg flies a held J2 where the chart calls J1 at the
+    forecast 12 kn (and at 11 and 13 kn: J1 and J2 overlap 10-14 kn, chart order J1 first).
+    No boundary near the forecast, so no play 1 kn either side. The plays are found from the
+    chart's call, but they arm on the sail actually flown: hoisted J2. The J1 -> J2 boundary is
+    no change for a boat already on the J2; the next one, J2 -> J3 at 19 kn, is the play."""
     pol = polar_fixture.sr33()
-    chart = {"version": 3, "sails": [sail("J1", sq(0, 90, 0, 14)), sail("J2", sq(0, 90, 10, 20)),
-                                     sail("J3", sq(0, 90, 20, 40)), sail("S1", sq(90, 180, 0, 40))]}
-    from app import synthesis as S
-    SPol = __import__("app.polars", fromlist=["x"]).sail_polars(pol)
+    chart = {"version": 3, "sails": [sail("J1", sq(0, 90, 0, 14)), sail("J2", sq(0, 90, 10, 18)),
+                                     sail("J3", sq(0, 90, 18, 40)), sail("S1", sq(90, 180, 0, 40))]}
+    from app import polars as POL, synthesis as S
+    SPol = POL.sail_polars(pol)
     for w in (11.0, 12.0, 13.0):
         assert S._chart_call(chart, SPol, w, 45.0) == "J1"          # the chart's call: J1
     cons = {"legs": [{"sail": "J2", "wind": {"tws": 12.0}, "point_of_sail": "beat", "twa": 45.0}]}
     plays = S._sail_guidance_plays(cons, None, None, pol, sail_chart=chart)
     assert not [p for p in plays if p["params"]["tws_threshold"] in (11.0, 13.0)], plays
-    assert all(p["params"]["hoisted"] == "J1" for p in plays)       # judged from the chart's call
-    # the one real boundary: the J1's shape ends at 14 kn, so the chart calls J2 from 15
     assert [(p["params"]["hoisted"], p["params"]["change_to"], p["params"]["tws_threshold"])
-            for p in plays] == [("J1", "J2", 15.0)]
+            for p in plays] == [("J2", "J3", 19.0)]
+    assert plays[0]["name"].startswith("J2 ")                       # the words name the flown sail
 
 
 # ---- step 9 + step 8 in the Lab page --------------------------------------------------------------

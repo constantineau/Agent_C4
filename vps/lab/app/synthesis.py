@@ -728,12 +728,14 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
             # #540: the leg's own angle, not a representative one (a 95° leg isn't a 100° one),
             # held inside the sails' rated span as the router's leg sail is (a dead beat or run)
             twa = _sailable_twa(SP, leg["twa"])
+        # #544 (Codex on #562): the leg's `sail` is the one the route flies (a held J2 can sit
+        # where the chart calls J1); it stays the play's hoisted sail and its words. Boundaries
+        # are scanned from the CHART's call at the forecast wind (`base`): a crossover is where
+        # that call changes to a sail other than the one flown, never "the held sail differs
+        # from the chart 1 kn away". An older leg with no angle of its own scans from its sail.
+        base = sail
         if chart and isinstance(leg.get("twa"), (int, float)):
-            # #544 (Codex on #562): the leg's `sail` is the one the route flies (a held J2 can sit
-            # where the chart calls J1). A crossover is where the CHART's call changes from its
-            # call at the forecast wind, never "the held sail differs from the chart 1 kn away".
-            # (An older leg with no angle of its own keeps its sail: its angle is only a guess.)
-            sail = call(w, twa) or sail
+            base = call(w, twa) or sail
         for step, direction in ((1, "over"), (-1, "under")):
             s2, thr = None, None
             for dw in range(1, 8):          # scan for the crossover boundary from the leg's TWS
@@ -741,7 +743,7 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
                 if w2 < 3:
                     break
                 cand = call(w2, twa)
-                if cand and cand != sail:
+                if cand and cand != base and cand != sail:
                     s2, thr = cand, round(w2, 1)
                     break
             if not s2:
