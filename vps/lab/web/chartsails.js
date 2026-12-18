@@ -56,7 +56,9 @@ const ChartSails = (function () {
       const col = /^#[0-9a-fA-F]{6}$/.test(s.color || "") ? s.color : "#8899a6";
       return `<polygon points="${pts}" fill="${col}" fill-opacity="0.3" stroke="${col}" stroke-width="1.2"><title>${esc(s.name)}</title></polygon>`;
     }).join("");
-    const ax = [0, 45, 90, 135, 180].map((a) => `<text x="${x(a)}" y="${H - 5}" text-anchor="middle">${a}°</text>`).join("")
+    // the end labels sit inside the frame (the last one ends at the right edge, never clipped)
+    const anchor = (a) => (a === 0 ? "start" : a === 180 ? "end" : "middle");
+    const ax = [0, 45, 90, 135, 180].map((a) => `<text x="${x(a)}" y="${H - 5}" text-anchor="${anchor(a)}">${a}°</text>`).join("")
       + [0, top / 2, top].map((t) => `<text x="${L - 4}" y="${y(t) + 5}" text-anchor="end">${t}</text>`).join("");
     return `<svg class="bm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sail chart: wind angle across, wind speed up" style="width:100%;max-width:420px;height:auto;font-size:14px;fill:currentColor">
       <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - B - T}" fill="none" stroke="currentColor" stroke-opacity="0.25"></rect>
