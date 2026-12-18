@@ -47,7 +47,7 @@ class TransformedWind:
 
 
 def _rot_predicates(deg, ctx):
-    """A persistent shift of roughly this magnitude vs the frozen forecast. Threshold at ~60% of
+    """A persistent shift of roughly this magnitude vs the forecast. Threshold at ~60% of
     the scenario's rotation (arm on the way TO the scenario, not after it fully lands)."""
     thr = max(8, round(abs(deg) * 0.6))
     sign = 1 if deg > 0 else -1
@@ -69,7 +69,7 @@ def _tws_predicates(scale, ctx):
 def _timing_predicates(hours, ctx):
     """Timing plays (system early/late) are MANUAL-ONLY: no machine predicates (#153).
 
-    No live signal can tell early from late yet. Wind drift vs the frozen forecast is the same
+    No live signal can tell early from late yet. Wind drift vs the forecast is the same
     evidence either way, so any drift predicate arms "early" and "late" together (opposite
     advice, at once). With no predicates the matcher never auto-arms them; the crew points to the
     play, and the Tier-2 copilot can still match its narrative. Add predicates back only with a
@@ -86,22 +86,22 @@ EXTERNAL = [
     # kind/params → the transform; detect → predicate template resolved at synthesis time
     {"id": "shift_right_10", "name": "Breeze 10° right of forecast", "kind": "rotation",
      "params": {"deg": 10}, "detect": _rot_predicates,
-     "narrative": "The breeze has gone right of the frozen forecast and held — a moderate persistent right shift, not an oscillation."},
+     "narrative": "The breeze has gone right of the forecast and held — a moderate persistent right shift, not an oscillation."},
     {"id": "shift_left_10", "name": "Breeze 10° left of forecast", "kind": "rotation",
      "params": {"deg": -10}, "detect": _rot_predicates,
-     "narrative": "The breeze has gone left of the frozen forecast and held — a moderate persistent left shift, not an oscillation."},
+     "narrative": "The breeze has gone left of the forecast and held — a moderate persistent left shift, not an oscillation."},
     {"id": "shift_right_20", "name": "Breeze 20°+ right of forecast", "kind": "rotation",
      "params": {"deg": 20}, "detect": _rot_predicates,
-     "narrative": "A large persistent right shift vs the frozen forecast — the wind the plan assumed is not the wind you have."},
+     "narrative": "A large persistent right shift vs the forecast — the wind the plan assumed is not the wind you have."},
     {"id": "shift_left_20", "name": "Breeze 20°+ left of forecast", "kind": "rotation",
      "params": {"deg": -20}, "detect": _rot_predicates,
-     "narrative": "A large persistent left shift vs the frozen forecast — the wind the plan assumed is not the wind you have."},
+     "narrative": "A large persistent left shift vs the forecast — the wind the plan assumed is not the wind you have."},
     {"id": "pressure_up", "name": "More pressure than forecast", "kind": "tws_scale",
      "params": {"scale": 1.25}, "detect": _tws_predicates,
-     "narrative": "Sustained wind speed well above the frozen forecast — pressure the plan didn't count on; hotter angles and earlier change-downs may pay."},
+     "narrative": "Sustained wind speed well above the forecast — pressure the plan didn't count on; hotter angles and earlier change-downs may pay."},
     {"id": "pressure_down", "name": "Less pressure than forecast", "kind": "tws_scale",
      "params": {"scale": 0.75}, "detect": _tws_predicates,
-     "narrative": "Sustained wind speed well below the frozen forecast — a lighter race than planned; the light-air sail plan and the pace expectations both move."},
+     "narrative": "Sustained wind speed well below the forecast — a lighter race than planned; the light-air sail plan and the pace expectations both move."},
     {"id": "front_early", "name": "System arrives early", "kind": "time_shift",
      "params": {"hours": 3}, "detect": _timing_predicates,
      "narrative": "The forecast evolution is running AHEAD of schedule — features (shift/front/fill) arriving hours early; downstream legs meet different wind than planned."},
@@ -115,16 +115,16 @@ EXTERNAL = [
     # the dedupe discipline still applies, so extra scenarios that hold become robustness lines) --
     {"id": "shift_right_30", "name": "Breeze 30°+ right of forecast", "kind": "rotation",
      "params": {"deg": 30}, "detect": _rot_predicates, "deep": True,
-     "narrative": "A major persistent right shift vs the frozen forecast — a different synoptic picture, not a wobble; the whole geometry of the race moves."},
+     "narrative": "A major persistent right shift vs the forecast — a different synoptic picture, not a wobble; the whole geometry of the race moves."},
     {"id": "shift_left_30", "name": "Breeze 30°+ left of forecast", "kind": "rotation",
      "params": {"deg": -30}, "detect": _rot_predicates, "deep": True,
-     "narrative": "A major persistent left shift vs the frozen forecast — a different synoptic picture, not a wobble; the whole geometry of the race moves."},
+     "narrative": "A major persistent left shift vs the forecast — a different synoptic picture, not a wobble; the whole geometry of the race moves."},
     {"id": "pressure_way_up", "name": "Far more pressure than forecast", "kind": "tws_scale",
      "params": {"scale": 1.4}, "detect": _tws_predicates, "deep": True,
-     "narrative": "Wind speed far above the frozen forecast — a stronger gradient than any model carried; reef points and heavy-air change-downs come into play."},
+     "narrative": "Wind speed far above the forecast — a stronger gradient than any model carried; reef points and heavy-air change-downs come into play."},
     {"id": "pressure_way_down", "name": "Near-drifting vs forecast", "kind": "tws_scale",
      "params": {"scale": 0.6}, "detect": _tws_predicates, "deep": True,
-     "narrative": "Wind speed collapsing well below the frozen forecast — a park-up race; current and the light-air sail plan dominate everything."},
+     "narrative": "Wind speed collapsing well below the forecast — a park-up race; current and the light-air sail plan dominate everything."},
     {"id": "front_very_early", "name": "System arrives very early", "kind": "time_shift",
      "params": {"hours": 6}, "detect": _timing_predicates, "deep": True,
      "narrative": "The forecast evolution is running many hours AHEAD — features arriving a watch early; the back-half legs are sailed in a different regime."},

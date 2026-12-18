@@ -74,7 +74,7 @@ posted.clear()
 res = D.push("r1")
 check("refused before any post", posted == [] and res["ok"] is False and res["refused"] is True
       and res["steps"] == [])
-check("says why, plainly", res["detail"] == "Active playbook is missing. Activate one again. Not sent.")
+check("says why, plainly", res["detail"] == "Race plan in use is gone. Pick again. Not sent.")
 check("readiness says so before Push", D.readiness("r1")["lock_problem"] == D.PB_MISSING)
 check("nothing recorded as a push (nothing reached the boat)", (D.last_push()["last"] or {}).get("ok"))
 

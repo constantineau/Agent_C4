@@ -105,7 +105,7 @@ const scFmt = (n) => String(Math.round(n * 2) / 2);
 function scLockState(locks, raceId, saved, dirty) {
   const lk = (locks || []).find((l) => l.race_id === raceId) || null;
   if (lk && saved != null && lk.version === saved && !dirty)
-    return { locked: true, text: `Locked for ${lk.race_name || raceId} (v${lk.version}). It goes aboard with the next Deploy push. Edits now make v${saved + 1}.` };
+    return { locked: true, text: `Locked for ${lk.race_name || raceId} (v${lk.version}). It goes aboard next time you send to the boat. Edits now make v${saved + 1}.` };
   if (lk) return { locked: false, text: `${lk.race_name || raceId} uses v${lk.version}. Lock again to change it.` };
   return { locked: false, text: "Not locked for this race. The boat gets no chart until you lock one." };
 }
@@ -152,7 +152,7 @@ function scVsPolarHtml(vp, route) {
     (vp.unsailable || []).forEach((c) => rows.push(`<div class="sc-fix">${esc(c.text)}</div>`));
     (vp.worse || []).forEach((c) => rows.push(`<div>${esc(c.text)}</div>`));
     (vp.uncovered || []).forEach((c) => rows.push(`<div>${esc(c.text)}</div>`));
-    if (vp.cells) rows.push(`<div class="muted">Slower than the polar in ${vp.worse_cells} of ${vp.cells} cells. No sail in ${vp.uncovered_cells}.</div>`);
+    if (vp.cells) rows.push(`<div class="muted">Slower than the polar in ${vp.worse_cells} of ${vp.cells} spots. No sail in ${vp.uncovered_cells}.</div>`);
   }
   return `<div class="card sc-vspolar"><h3>Chart vs polar</h3><div style="font-size:var(--fs-sm);line-height:1.6">${rows.join("")}</div></div>`;
 }
@@ -269,7 +269,7 @@ function scPaint() {
       <div class="card sc-sails">${scSailList()}</div>
       <div class="card sc-chartcard">
         <div class="sc-chips">
-          <button class="pill sc-chip ${SCs.ov.targets ? "on" : ""}" onclick="scToggle('targets')">Target angles</button>
+          <button class="pill sc-chip ${SCs.ov.targets ? "on" : ""}" onclick="scToggle('targets')" title="The best angle to sail upwind and downwind, from the polar">Target angles</button>
           <button class="pill sc-chip ${SCs.ov.log ? "on" : ""}" onclick="scToggle('log')">Our sailing</button>
           <span class="sc-grow"></span>
           <span class="t-sm muted">Drag a point. Double-click an edge to add one.</span>

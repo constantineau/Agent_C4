@@ -57,7 +57,7 @@ const OLD = {
   races: ["races", "All races"], venue: ["plan", "Venue & weather"], course: ["plan", "Course & marks"],
   rules: ["plan", "Rules & checklist"], fleet: ["plan", "Fleet"], learnings: ["boat", "Sail settings"],
   sailchart: ["boat", "Sail chart"], gameplan: ["route", "Find route"], deploy: ["route", "Lock in & send to boat"],
-  monitor: ["race", "Monitor"], debrief: ["review", "Debrief"], polar: ["boat", "Polar"], router: ["review", "Router check"],
+  monitor: ["race", "Monitor"], debrief: ["review", "Debrief"], polar: ["boat", "Polar"], router: ["review", "Route vs real races"],
 };
 
 test("every old tab id is still routed and lands in its new area, under its new name", () => {

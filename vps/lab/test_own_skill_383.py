@@ -92,7 +92,7 @@ def test_trust_gate_and_unchecked_sensor():
     assert r["models"][0]["coverage"] == pytest.approx(0.67, abs=0.01)
     u = ownskill.score_race(make_track(trust=False), T0, T0 + H * 3600, ["gfs"], fetch=stub_fetch(FC))
     assert u["available"] and u["trusted"] is False
-    assert any("won't count" in n for n in u["notes"])
+    assert any("isn't used" in n for n in u["notes"])
 
 
 def test_masthead_height_lowers_log():
@@ -292,7 +292,7 @@ def test_one_model_gets_no_relative_score():
     g = r["models"][0]
     assert g["vector_rmse_kn"] == pytest.approx(5.0, abs=0.01)
     assert g["vector_rmse_rel_kn"] is None and r["common"] is None
-    assert any("won't change model weights" in n for n in r["notes"])
+    assert any("won't change how much each forecast counts" in n for n in r["notes"])
     key = "vtest8"
     ownskill.set_enabled(key, True)
     ownskill.save_run(key, r, race_id="r1", recording=T0)

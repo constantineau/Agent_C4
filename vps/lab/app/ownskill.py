@@ -190,7 +190,7 @@ def openmeteo_forecasts(models, bins, fetch=None, budget_s=FETCH_BUDGET_S, log=N
     if offline:
         notes.append("Couldn't reach the forecast archive. Run the debrief again later.")
     if cut:
-        notes.append("Ran out of time asking for past forecasts. Some samples are missing.")
+        notes.append("Ran out of time asking for past forecasts. Some readings are missing.")
     return out, notes
 
 
@@ -300,11 +300,11 @@ def score_race(track, t0, t1, models, height_m=None, fetch=None, log=None):
                     "note": "No past forecasts matched our log.", "notes": notes}
         notes = list(notes)
         if lb["trusted"] and not any(r.get("vector_rmse_rel_kn") is not None for r in rows):
-            notes.append("Fewer than two models to compare on the same stretch, so this race "
-                         "won't change model weights.")
+            notes.append("Fewer than two forecasts to compare on the same stretch, so this race "
+                         "won't change how much each forecast counts.")
         if not lb["trusted"]:
-            notes.append("Wind sensor not checked on this recording, so it won't count toward "
-                         "model weights.")
+            notes.append("Wind sensor not checked on this recording, so it isn't used to score "
+                         "the forecasts.")
         if lb["refused"]:
             notes.append(f"{lb['refused']} min left out: the sensor check flagged them.")
         if height_m:

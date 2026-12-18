@@ -9,7 +9,8 @@ const RS_COLS = [   // [header, key, format]
   ["TWD", "twd", rsDeg], ["TWA", "twa", rsDeg], ["BSP", "bsp"], ["SOG", "sog"], ["Target", "target"],
   ["AWS", "aws"], ["AWA", "awa", rsDeg], ["Sail", "sail"], ["Tack", "tack"],
   ["Current", "cur_drift", (v, s) => (v == null ? "—" : `${v} kn → ${s.cur_set}°`)],
-  ["Waves", "hs", (v) => (v == null ? "—" : v + " m")], ["Conf", "conf"],
+  ["Waves", "hs", (v) => (v == null ? "—" : v + " m")],
+  ["Forecasts agree", "conf", (v) => (v == null ? "—" : v >= 0.6 ? "high" : v >= 0.4 ? "some" : "low")],
 ];
 const RS_CSV = ["t", "lat", "lon", "leg", "hdg", "cog", "bsp", "sog", "target", "tws", "twd", "twa",
   "tack", "aws", "awa", "sail", "cur_set", "cur_drift", "hs", "conf"];

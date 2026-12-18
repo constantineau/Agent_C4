@@ -290,6 +290,9 @@ tr.needrow { background: var(--watch-fill); }
 .tackbadge { color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .peelbadge { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--fs-sm); }
 .opt-models { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 10px; }
+/* a model name with its plain name small underneath: as wide as before, two short lines */
+.opt-models .mdl { display: inline-flex; flex-direction: column; line-height: 1.15; }
+.opt-models .mdl small { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
 .optchk { font-size: var(--fs-sm); color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
 #optRun { padding: 9px 18px; border: none; border-radius: 8px; background: var(--accent);
   color: var(--ink-on-accent); font-weight: 700; cursor: pointer; }
@@ -454,6 +457,9 @@ tr.winrow { background: var(--ok-fill); font-weight: 600; }
 .req-l1 { display: flex; align-items: center; gap: 8px; }
 .req-l1 input.ein { flex: 1; }
 .req-l2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 5px; font-size: var(--fs-sm); color: var(--muted); }
+/* the detail boxes give way first, so "must do" stays beside its tick at laptop width */
+.req-l2 input.ein { flex: 1 1 0; min-width: 6em; }
+.req-l2 .echk { white-space: nowrap; }
 .req-l2 select { font-size: var(--fs-sm); padding: 3px 5px; background: var(--panel); color: var(--ink);
   border: 1px solid var(--line); border-radius: 6px; }
 .req-chk input, .req-flag input { transform: scale(1.05); }
@@ -889,3 +895,61 @@ table.mon-tbl td:not(:first-child) { white-space: nowrap; }
 .gear-menu .ghost { min-height: 40px; }
 @media (min-width: 900px) and (max-width: 1500px) { .boat-pick select { max-width: 150px; } }
 @media (max-width: 899px) { .modes a { padding: 0 12px; } }
+/* chart tools (#388, charttools.js): Measure, Move marks, waypoints and the study layers' legends.
+   Top right of the chart (Leaflet's zoom is top left, the map controls bottom left). */
+.ct { position: absolute; top: var(--sp-10); right: var(--sp-10); z-index: 5; display: flex; flex-direction: column;
+  align-items: flex-end; gap: var(--sp-6); width: min(320px, calc(100% - 72px)); max-height: calc(100% - 2 * var(--sp-10));
+  pointer-events: none; }
+.ct[hidden], .ct-read[hidden], .ct-layers[hidden], .ct-btn[hidden] { display: none; }
+.ct > * { pointer-events: auto; }
+.ct-bar { display: flex; gap: var(--sp-6); flex-wrap: wrap; justify-content: flex-end; }
+.ct-btn { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--sp-14); border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 600 var(--fs-sm) var(--font-ui);
+  box-shadow: var(--shadow); cursor: pointer; }
+.ct-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.ct-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ct-read, .ct-layers { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-md);
+  padding: var(--sp-8) var(--sp-12); font-size: var(--fs-sm); box-shadow: var(--shadow); max-width: 100%; }
+.ct-read { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ct-read b { font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.ct-note { color: var(--muted); font-size: var(--fs-sm); }
+.ct-layers { width: 100%; min-height: 0; flex: 0 1 auto; max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
+.ct-bar, .ct-read { flex: none; }
+.ct-lay + .ct-lay { border-top: 1px solid var(--line); margin-top: var(--sp-8); padding-top: var(--sp-8); }
+.ct-lay-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+.ct-lay-head b { min-width: 0; overflow-wrap: anywhere; }
+.ct-hide { flex: none; box-shadow: none; }
+.ct-key { display: flex; align-items: center; gap: var(--sp-6); color: var(--muted); margin-top: var(--sp-4); }
+.ct-key i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.ct-key i.hollow { background: transparent !important; border: 2px solid currentColor; }
+.ct-key i.rose { border-radius: 2px 50% 2px 50%; }
+.chart.ct-measuring .chart-map.leaflet-container { cursor: crosshair; }
+/* a mark you can drag, and a waypoint: 44 px to grab, a small shape you can see */
+.leaflet-marker-icon.ct-handle, .leaflet-marker-icon.ct-wp { background: transparent; border: 0; display: flex;
+  align-items: center; justify-content: center; }
+.ct-handle { cursor: grab; }
+.ct-handle.leaflet-drag-target, .ct-handle:active { cursor: grabbing; }
+.ct-handle::after { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--accent);
+  background: var(--bg); box-shadow: var(--shadow); }
+.ct-wp::after { content: ""; width: 14px; height: 14px; transform: rotate(45deg); background: var(--accent);
+  border: 2px solid var(--bg); }
+.leaflet-tooltip.ct-tip { font: 600 var(--fs-sm) var(--font-ui); background: var(--panel); color: var(--text);
+  border-color: var(--line); }
+.leaflet-tooltip.ct-tip::before { display: none; }
+.ct-rose { pointer-events: none; }
+.ct-rose svg path { fill: var(--ok); fill-opacity: .6; stroke: var(--bg); stroke-width: 1; }
+.ct-pop { display: flex; flex-direction: column; gap: var(--sp-6); font-size: var(--fs-sm); }
+.ct-pop-btns { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+.ct-pop-btns button { min-height: var(--tap); }
+.ct-name { width: 100%; min-height: var(--tap); font-size: var(--fs-md); }
+:root[data-theme="night"] .leaflet-popup-content-wrapper, :root[data-theme="night"] .leaflet-popup-tip {
+  background: var(--panel); color: var(--text); }
+@media (max-width: 600px) {
+  .ct { width: calc(100% - 64px); }
+  .ct-layers { max-height: 28vh; }
+}
+/* iPad upright: a tab showing a study on the chart gets the taller chart */
+@media (max-width: 899px) {
+  body.ct-has-layers .chart-stage { height: 45vh; min-height: 280px; }
+}
+/* end chart tools (#388) */

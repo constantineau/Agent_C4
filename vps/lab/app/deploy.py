@@ -96,17 +96,17 @@ def race_start(definition):
 # A lock names a frozen bundle by id. If that file is gone, unreadable or fails its signature, a
 # push must not go ahead without it: the boat would keep the previous race's playbook while every
 # other step shows green.
-PB_MISSING = "Active playbook is missing. Activate one again."
-PB_BROKEN = "Active playbook fails its check. Freeze it again."
+PB_MISSING = "Race plan in use is gone. Pick again."
+PB_BROKEN = "Race plan fails its check. Lock it again."
 # A lock (the ACTIVE revision, #249) records the signature it was activated with. The bytes under
 # an id never change any more, but a lock from before #249 may name an old `<race>__<start>` file
 # that a re-freeze overwrote after it was activated: never push bytes nobody activated.
-PB_CHANGED = "Playbook changed since it was activated. Activate it again."
+PB_CHANGED = "The race plan changed since you picked it. Pick it again."
 NOT_SENT = " Not sent."
 # ... and routed on today's course (#150): the bundle carries the course hash it was routed on
 # (race_def.course_hash, signed with it). An SI amendment saved after the freeze changes the hash.
-PB_COURSE = "Course changed since this playbook. Freeze a new one."
-PB_UNCHECKED = "Frozen before course checks. Freeze again to check it."
+PB_COURSE = "Course changed since this plan. Lock a new one."
+PB_UNCHECKED = "Locked before course checks. Lock again to check it."
 
 
 def locked_bundle(race_id, lock=None):
@@ -142,7 +142,7 @@ def bundle_problem(race_id, b, definition, lock=None):
 # One push at a time (#182-10): two at once would interleave their course/assets/playbook posts
 # on the boat and leave it with a mix of both. A second push is refused, not queued.
 _PUSH_LOCK = threading.Lock()
-PUSH_BUSY = "Another push is running. Wait for it to finish, then push again."
+PUSH_BUSY = "Already sending to the boat. Wait for it to finish, then send again."
 
 
 def push(race_id):
@@ -247,8 +247,8 @@ def _push(race_id):
             pass
         elif not isinstance(cop, dict):
             cop = {"loaded": False, "error": (pb["detail"] or {}).get("error")
-                   or ("Not sent: the Pi didn't load it." if not pb["ok"]
-                       else "The Pi didn't send it to the Orin. Update the Pi.")}
+                   or ("Not sent: the sensor computer didn't load it." if not pb["ok"]
+                       else "The sensor computer didn't pass it to the GPU. Update the sensor computer.")}
         elif not cop.get("loaded") and not cop.get("error"):
             cop = dict(cop, error=str(cop.get("detail") or "Not loaded.")[:200])
         if orin:

@@ -101,6 +101,6 @@ def build_fingerprint(path, max_points=12):
     if len(sampled) < 2:
         return None
     return {"source": MODEL, "built_at": int(round(time.time())),
-            "note": "common Open-Meteo GFS forecast the playbook was built on; onboard drift "
-                    "re-samples the same source live and compares.",
+            "note": "The web forecast (Open-Meteo GFS) the race plan was built on. On the boat, "
+                    "the same forecast is read again live and compared.",
             "points": sampled}

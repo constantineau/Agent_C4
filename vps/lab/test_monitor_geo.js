@@ -41,9 +41,9 @@ s = G.ownSymbol(Object.assign({}, base, { cog_age_s: null, age_s: 1 }));
 check("COG with no per-channel age is not drawn (strip age is the youngest sensor)", s.cog === null);
 s = G.ownSymbol({ heading: 5, heading_ref: "true", heading_age_s: null, age_s: 1 });
 check("true heading with no per-channel age -> no hull", s.hull === null);
-check("unknown heading age is not called old", G.headingText({ heading: 5, heading_ref: null }) === "HDG 5°");
-check("heading text names the reference", G.headingText({ heading: 339.4, heading_ref: "magnetic", heading_age_s: 1 }) === "HDG 339°M");
-check("heading text flags an old heading", G.headingText({ heading: 10, heading_ref: "true", heading_age_s: 99 }) === "HDG 10°T (old)");
+check("unknown heading age is not called old", G.headingText({ heading: 5, heading_ref: null }) === "Heading 5°");
+check("heading text names the reference", G.headingText({ heading: 339.4, heading_ref: "magnetic", heading_age_s: 1 }) === "Heading 339°M");
+check("heading text flags an old heading", G.headingText({ heading: 10, heading_ref: "true", heading_age_s: 99 }) === "Heading 10°T (old)");
 
 console.log("G86 map fit ignores stray inland fixes");
 // Bayview Mack-like: Port Huron start, up Lake Huron, finish at Mackinac (course index 0)
@@ -72,7 +72,7 @@ const html = fs.readFileSync(path.join(__dirname, "web", "index.html"), "utf8");
 const mon = app.slice(app.indexOf("async function renderMonitor"), app.indexOf("/* ---------- Debrief"));
 check("G85 no raw 'N min' age in the table", !/ageMin\(f\.time\) \+ " min"/.test(mon) && /fmtAge\(fixAge\(f\.time\)\)/.test(mon));
 check("G85 old rows are tinted", /" old"/.test(mon));
-check("G84 fleet COG header says true", mon.includes("<th>COG °T</th>"));
+check("G84 fleet COG header says true", mon.includes(">COG °T</th>"));
 check("G37 note names the race rule", mon.includes("race rules: tracker data allowed aboard")
   && !mon.includes("shore only (not allowed on board)"));
 check("G66 empty Monitor links to Races", /No race yet\. <a href="#races">/.test(mon));

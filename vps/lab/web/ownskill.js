@@ -26,20 +26,21 @@ function osAgo(epoch) {
   return d < 1 ? "today" : Math.round(d) + " d ago";
 }
 
-// Does this race count toward the area's model weights? One line + one button.
+// Does this race count toward the area's model weights? One line + one button. (Shown as
+// "score the forecasts": how much each forecast counts in the route.)
 function osWeightRow(o) {
   const run = o.run;
-  if (!o.trusted) return `<div class="t-sm muted">Doesn't count toward model weights: the wind sensor wasn't checked.</div>`;
-  if (!run) return `<div class="t-sm muted">Not kept for model weights.</div>`;
+  if (!o.trusted) return `<div class="t-sm muted">Not used to score the forecasts: the wind sensor wasn't checked.</div>`;
+  if (!run) return `<div class="t-sm muted">Not used to score the forecasts.</div>`;
   if (!run.enabled) {
-    return `<div class="t-sm">Model weights here use shore stations only.
+    return `<div class="t-sm">Forecasts here are scored on shore stations only.
       <button class="mini" onclick="ownSkillSetArea('${attr(o.area_key)}', true, this)">Use our log too</button>
-      ${qhelp("Our wind log can be off by a steady amount (sensor setup). For the weights, the offset every model shares is taken out first, and each model's own correction stays from the shore stations. One race counts for a little; many races at most half.")}</div>`;
+      ${qhelp("Our wind log can be off by a steady amount (sensor setup). For the scoring, the offset every forecast shares is taken out first, and each forecast's own correction stays from the shore stations. One race counts for a little; many races at most half.")}</div>`;
   }
   return run.use
-    ? `<div class="t-sm">Counts toward model weights here.
+    ? `<div class="t-sm">This race helps score the forecasts here.
         <button class="mini" onclick="ownSkillUse(${Number(run.id)}, false, this)">Leave this race out</button></div>`
-    : `<div class="t-sm">Left out of model weights.
+    : `<div class="t-sm">Left out of the forecast scoring.
         <button class="mini" onclick="ownSkillUse(${Number(run.id)}, true, this)">Put it back</button></div>`;
 }
 
@@ -48,7 +49,7 @@ function ownSkillCard(r) {
   if (!o) return "";
   const notes = (o.notes || []).map((n) => `<div class="t-sm muted">${esc(n)}</div>`).join("");
   if (!o.available) {
-    return `<div class="card"><h3>Models vs our wind log</h3>
+    return `<div class="card"><h3>Forecasts vs our wind log</h3>
       <div class="t-sm muted">${esc(o.note || "Not scored.")}</div>${notes}</div>`;
   }
   const rows = (o.models || []).map((m) => `<tr>
@@ -57,14 +58,14 @@ function ownSkillCard(r) {
       <td>${esc(osDir(m.twd_bias_deg))}</td><td class="muted">${m.twd_rms_deg != null ? Math.round(m.twd_rms_deg) + "°" : "—"}</td>
       <td class="muted">${m.n}</td><td class="muted">${m.coverage != null ? Math.round(m.coverage * 100) + "%" : "—"}</td></tr>`).join("");
   const missing = (o.missing || []).length
-    ? `<div class="t-sm muted">No match: ${esc(o.missing.map((m) => String(m).toUpperCase()).join(", "))}.</div>` : "";
+    ? `<div class="t-sm muted">No log to compare for: ${esc(o.missing.map((m) => String(m).toUpperCase()).join(", "))}.</div>` : "";
   return `<div class="card" id="ownSkillCard">
-    <h3>Models vs our wind log <span class="fw-400 muted">— ${esc(String(o.hours))} h of log</span></h3>
+    <h3>Forecasts vs our wind log <span class="fw-400 muted">— ${esc(String(o.hours))} h of log</span></h3>
     <div style="margin:4px 0">${(o.lines || []).map((l) => `<div>${esc(l)}</div>`).join("")}</div>
     <table class="mt-6 fleet-tbl"><thead><tr>
-      <th>Model</th><th title="Average speed error">Speed</th><th title="Typical speed error (RMS)">± kn</th>
-      <th title="Average direction error">Direction</th><th title="Typical direction error (RMS)">± °</th>
-      <th title="10-minute samples compared">n</th><th title="Share of the race compared">Covered</th></tr></thead>
+      <th>Forecast</th><th title="Average speed error">Speed</th><th title="Typical speed error">± kn</th>
+      <th title="Average direction error">Direction</th><th title="Typical direction error">± °</th>
+      <th title="10-minute checks compared">Checks</th><th title="Share of the race compared">Covered</th></tr></thead>
       <tbody>${rows}</tbody></table>
     ${missing}
     <div class="t-sm mt-4 muted">${esc(o.source || "")}</div>

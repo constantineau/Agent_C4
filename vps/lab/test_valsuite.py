@@ -77,10 +77,10 @@ def test_tie_measured_capped_and_floored():
     own = _res(own=[-1, 0, 1, 2])                                  # stdev 1.29%
     m, note = valsuite.tie_for(10.0, results=own)
     assert m == pytest.approx(7.7) and "±7.7 min" in note and "4 of our races" in note
-    assert "capped" not in note
+    assert "at most" not in note
     wide = _res(own=[-10, -5, 0, 5, 10])                           # 7.9%: capped at 3%
     m, note = valsuite.tie_for(10.0, results=wide)
-    assert m == pytest.approx(18.0) and "capped" in note
+    assert m == pytest.approx(18.0) and "at most" in note
     m, note = valsuite.tie_for(1.0, results=own)                   # 0.8 min: the 5 min floor
     assert m == valsuite.TIE_FLOOR_MIN and "5 min" in note
     assert valsuite.tie_for(None, results=own)[0] == valsuite.TIE_FLOOR_MIN

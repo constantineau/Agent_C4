@@ -445,8 +445,8 @@ const MapView = (function () {
     const hasWaves = R && R.wave_grid && (R.wave_grid.frames || []).length;
     const layers = `<div class="cc-grp cc-layers"><span class="cc-lbl">Layers</span>
         ${chk("wind", "Wind")}${hasCurrent ? chk("current", "Current") : ""}${hasWaves ? chk("waves", "Waves") : ""}${chk("shoals", "Shoals")}${chk("rocks", "Rocks")}${chk("land", "Chart land")}${chk("sea", "Seamarks")}${chk("scrim", "Dim chart")}` +
-        (hasModels ? chk("models", R.fan_label || "Model routes") : "") +
-        (hasIso ? chk("iso", "Isochrones") : "") + (hasLay ? chk("laylines", R.laylines.some((l) => l.frame === "ground")
+        (hasModels ? chk("models", R.fan_label || "Route per forecast") : "") +
+        (hasIso ? chk("iso", '<span title="Lines of where the boat can be in X hours">Isochrones</span>') : "") + (hasLay ? chk("laylines", R.laylines.some((l) => l.frame === "ground")
           ? "Laylines <span class=\"mv-lay\" title=\"Dashed: no current. Solid: with the current.\">(solid = with current)</span>"
           : "Laylines") : "") +
         MapHooks.toggles(R).map((h) => hookChk(h)).join("") +
@@ -455,7 +455,7 @@ const MapView = (function () {
 
     const stops = [[3, "<6"], [9, "6–12"], [15, "12–18"], [21, "18–24"], [27, "24+"]];
     const sw = stops.map(([v, lbl]) => `<span class="mv-sw"><i style="background:${twsColor(v)}"></i>${lbl}</span>`).join("");
-    const modelLeg = hasModels ? `<span class="cc-sep"></span><span class="cc-lbl">${esc(R.fan_label || "Model routes")}</span>` +
+    const modelLeg = hasModels ? `<span class="cc-sep"></span><span class="cc-lbl">${esc(R.fan_label || "Route per forecast")}</span>` +
         R.candidate_paths.map((cp) => `<span class="mv-sw"><i style="background:${cp.color || modelColor(cp.model)}"></i>${esc(cp.label || cp.model.toUpperCase())}` +
           `${cp.total_hours != null ? " " + cp.total_hours + "h" : ""} <small>${cp.favored_side || ""}</small></span>`).join("") : "";
     const curLeg = hasCurrent ? `<span class="cc-sep"></span><span class="mv-sw"><i style="background:#1bb9c4"></i>current${R.current_grid.peak_drift_kn ? ` (peak ${R.current_grid.peak_drift_kn} kts)` : ""}</span>` : "";
