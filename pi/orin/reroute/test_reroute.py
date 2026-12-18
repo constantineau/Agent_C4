@@ -7,7 +7,7 @@ Pins:
   * the remaining course: from the boat, next mark on, islands already passed dropped;
   * one full run, offline, from a small fixture GRIB: the Lab's optimizer routes it, the result
     has the route with ETAs, the gain vs the plan, the models + cycles + weather age, who asked,
-    run time, "Off the playbook"; no chart aboard → it says land isn't checked; a chart file → used;
+    run time, "Off plan"; no chart aboard → it says land isn't checked; a chart file → used;
   * the service: one run at a time (busy + progress), done → last result kept, error and
     too-long runs reported in a short sentence, peers outside the allow list refused, and a real
     spawned job.py reporting a run that can't start.
@@ -310,7 +310,7 @@ job.STATE_DIR = os.path.join(_tmp, "fresh")          # no remembered boxes: only
 phases = []
 out = job.run(REQ, now=NOW, on_phase=phases.append, is_online=lambda: False)
 check("a route, complete", out["available"] and out["complete"] and not out["degraded"])
-check("off the playbook, from the Orin", out["label"] == "Off the playbook" and out["off_playbook"]
+check("off plan, from the GPU", out["label"] == "Off plan" and out["off_playbook"]
       and out["schema"] == "c4.reroute/v1")
 check("who asked + run time + memory", out["asked_by"] == "iPad 1" and out["run_s"] >= 0
       and out["peak_rss_mb"]["process"] > 0)
@@ -1353,8 +1353,8 @@ with open(_shed, "w") as f:
     json.dump({"level": 3, "cause": "memory", "updated": time.time()}, f)
 code, body = sj.start({"device": "iPad 1"})
 check("level 3 → 503, nothing started", code == 503 and body.get("paused") and not STARTED)
-check("…'Re-route paused: Orin low on memory.'",
-      body.get("detail") == "Re-route paused: Orin low on memory.")
+check("…'Re-route paused: GPU low on memory.'",
+      body.get("detail") == "Re-route paused: GPU low on memory.")
 with open(_shed, "w") as f:
     json.dump({"level": 2, "cause": "memory", "updated": time.time()}, f)
 check("level 2 (plume shed only) → re-route still runs", sj.start({"device": "x"})[0] == 202)

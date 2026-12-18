@@ -203,7 +203,7 @@ def get_plangap(route=None):
                f"{round(obs_tws, 1):g} kn at {round(obs_twd)}°: {twd_txt}"
                + (f", {tws_txt}" if tws_txt else "") + f".{far_txt}"
                + ("" if band == 2 else " May be a local puff or hole."))
-        consider = ("The plan's wind isn't here. Check the plays for this."
+        consider = ("The plan's wind isn't here. Check the what-ifs for this."
                     if band == 2 else
                     "Watch it against the forecast.")
         clears = "wind moves back to plan"

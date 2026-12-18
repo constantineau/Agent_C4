@@ -117,7 +117,7 @@ def edit(body, after_change=None):
             new_edit = None
         else:
             if len(edits) >= MAX_EDITS:
-                return {"ok": False, "note": "Too many changes. Redeploy the course."}
+                return {"ok": False, "note": "Too many changes. Send the course again from the Lab."}
             new_edit = {"op": op, "pos": b.get("pos"), "name": b.get("name")}
             if op == "rounding":
                 new_edit["side"] = b.get("side")
@@ -230,13 +230,13 @@ def edit(body, after_change=None):
             except Exception as exc:  # noqa: BLE001
                 print(f"[course/edit] after change: {type(exc).__name__}: {exc}", flush=True)
         res = {"ok": True, "revision": courseedit.summary(revision),
-               "note": f"Course rev {number} saved."}
+               "note": f"Course v{number} saved."}
         if picked is not None:
-            res["note"] = f"Course rev {number} saved. Next mark: {picked.get('next_mark')}."
+            res["note"] = f"Course v{number} saved. Next mark: {picked.get('next_mark')}."
         elif nav_note:
-            res["note"] = f"Course rev {number} saved. {nav_note}"
+            res["note"] = f"Course v{number} saved. {nav_note}"
         elif not kept_run:
-            res["note"] = f"Course rev {number} saved. Pick the next mark again."
+            res["note"] = f"Course v{number} saved. Pick the next mark again."
         return res
 
 

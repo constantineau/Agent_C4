@@ -16,7 +16,7 @@ recompute. A short rolling history of coach lines lets the crew see "what did th
 The deterministic result is published the moment it's computed; LLM phrasing swaps a nicer line in
 later, from its own task. Best-effort like everything onboard: an engine-unreachable tick is
 recorded in `last_error` (and raises the "Collision watch OFF" callout) and the loop keeps ticking;
-a tick that throws publishes a "Collision watch OFF: copilot error" result rather than keeping the
+a tick that throws publishes a "Collision watch OFF: Boat Agent error" result rather than keeping the
 last one. Nothing here takes an action — the coach line shows, it never steers.
 """
 import asyncio
@@ -176,7 +176,7 @@ class _Coach:
         callouts, or none, would read as a working watch). Publish a blind result instead: the
         "Collision watch OFF" callout, new on the first failing tick, and a fresh `updated_at` so
         the iPad sees the copilot is alive but the watch is not."""
-        c = narrate_mod.blind_now("copilot error")
+        c = narrate_mod.blind_now("Boat Agent error")
         was = any(a.get("id") == c["id"] for a in (self.last or {}).get("active", []))
         line = narrate_mod._deterministic_spoken([c])
         self.seq += 1

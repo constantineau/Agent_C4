@@ -93,8 +93,8 @@ def _reroute_suggestion(rec, conc, sig, plan_gap):
     None when nothing says so."""
     if (rec or {}).get("vs_playbook") == "departs":
         side = conc.get("lean") or (sig.get("shift") or {}).get("favored_side")
-        reason = (f"Off the playbook. The {side} is paying." if side in ("left", "right")
-                  else "Off the playbook.")
+        reason = (f"Off plan. The {side} is paying." if side in ("left", "right")
+                  else "Off plan.")
         return {"reason": reason, "why": "off_playbook"}
     pg = plan_gap or {}
     if pg.get("status") == "act" and pg.get("obs_twd") is not None and pg.get("plan_twd") is not None:

@@ -48,7 +48,7 @@ _READING = (
 )
 
 _SYSTEM = (
-    "You are the onboard tactical copilot for {boat}. You are shown the crew's "
+    "You are the Boat Agent, the onboard tactical aide for {boat}. You are shown the crew's "
     "race dashboard: tiles each with a current value and a deterministic status (ok/watch/act) "
     "already computed by the boat's instruments. You do NOT do the math — you INTERPRET what the "
     "instruments report. " + _READING + "\n\nYour job:\n"
@@ -102,7 +102,7 @@ _EXAMPLE_ASSISTANT = json.dumps({
 })
 
 _DETAIL_SYSTEM = (
-    "You are the onboard tactical copilot for {boat}. The crew tapped one "
+    "You are the Boat Agent, the onboard tactical aide for {boat}. The crew tapped one "
     "dashboard tile for a closer look. " + _READING + "\n\n"
     "In 1-3 short, plain sentences (about 12 words each; no JSON, no lists), lead with what the crew "
     "should do or watch, then what this tile means RIGHT NOW — specific to its actual values, keeping "
