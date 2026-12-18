@@ -43,6 +43,26 @@ const ChartTools = (function () {
     const brg = nm > 1e-6 ? ChartRead.bearing(A, B) : null;
     return { nm, brg, text: fmtNm(nm) + (brg == null ? "" : " · " + ChartRead.fmtDeg(brg) + "T") };
   }
+  // The named point nearest px (screen {x, y}) within tolPx, else null. pts: [{name, lat, lon}];
+  // project(lat, lon) -> {x, y}. Measure snaps its ends to marks and waypoints with it.
+  const SNAP_PX = 20;
+  function snapPoint(px, pts, project, tolPx) {
+    let best = null, bd = (tolPx == null ? SNAP_PX : tolPx);
+    for (const p of pts || []) {
+      if (!placed(p)) continue;
+      const q = project(p.lat, p.lon);
+      const d = Math.hypot(q.x - px.x, q.y - px.y);
+      if (d <= bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+  // "Start → M1: 4.20 nm · 215°T" when an end is a named point
+  function measureText(a, b) {
+    const m = measure(a, b);
+    if (!m) return null;
+    const names = a.name || b.name ? `${a.name || "Point"} → ${b.name || "point"}: ` : "";
+    return names + m.text;
+  }
   // b's longitude moved by whole turns so a line from a takes the short way across 180°
   function nearLon(aLon, bLon) { return aLon + ChartRead.dLon(aLon, bLon); }
 
@@ -349,19 +369,59 @@ const ChartTools = (function () {
     if (m && T.per) { const p = per(m); if (p.mgroup) { try { m.removeLayer(p.mgroup); } catch (e) { /* gone */ } p.mgroup = null; } }
     T.measure.a = T.measure.b = null; T.measure.map = null;
   }
+  // The named points on this map that Measure snaps to: the course's start, marks, gate ends and
+  // finish points (the course drawn, else the route's marks), and the race's waypoints.
+  function snapPoints(map) {
+    const out = [];
+    let course = null;
+    if (T.base && map === T.base.map) course = baseCourse() || T.base.course || null;
+    if (course) dragTargets(course).forEach((t) => out.push({ name: t.label, lat: t.lat, lon: t.lon }));
+    else {
+      const R = typeof Opt !== "undefined" ? Opt.result : null;
+      if (R && Array.isArray(R.marks) && (!R.race_id || R.race_id === curRace())) {
+        R.marks.forEach((m, i) => { if (placed(m)) out.push({ name: m.name || (i === 0 ? "Start" : "Mark"), lat: m.lat, lon: m.lon }); });
+      }
+    }
+    if (T.wp.raceId === curRace()) T.wp.list.forEach((w) => out.push({ name: w.name, lat: w.lat, lon: w.lon }));
+    return out;
+  }
+  function snapAt(map, lat, lon) {
+    try {
+      const px = map.latLngToContainerPoint([lat, lon]);
+      const hit = snapPoint(px, snapPoints(map), (la, lo) => map.latLngToContainerPoint([la, nearLon(lon, lo)]));
+      if (hit) return { lat: hit.lat, lon: nearLon(lon, hit.lon), name: hit.name };
+    } catch (e) { /* no projection yet */ }
+    return { lat, lon };
+  }
   function startAt(map, lat, lon) {
     if (!T.measure.on) setMeasure(true);
     clearMeasure();
-    T.measure.map = map; T.measure.a = { lat, lon };
+    T.measure.map = map; T.measure.a = snapAt(map, lat, lon);
     drawMeasure(null);
-    setRead("Tap the second point.");
+    setRead(T.measure.a.name ? h(`From ${T.measure.a.name}. Tap the second point.`) : "Tap the second point.");
   }
   function onTap(map, e) {
-    if (!T.measure.on || map !== activeMap() || !e || !e.latlng) return;
+    if (map !== activeMap() || !e || !e.latlng) return;
     const ll = { lat: e.latlng.lat, lon: e.latlng.lng };
+    if (!T.measure.on) { if (!T.move.on) markMenu(map, ll); return; }
     if (!T.measure.a || T.measure.b || T.measure.map !== map) { startAt(map, ll.lat, ll.lon); return; }
-    T.measure.b = ll;
+    T.measure.b = snapAt(map, ll.lat, ll.lon);
     drawMeasure(null);
+  }
+  // A tap on a course mark (not a waypoint: it has its own box): a small box with Measure from here.
+  function markMenu(map, ll) {
+    const pts = snapPoints(map).filter((p) => !T.wp.list.some((w) => w.name === p.name && w.lat === p.lat && w.lon === p.lon));
+    let hit = null;
+    try { hit = snapPoint(map.latLngToContainerPoint([ll.lat, ll.lon]), pts, (la, lo) => map.latLngToContainerPoint([la, nearLon(ll.lon, lo)])); }
+    catch (e) { hit = null; }
+    if (!hit || !L.popup) return;
+    T.tapped = hit;
+    try {
+      L.popup({ className: "ct-popup" }).setLatLng([hit.lat, nearLon(ll.lon, hit.lon)])
+        .setContent(`<div class="ct-pop"><b>${h(hit.name)}</b><div class="ct-pop-btns">
+          <button type="button" class="ghost" onclick="ChartTools.measureFromTapped()">Measure from here</button></div></div>`)
+        .openOn(map);
+    } catch (e) { /* map gone */ }
   }
   function onHover(map, e) {
     if (!T.measure.on || !T.measure.a || T.measure.b || T.measure.map !== map || !e || !e.latlng) return;
@@ -377,12 +437,12 @@ const ChartTools = (function () {
     const c = tok("accent", "#2a9d8f"), edge = tok("bg", "#ffffff");
     const pts = [L.circleMarker([a.lat, a.lon], { radius: 5, color: edge, weight: 2, fillColor: c, fillOpacity: 1, interactive: false })];
     if (b) {
-      const bl = nearLon(a.lon, b.lon), m = measure(a, b);
+      const bl = nearLon(a.lon, b.lon), m = measure(a, b), txt = measureText(a, b);
       pts.push(L.polyline([[a.lat, a.lon], [b.lat, bl]], { color: c, weight: 3, dashArray: "8 6", interactive: false }));
       const end = L.circleMarker([b.lat, bl], { radius: 5, color: edge, weight: 2, fillColor: c, fillOpacity: 1, interactive: false });
       if (m) end.bindTooltip(h(m.text), { permanent: true, direction: "right", className: "ct-tip" });
       pts.push(end);
-      if (T.measure.b && m) setRead(`<b>${h(m.text)}</b><span class="ct-note">Bearing is true. Tap again for a new line.</span>`);
+      if (T.measure.b && m) setRead(`<b>${h(txt)}</b><span class="ct-note">Bearing is true. Tap again for a new line.</span>`);
     }
     p.mgroup = L.layerGroup(pts).addTo(map);
   }
@@ -460,7 +520,8 @@ const ChartTools = (function () {
   // Shell.drawBase calls this after it draws the course before a route. ci = the course drawn
   // (-1: no course, a bare chart for a study).
   function baseDrawn(map, info) {
-    T.base = { map, raceId: info ? info.raceId : null, ci: info && info.ci != null ? info.ci : -1 };
+    T.base = { map, raceId: info ? info.raceId : null, ci: info && info.ci != null ? info.ci : -1,
+      course: (info && info.course) || null };
     if (T.view && map) {
       const v = T.view; T.view = null;
       setTimeout(() => { try { if (alive(map)) map.setView(v.center, v.zoom, { animate: false }); } catch (e) { /* gone */ } }, 120);
@@ -709,7 +770,7 @@ const ChartTools = (function () {
 
   return {
     // plain logic (tests)
-    fmtNm, measure, nearLon, dragTargets, applyMove, undoMove, stillMoved, moveText, getRef,
+    fmtNm, measure, measureText, snapPoint, nearLon, dragTargets, applyMove, undoMove, stillMoved, moveText, getRef,
     wpNextName, wpCleanName, venueLayer, manLayer, boundsOf,
     // the page
     sync, attach, baseDrawn, raceChanged, showStudy, hideStudy, wantsChart, setMeasure, setMove,
@@ -719,6 +780,11 @@ const ChartTools = (function () {
       closePopups();
       const w = T.wp.list.find((x) => x.id === id), m = activeMap();
       if (w && m) startAt(m, w.lat, w.lon);
+    },
+    measureFromTapped() {
+      closePopups();
+      const p = T.tapped, m = activeMap();
+      if (p && m) startAt(m, p.lat, p.lon);
     },
     _T: T,
   };

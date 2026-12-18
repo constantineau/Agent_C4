@@ -206,7 +206,7 @@ const Shell = (function () {
     S.baseKey = key;
     drawCourseMap("baseMap", ok ? c : {}, st, false, bare);  // app.js: the Course & Marks drawing
     bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
-    if (typeof ChartTools !== "undefined") ChartTools.baseDrawn(Lab._courseMaps && Lab._courseMaps.baseMap, { raceId: id, ci: ok ? cs.indexOf(c) : -1 });
+    if (typeof ChartTools !== "undefined") ChartTools.baseDrawn(Lab._courseMaps && Lab._courseMaps.baseMap, { raceId: id, ci: ok ? cs.indexOf(c) : -1, course: ok ? c : null });
     pointer(null);
     setTimeout(paintScale, 120);
   }

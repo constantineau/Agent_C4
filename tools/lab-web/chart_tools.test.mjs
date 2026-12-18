@@ -111,6 +111,18 @@ test("undo puts back a missing coords_source as missing; stillMoved sees a later
   assert.equal(CT.stillMoved(c, null), false);
 });
 
+test("snap: the nearest named point within 20 px; names in the readout", () => {
+  const CT = plain();
+  const pts = [{ name: "Start", lat: 45, lon: -82.5 }, { name: "M1", lat: 45.2, lon: -82.4 }, { name: "No pos", lat: null, lon: null }];
+  const proj = (lat, lon) => ({ x: lon * 1000, y: -lat * 1000 });
+  assert.equal(CT.snapPoint({ x: -82500 + 12, y: -45000 - 9 }, pts, proj).name, "Start", "15 px away: snaps");
+  assert.equal(CT.snapPoint({ x: -82500 + 25, y: -45000 }, pts, proj), null, "25 px away: a free point");
+  assert.equal(CT.snapPoint({ x: -82450, y: -45100 }, pts, proj, 200).name, "M1", "the nearer one wins");
+  const t = CT.measureText({ name: "Start", lat: 45, lon: -82.5 }, { name: "M1", lat: 45 + 1 / 60, lon: -82.5 });
+  assert.equal(t, "Start → M1: 1.00 nm · 000°T");
+  assert.equal(CT.measureText({ lat: 45, lon: -82.5 }, { lat: 45 + 1 / 60, lon: -82.5 }), "1.00 nm · 000°T", "free points: no names");
+});
+
 test("the confirm text: distance, bearing, new position, both roundings, other edits", () => {
   const CT = plain();
   const c = course();
@@ -201,6 +213,8 @@ function fakeL() {
     marker: (ll, o) => layer("marker", ll, o), circleMarker: (ll, o) => layer("dot", ll, o),
     circle: (ll, o) => layer("circle", ll, o), polyline: (ll, o) => layer("line", ll, o),
     divIcon: (o) => o, DomEvent: { disableClickPropagation() {} },
+    popup: (o) => { const pp = { kind: "popup", opts: o, setLatLng(ll) { pp.ll = ll; return pp; }, setContent(c) { pp.content = c; return pp; },
+      openOn() { pp.open = true; return pp; } }; made.push(pp); return pp; },
     layerGroup: (items) => ({ kind: "group", items, addTo(m) { m.addLayer(this); return this; } }) };
 }
 function fakeMap(id) {
@@ -208,6 +222,7 @@ function fakeMap(id) {
   const box = { id, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
   return { _mapPane: {}, on(t, fn) { for (const k of t.split(" ")) on[k] = fn; return this; }, fire(t, e) { if (on[t]) on[t](e); },
     addLayer(l) { layers.add(l); }, removeLayer(l) { layers.delete(l); }, layers, getContainer: () => box,
+    latLngToContainerPoint: ([lat, lon]) => ({ x: lon * 1000, y: -lat * 1000 }),   // 1 px = 0.001°
     getCenter: () => ({ lat: 45, lng: -82 }), getZoom: () => 9, setView() {}, fitBounds(b) { this.fitted = b; }, closePopup() {} };
 }
 // A fake Lab server holding the stored races; its waypoint route applies one edit, as the real one.
@@ -389,6 +404,38 @@ test("measure: two taps on the chart show nm and °T; a third starts again", () 
   assert.match(p.els.ctRead.innerHTML, /second point/, "a third tap is a new first point");
   p.CT.setMeasure(false);
   assert.equal(p.els.ctRead.hidden, true);
+});
+
+test("measure snaps to marks: a tap near Start then near Alpha reads Start → Alpha", () => {
+  const p = page();
+  p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
+  p.CT.setMeasure(true);
+  p.map.fire("click", { latlng: { lat: 44.995, lng: -82.495 } });      // ~7 px from Start (21 from Finish)
+  assert.match(p.els.ctRead.innerHTML, /From Start\. Tap the second point/);
+  p.map.fire("click", { latlng: { lat: 45.195, lng: -82.41 } });       // ~11 px from Alpha
+  assert.match(p.els.ctRead.innerHTML, /<b>Start → Alpha: [0-9.]+ nm · \d{3}°T<\/b>/);
+  const m = p.CT.measure({ lat: 45, lon: -82.5 }, { lat: 45.2, lon: -82.4 });
+  assert.ok(p.els.ctRead.innerHTML.includes(m.text), "measured mark to mark, not tap to tap");
+  p.map.fire("click", { latlng: { lat: 44, lng: -81 } });              // far from everything
+  p.map.fire("click", { latlng: { lat: 44.1, lng: -81 } });
+  assert.doesNotMatch(p.els.ctRead.innerHTML, /→/, "free points: no names");
+});
+
+test("a tap on a mark: a box with Measure from here", () => {
+  const p = page();
+  p.CT.baseDrawn(p.map, { raceId: "r1", ci: 0 });
+  p.map.fire("click", { latlng: { lat: 45.305, lng: -82.205 } });      // near the Gate
+  const pop = p.Lf.made.filter((o) => o.kind === "popup").pop();
+  assert.ok(pop && pop.open, "a box opens");
+  assert.match(pop.content, /<b>Gate<\/b>/);
+  assert.match(pop.content, /ChartTools\.measureFromTapped\(\)">Measure from here</);
+  p.CT.measureFromTapped();
+  assert.equal(p.els.ctMeasure.attrs["aria-pressed"], "true");
+  assert.match(p.els.ctRead.innerHTML, /From Gate\./);
+  const n = p.Lf.made.filter((o) => o.kind === "popup").length;
+  p.CT.setMeasure(false);
+  p.map.fire("click", { latlng: { lat: 40, lng: -80 } });              // open water: no box
+  assert.equal(p.Lf.made.filter((o) => o.kind === "popup").length, n);
 });
 
 test("the map menu: Measure from here and Add waypoint here", () => {
