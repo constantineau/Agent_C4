@@ -548,8 +548,10 @@
     const b = RC.build(chartInputs("course", W, H));
     if (b.empty != null) return "";
     let foot = b.foot;
-    const ni = nav.next_mark && nav.next_mark.index;
-    if (!b.foot && nav.next_mark && nav.next_mark.distance_nm != null) foot = esc2(nav.next_mark.name || "next mark");
+    const same = courseMatches(c, nav);
+    const ni = same && nav.next_mark && nav.next_mark.index;
+    if (!same) foot = "Course changed. Reading it…";
+    if (same && !b.foot && nav.next_mark && nav.next_mark.distance_nm != null) foot = esc2(nav.next_mark.name || "next mark");
     if (typeof ni === "number" && ni >= 1 && ni < c.marks.length) {
       // our planar offset from the active leg line (+ve = right of it, screen y down)
       const ref = LONAXIS.centre(c.marks.map((m) => m.lon));
@@ -561,7 +563,7 @@
       foot += " · " + r1(Math.abs(cross)) + " nm " + (cross > 0 ? "right" : "left") + " of the leg line";
     }
     if (App.pbTrack) foot += (foot ? " · " : "") + "plan = " + esc2(App.pbTrack.variant_label || App.pbTrack.variant);
-    const lay = nav.leg && nav.leg.laylines;
+    const lay = same && nav.leg && nav.leg.laylines;
     return '<div class="rc-title" style="margin-top:10px">Course and plan</div>' +
       RC.wrap(b, W, H, "rc-svg rc-big") +
       (b.key.length ? '<div class="rc-key">' + RC.keyHtml(b.key) + "</div>" : "") +
@@ -680,10 +682,42 @@
   function positionAge() {
     return tileDataAge("eta", (liveAge("navigator", Date.now()) || 0) >= STALE_AFTER_MS);
   }
+  /* Do /navigator and /course describe the same course? Neither sends a course hash, so it is
+     judged on what both do send (Codex on #552): the route id (`route` on both), the mark count
+     (navigator `marks_total` vs the course's marks) and the next mark's name at its index. Any
+     one that disagrees = not the same course. Something neither side sends is not judged. */
+  function courseMatches(c, nav) {
+    if (!c || !nav) return false;
+    if (nav.route != null && c.route != null && nav.route !== c.route) return false;
+    const marks = c.marks || [];
+    if (typeof nav.marks_total === "number" && nav.marks_total !== marks.length) return false;
+    const nm = nav.next_mark;
+    if (nm && typeof nm.index === "number") {
+      const m = marks[nm.index];
+      if (!m) return false;
+      if (nm.name != null && m.name != null && nm.name !== m.name) return false;
+    }
+    return true;
+  }
+  /* A course switch: the navigator moves at once, /course only on its 30 s read. Until they agree
+     the chart draws no next-mark line, no laylines and no route (they would point at the wrong
+     mark), and /course is read again at once (at most every 5 s). */
+  const COURSE_RECHECK_MS = 5000;
+  function checkCourse() {
+    if (App.src !== "live" || !App.nav || !App.nav.route) return;
+    if (App.courseMap && courseMatches(App.courseMap, App.nav)) return;
+    if (Date.now() - (App.courseAskAt || 0) < COURSE_RECHECK_MS) return;
+    App.courseAskAt = Date.now();
+    fetchChartData(false);
+  }
   function chartInputs(view, W, H, padTop) {
     const pa = positionAge();
-    return { course: App.courseMap, nav: App.nav, plan: App.pbTrack, route: chartRoute(), wake: App.wake,
-      heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0 };
+    const same = courseMatches(App.courseMap, App.nav);
+    const nav = same || !App.nav ? App.nav
+      : Object.assign({}, App.nav, { next_mark: null, leg: null });   // no line, no laylines
+    return { course: App.courseMap, nav: nav, plan: App.pbTrack, route: same ? chartRoute() : null, wake: App.wake,
+      heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0,
+      courseChanged: !same };
   }
   function setHtml(el, html, cacheKey) {
     if (!el || App.chartCache[cacheKey] === html) return;
@@ -710,6 +744,7 @@
         map = RC.wrap(b, W, H);
         key = RC.keyHtml(b.key);
         foot = b.foot;   // "No land on this chart." has its own line (#rchNoLand), never cut
+        if (!courseMatches(App.courseMap, App.nav)) foot = "Course changed. Reading it…";
       }
       const pa = positionAge();
       if (pa) age = '<span class="rch-age ' + (pa.state === "ok" ? "ok" : "old") + '" title="' + esc2(pa.say) + '">Position ' +
@@ -3301,6 +3336,7 @@
       App.cond = p.conditions;           // the provenance table colours dead ages from it (#247)
       App.nav = p.navigator;             // the eta-detail course map reads position live
       if (res[keys.indexOf("navigator")] != null && p.navigator) pushWake(p.navigator.position, at[keys.indexOf("navigator")]);
+      checkCourse();                     // a course switch: read /course now, not in up to 30 s
       // the wind history takes only a reading THIS poll got, at the time it is from: a held value
       // is the old reading again, not a new one (#184-4)
       if (res[0] != null) pushWind(res[0], at[0] / 1000);
@@ -3505,7 +3541,8 @@
     window.__C4DashTest({ App: App, store: store, BUILD: BUILD, observedAt: observedAt, hold: hold, tileAge: tileAge,
       oldTag: oldTag, poll: poll, onWake: onWake, courseMapHtml: courseMapHtml, selectorHtml: selectorHtml,
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
-      tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, setChartView: setChartView, fetchReroute: fetchReroute,
+      tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, courseMatches: courseMatches,
+      checkCourse: checkCourse, setChartView: setChartView, fetchReroute: fetchReroute,
       provenanceTableHtml: provenanceTableHtml, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,

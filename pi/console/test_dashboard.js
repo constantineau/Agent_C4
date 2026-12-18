@@ -359,7 +359,9 @@ test("#184-5 a next-mark index past the course's marks doesn't break the map", (
   T.D.App.nav = { position: { lat: 45.05, lon: -81.95 }, next_mark: { index: 5, name: "Mark 6", distance_nm: 3.2, bearing_deg: 90 } };
   let html;
   try { html = T.D.courseMapHtml(); } catch (e) { throw new Error("courseMapHtml threw: " + e.message); }
-  ok(/svg/.test(html) && /Mark 6/.test(html), "map missing or foot lost the mark name");
+  // #552: an index past these marks is another course than the one drawn: the map stays, says so,
+  // and draws no next-mark line or laylines to a wrong mark
+  ok(/svg/.test(html) && /Course changed/.test(html) && !/rc-tomark|ll-/.test(html), "map missing or wrong-course line drawn");
 });
 
 /* ---------------- #444 the course map across 180° ---------------- */
@@ -857,6 +859,8 @@ test("#391 the GPU's route line is read in full once per new route, never per po
     if (url === "/api/reroute") { full++; return json({ result: { job_id: T.D.App.rr.result.job_id, points: PTS391 } }); }
     return Promise.reject(new Error("down"));
   };
+  T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
+  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
   T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
   await T.D.syncRouteLine();
   ok(full === 1 && T.D.App.rrLine && T.D.App.rrLine.points.length === 3 && T.D.App.rrLine.by === "GPU", "first read: " + full);
@@ -918,6 +922,44 @@ test("Codex #552: 'No land on this chart.' has its own line, never hidden or cut
   const rules = [...css.matchAll(/([^{}]*rch-noland[^{}]*)\{([^}]*)\}/g)];
   ok(rules.length >= 1, "no rule for the notice");
   for (const r of rules) ok(!/display\s*:\s*none|nowrap|ellipsis|visibility\s*:\s*hidden/.test(r[2]), "the notice can hide or cut: " + r[0]);
+});
+test("Codex #552: navigator and course from different courses: no next-mark line, laylines or route; /course read at once", async () => {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  T.D.App.courseMap = Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "race-a" });
+  const navA = { route: "race-a", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 },
+    next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.App.nav = navA;
+  ok(T.D.courseMatches(T.D.App.courseMap, navA), "the same course judged different");
+  T.D.App.rrLine = { id: "orin:j1", points: PTS391, by: "GPU", old: false, ageS: 10, at: T.now() };
+  T.D.drawChart(true);
+  ok(/rc-tomark/.test(map.innerHTML) && /ll-plain/.test(map.innerHTML) && /rc-route/.test(map.innerHTML), "same course: layers missing");
+  // the course switched aboard: the navigator has race-b, /course still race-a
+  const cases = [
+    Object.assign({}, navA, { route: "race-b" }),                                   // another route id
+    Object.assign({}, navA, { marks_total: 5 }),                                    // marks added
+    Object.assign({}, navA, { next_mark: Object.assign({}, navA.next_mark, { name: "Gate" }) }),   // another mark there
+  ];
+  for (const nav of cases) {
+    ok(!T.D.courseMatches(T.D.App.courseMap, nav), "a different course judged the same: " + JSON.stringify(nav.route));
+    T.D.App.nav = nav;
+    T.tick(1500);
+    T.D.drawChart(true);
+    ok(/<svg/.test(map.innerHTML) && !/rc-tomark|ll-|rc-route/.test(map.innerHTML), "wrong-course layer drawn");
+    ok(/Course changed/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "no 'Course changed' line");
+  }
+  // /course is read at once on the switch, then at most every 5 s
+  const urls = [];
+  T.ctx.fetchImpl = (url) => { urls.push(url); return Promise.reject(new Error("down")); };
+  T.D.App.nav = cases[0];
+  T.tick(6000);
+  T.D.checkCourse();
+  T.D.checkCourse();
+  ok(urls.filter((u) => u === "/api/course").length === 1, "course reads: " + urls);
+  T.tick(6000);
+  T.D.checkCourse();
+  ok(urls.filter((u) => u === "/api/course").length === 2, "no re-read after 5 s: " + urls);
 });
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();

@@ -84,6 +84,19 @@ test("leg view frames us and the next mark: a bigger scale than the course view"
   ok(noNext.view === "course", "leg view with no next mark should fall back to the course");
 });
 
+test("Codex #552: Course view holds a route that detours outside the marks (never cut at the edge)", () => {
+  const detour = { points: [{ lat: 45.03, lon: -82.01 }, { lat: 45.05, lon: -82.3 }, { lat: 45.1, lon: -82.0 }], by: "GPU" };
+  const W = 360, H = 300;
+  const b = RC.build(base({ route: detour, W: W, H: H, view: "course" }));
+  const pts = b.svg.match(/class="rc-route" points="([^"]+)"/)[1].split(" ").map((p) => p.split(",").map(Number));
+  ok(pts.every(([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H), "route off the chart: " + JSON.stringify(pts));
+  const plan = RC.build(base({ plan: { points: detour.points }, W: W, H: H, view: "course" }));
+  const pp = plan.svg.match(/class="rc-plan" points="([^"]+)"/)[1].split(" ").map((p) => p.split(",").map(Number));
+  ok(pp.every(([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H), "plan off the chart");
+  // without the route the frame is the marks' (smaller span → bigger scale)
+  ok(RC.build(base({ W: W, H: H })).scale > b.scale, "the frame did not grow for the route");
+});
+
 test("a next-mark index past the course draws no leg and does not throw (#184-5)", () => {
   const b = RC.build(base({ nav: Object.assign({}, NAV, { next_mark: { index: 9, name: "Mark 10", distance_nm: 3, bearing_deg: 90 } }) }));
   ok(b.empty === null && !/rc-next/.test(b.svg) && !/ll-/.test(b.svg), "drew a next mark that isn't there");

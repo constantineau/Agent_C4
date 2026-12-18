@@ -54,9 +54,13 @@
     return num(i) && i >= 0 && i < marks.length ? i : -1;
   }
 
-  /* The frame in planar nm. `view` "leg" = us + the next mark; "course" (or no next mark) = all marks + us. */
-  function frame(marks, boat, ni, view) {
-    const pts = view === "leg" && ni >= 0 ? [marks[ni], boat] : marks.concat([boat]);
+  /* The points the frame must hold. `view` "leg" = us + the next mark; "course" (or no next mark) =
+     every mark, us, and every point of the lines drawn (the new route, the plan): a route that
+     goes round an island outside the marks is never cut off at the chart's edge (Codex on #552). */
+  function frame(marks, boat, ni, view, lines) {
+    if (view === "leg" && ni >= 0) return [marks[ni], boat];
+    let pts = marks.concat([boat]);
+    for (const l of lines || []) if (l.length >= 2) pts = pts.concat(l);
     return pts;
   }
 
@@ -86,7 +90,7 @@
     const ni = nextIndex(nav, marks);
     const view = o.view === "leg" && ni >= 0 ? "leg" : "course";
 
-    const fr = frame(marks, boat, ni, view);
+    const fr = frame(marks, boat, ni, view, [route, plan]);
     const lats = fr.map((m) => m.lat);
     const midLat = (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2;
     const KX = Math.cos(midLat * Math.PI / 180) * 60;                // nm per ° of longitude here
