@@ -1472,6 +1472,7 @@
         if (t && age !== Infinity && age >= STALE_AFTER_MS) t.staleMs = age;
       }
       App.data.focus = "Reconnecting…"; App.data.link = "reconnecting"; render();
+      drawChart(true);   // the chart's position age too, before a slow poll lands
     }
     App.polling = false;   // a poll frozen mid-await by the sleep must not swallow this one
     poll();
