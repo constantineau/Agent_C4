@@ -583,6 +583,21 @@ test("#247 a stale bank: grey, last volts with a red age, no verdict", () => {
   ok(!/healthy/i.test(t.consider), "consider: " + t.consider);
 });
 
+test("bank: no hours-to-floor on the face while OK; shown on watch/act; kept in the detail", () => {
+  const T = load();
+  const base = { available: true, volts: 12.4, volts_min: 12.3, trend_v_per_h: -0.3, hours_to_floor: 4.7,
+    charging: false, reason: "Battery 12.4 V", thresholds: { floor_v: 11, danger_v: 11.3 } };
+  T.D.App.power = Object.assign({}, base, { status: "ok" });
+  const okT = T.D.BUILD.bank({});
+  ok(okT.status === "ok" && !/h to/.test(okT.sub), "ok sub: " + okT.sub);
+  ok(/in about 4.7 h/.test(okT.why), "ok why: " + okT.why);
+  for (const s of ["warn", "danger"]) {
+    T.D.App.power = Object.assign({}, base, { status: s });
+    const t = T.D.BUILD.bank({});
+    ok(/~4.7 h to 11 V/.test(t.sub), s + " sub: " + t.sub);
+  }
+});
+
 /* ---------------- #291 consumers on the per-channel table ---------------- */
 test("#291 DATA tile: a source unseen past its own limit (5 s GPS aboard) is 'one stale'", () => {
   const h = { available: true, status: "ok", flags: [], notes: [], reason: "ok" };
