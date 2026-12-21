@@ -832,6 +832,41 @@ test("#314 dashboard.js names the old prefix only inside the carry-over helper",
   ok(!/localStorage\.(get|set|remove)Item\(["']/.test(src), "every access goes through the helper");
 });
 
+/* ---------------- #544 SAIL tile look-ahead on the sail chart ---------------- */
+function sailTile(sail, exitTwa) {
+  return load().D.BUILD.sail({ sail: Object.assign({ available: true, twa: 60, tws_used: 12 }, sail),
+    navigator: exitTwa == null ? {} : { next_rounding: { exit_twa_deg: exitTwa, exit_mark: "M2", maneuver: "bear away" },
+                                        next_mark: { eta_min: 10 } } });
+}
+const CHART_ZONES = [
+  { sail: "J1", twa_min: 0, twa_max: 90.5 },
+  { sail: "A3", twa_min: 90.5, twa_max: 104.5, ok: ["J1", "A3"] },
+  { sail: "A3", twa_min: 104.5, twa_max: 149.5 },
+  { sail: "S1", twa_min: 149.5, twa_max: 180 }];
+test("#544 chart aboard: the next-mark look-ahead reads the chart's zones in the boat's names", () => {
+  const base = { source: "chart", crew_sail: "J2", hoisted_sail: "J1", fit: "in_range", optimal_sail: "J2",
+    zones: [{ sail: "J2", twa_min: 0, twa_max: 100 }, { sail: "A3", twa_min: 100, twa_max: 180 }] };
+  // the J2 up: its cert equivalent (J1) is not what the chart calls, the crew's sail is
+  ok(sailTile(base, 60).value === "J2", "J2 up and the chart's J2 zone: no change ahead, got " + sailTile(base, 60).value);
+  const t = sailTile(base, 130);
+  ok(t.value === "J2 → A3" && /at M2/.test(t.sub), "the leg after the mark wants the A3: " + t.value + " / " + t.sub);
+});
+test("#544 chart aboard: a sail the chart also allows there is no change", () => {
+  const base = { source: "chart", crew_sail: "J1", hoisted_sail: "J1", fit: "in_range", optimal_sail: "J1", zones: CHART_ZONES };
+  ok(sailTile(base, 100).value === "J1", "J1 still fits at 100° (ok): " + sailTile(base, 100).value);
+  ok(sailTile(base, 120).value === "J1 → A3", "past the J1's fit: change at the mark");
+  const xo = { to_sail: "A3", at_twa: 90.5, deg_away: 5, direction: "bear away", ok: ["J1", "A3"] };
+  ok(sailTile(Object.assign({}, base, { next_crossover: xo }), null).value === "J1", "a crossover the J1 fits: no call");
+  const xo2 = Object.assign({}, xo, { ok: ["A3"] });
+  ok(sailTile(Object.assign({}, base, { next_crossover: xo2 }), null).value === "J1 → A3", "a crossover it doesn't: call");
+});
+test("#544 no chart aboard: the look-ahead is as before (cert sail vs the guide's zones)", () => {
+  const base = { crew_sail: "J2", hoisted_sail: "J1", fit: "in_range", optimal_sail: "J1",
+    zones: [{ sail: "J1", twa_min: 0, twa_max: 100 }, { sail: "A3", twa_min: 100, twa_max: 180 }] };
+  ok(sailTile(base, 60).value === "J2", "J2 up, J1 zone: the cert equivalent matches, no change");
+  ok(sailTile(base, 130).value === "J2 → A3", "A3 zone after the mark");
+});
+
 (async () => {
   let fails = 0;
   for (const [name, fn] of cases) {

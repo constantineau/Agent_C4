@@ -352,19 +352,32 @@ def sail(tws: float | None = None, twa: float | None = None, hoisted: str | None
     driver of the flying combination), so the read is about the sail actually up. The frozen
     boat model (jib TWS bands, the Code-0 envelope) refines the fit when a bundle is aboard."""
     old_wind = False
+    window_s = None
     if tws is None or twa is None:
         # The strip's tws/twa are null past the wind's dead limit (15 s aboard, #247): no sail
         # pick on old wind. Until then this read trusted wind up to the strip's 5-min window.
         s = onboard_conditions.get_strip()
+        old_wind = bool({"tws", "twa"} & set(s.get("dead") or ()))
+        # #544: with a sail chart aboard, the same averaged wind as /sail/chart (the tile and the
+        # chart view can't disagree near a boundary). No chart: the live wind, as before.
+        from app import sailchart_aboard
+        avg = None
+        if tws is None and twa is None and not old_wind and s.get("tws") is not None \
+                and s.get("twa") is not None:
+            avg = sailchart_aboard.advice_wind(s.get("twa"))
+        if avg is not None:
+            tws, twa = avg
+            window_s = sailchart_aboard.WINDOW_S
         tws = tws if tws is not None else s.get("tws")
         twa = twa if twa is not None else s.get("twa")
-        old_wind = bool({"tws", "twa"} & set(s.get("dead") or ()))
     if hoisted is None:
         hoisted = (matcher.get_sail_state() or {}).get("hoisted")
     bm = (deviation._load_playbook() or {}).get("boat_model")
     out = sails.get_sail_advice(tws, twa, hoisted, boat_model=bm)
     if old_wind and not out.get("available"):
         out = dict(out, note="Wind too old for a sail call.", wind_old=True)
+    if window_s is not None and out.get("available"):
+        out = dict(out, wind_window_s=window_s)
     return out
 
 
