@@ -598,7 +598,7 @@
   }
   /* a tile's data age (dataage.js): its oldest poll input, and for the instrument tiles the
      engine's own channel ages. null in demo (the scenarios have no clock). */
-  function tileDataAge(key, staleMs) {
+  function tileDataAge(key, staleMs, positionOnly) {
     if (App.src !== "live") return null;
     const now = Date.now();
     let worst;
@@ -617,7 +617,9 @@
       ? { ms: condMs, gone: condMs === undefined || condMs === Infinity || !App.cond,
           old: condMs !== undefined && condMs >= staleBar("conditions") }
       : null;
-    return DA.of(worst, !!staleMs, DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs), condLink);
+    // Time to Mark on a made-good ETA also stands on SOG and COG; the chart's position age doesn't
+    const extra = key === "eta" && !positionOnly ? DA.etaExtra(App.nav) : [];
+    return DA.of(worst, !!staleMs, DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs, extra), condLink);
   }
   /* the age chip on a tile face: quiet while current, "40 s old" once not. `data-why` says which
      clock made it old (the link, or the engine calling a sensor late or dead). */
@@ -686,7 +688,7 @@
     return { points: L.points, by: L.by, age: age == null ? "" : RT.agoTxt(age) };
   }
   function positionAge() {
-    return tileDataAge("eta", (liveAge("navigator", Date.now()) || 0) >= STALE_AFTER_MS);
+    return tileDataAge("eta", (liveAge("navigator", Date.now()) || 0) >= STALE_AFTER_MS, true);
   }
   /* Do /navigator and /course describe the same course? Neither sends a course hash, so it is
      judged on what both do send (Codex on #552): the route id (`route` on both), the mark count
@@ -726,22 +728,23 @@
     return gap <= tol;
   }
   /* A course switch: the navigator moves at once, /course only on its 30 s read. Until they agree
-     the chart draws no next-mark line, no laylines and no route (they would point at the wrong
-     mark), and /course is read again at once (at most every 5 s). */
+     the chart draws no next-mark line, no laylines, no route and no plan (they would point at the
+     wrong mark), and /course and the plan are read again at once (at most every 5 s). */
   const COURSE_RECHECK_MS = 5000;
   function checkCourse() {
     if (App.src !== "live" || !App.nav || !App.nav.route) return;
     if (App.courseMap && courseMatches(App.courseMap, App.nav)) return;
     if (Date.now() - (App.courseAskAt || 0) < COURSE_RECHECK_MS) return;
     App.courseAskAt = Date.now();
-    fetchChartData(false);
+    fetchChartData(true);              // the course and the plan both: a new course has its own plan
   }
   function chartInputs(view, W, H, padTop) {
     const pa = positionAge();
     const same = courseMatches(App.courseMap, App.nav);
     const nav = same || !App.nav ? App.nav
       : Object.assign({}, App.nav, { next_mark: null, leg: null });   // no line, no laylines
-    return { course: App.courseMap, nav: nav, plan: App.pbTrack, route: same ? chartRoute() : null, wake: App.wake,
+    // a plan or route made for another course is not drawn over this one (Codex round 7)
+    return { course: App.courseMap, nav: nav, plan: same ? App.pbTrack : null, route: same ? chartRoute() : null, wake: App.wake,
       heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0,
       courseChanged: !same };
   }

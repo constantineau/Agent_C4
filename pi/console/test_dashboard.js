@@ -1044,6 +1044,42 @@ test("Codex round 5: GPS dropped from /conditions raw while the rest answer: Tim
   ok(/class="t-age old" data-why="sensor"[^>]*>⏱ no sensor data/.test(T.D.tileEl("eta", T.D.App.data.tiles.eta, false).innerHTML), "tile face");
   ok(T.D.tileDataAge("wind", 0).state === "ok", "the wind tile, whose channels are fresh, went old");
 });
+test("Codex round 7: Time to Mark on a made-good ETA goes old on a late SOG; the chart's position doesn't", async () => {
+  const T = load();
+  const cond = { available: true, raw: { lat: { value: 45, age_s: 1, state: "ok" }, lon: { value: -82, age_s: 1, state: "ok" },
+    sog: { value: 6, age_s: 9, state: "late" }, cog: { value: 40, age_s: 1, state: "ok" } } };
+  const nav = (basis) => ({ available: true, position: { lat: 45, lon: -82 }, next_mark: { index: 0, name: "A", eta_basis: basis } });
+  pollAnswers(T, { conditions: cond, navigator: nav("made-good") });
+  await T.D.poll();
+  const eta = T.D.tileDataAge("eta", 0);
+  ok(eta.state === "old" && eta.why === "sensor", "made-good, late SOG: " + JSON.stringify(eta));
+  ok(T.D.tileDataAge("eta", 0, true).state === "ok", "the position age took SOG in");
+  pollAnswers(T, { conditions: cond, navigator: nav("polar") });
+  await T.D.poll();
+  ok(T.D.tileDataAge("eta", 0).state === "ok", "polar ETA judged on SOG");
+});
+test("Codex round 7: on a course mismatch the cached plan is not drawn, and the plan is read again at once", async () => {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  T.D.App.courseMap = Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "race-a" });
+  T.D.App.pbTrack = { variant: "v", points: [{ lat: 45, lon: -82 }, { lat: 45.1, lon: -81.9 }, { lat: 45.2, lon: -81.8 }] };
+  const navA = aim({ route: "race-a", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, T.D.App.courseMap);
+  T.D.App.nav = navA;
+  T.D.drawChart(true);
+  ok(/rc-plan/.test(map.innerHTML), "same course: plan missing");
+  T.D.App.nav = Object.assign({}, navA, { route: "race-b" });
+  ok(T.D.chartInputs("course", 300, 200).plan === null, "plan passed on a mismatch");
+  T.tick(1500);
+  T.D.drawChart(true);
+  ok(!/rc-plan/.test(map.innerHTML), "old plan drawn over the new course");
+  const urls = [];
+  T.ctx.fetchImpl = (url) => { urls.push(url); return Promise.reject(new Error("down")); };
+  T.tick(6000);
+  T.D.checkCourse();
+  await flush();
+  ok(urls.indexOf("/api/course") >= 0 && urls.indexOf("/api/playbook/track") >= 0, "not both read at once: " + urls);
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];

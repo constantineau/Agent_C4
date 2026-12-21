@@ -106,5 +106,16 @@ test("Codex round 5: the GPS gone from raw (30+ min silent), other channels fres
   ok(DA.of(1000, false, DA.sensorsFor("eta", half, 0), { ms: 0, old: false, gone: false }).text === "no sensor data", "lon gone, lat there");
 });
 
+test("Codex round 7: a made-good ETA also stands on SOG and COG", () => {
+  ok(DA.etaExtra({ next_mark: { eta_basis: "made-good" } }).join() === "sog,cog", "made-good");
+  ok(DA.etaExtra({ next_mark: { eta_basis: "polar" } }).length === 0 && DA.etaExtra(null).length === 0, "polar / none");
+  const cond = { available: true, raw: { lat: { age_s: 1, state: "ok" }, lon: { age_s: 1, state: "ok" },
+    sog: { age_s: 9, state: "late" }, cog: { age_s: 1, state: "ok" } } };
+  const link = { ms: 0, old: false, gone: false };
+  ok(DA.of(1000, false, DA.sensorsFor("eta", cond, 0), link).state === "ok", "lat/lon only: ok");
+  const a = DA.of(1000, false, DA.sensorsFor("eta", cond, 0, DA.etaExtra({ next_mark: { eta_basis: "made-good" } })), link);
+  ok(a.state === "old" && a.why === "sensor" && a.text === "9 s old", "late SOG on a made-good ETA: " + JSON.stringify(a));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

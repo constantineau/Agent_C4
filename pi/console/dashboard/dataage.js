@@ -30,15 +30,22 @@
     return Math.round(m / 60) + " h";
   }
 
-  /* The channels' ages NOW for `key`, from a /conditions answer that is `condMs` old:
+  /* Time to Mark's ETA is also built on SOG and COG when the navigator says its basis is
+     "made-good" (no polar ETA yet): those channels are then required too (Codex round 7). */
+  function etaExtra(nav) {
+    const nm = nav && nav.next_mark;
+    return nm && nm.eta_basis === "made-good" ? ["sog", "cog"] : [];
+  }
+
+  /* The channels' ages NOW for `key` (plus `extra` channels), from a /conditions answer that is `condMs` old:
      [{ch, ms, state}]. The engine's age is from when it answered; the reading has aged by condMs
      since. A negative age (the Pi's clock a little ahead of the sensor's stamp) counts as 0.
      A required channel the answer leaves out is {ch, missing: true} (Codex round 5): the engine
      drops a channel from `raw` once it is over 30 min old (onboard_conditions RAW_CAP_S), and an
      answer with `available: false` has no channels at all. An answer with no `raw` at all (an
      engine from before #247) is not judged per channel. */
-  function sensorsFor(key, cond, condMs) {
-    const chans = TILE_CHANNELS[key] || [];
+  function sensorsFor(key, cond, condMs, extra) {
+    const chans = (TILE_CHANNELS[key] || []).concat(extra || []);
     if (!cond) return [];
     if (cond.available === false) return chans.map((ch) => ({ ch: ch, missing: true }));
     const raw = cond.raw;
@@ -84,7 +91,7 @@
       say: (state === "dead" ? "Sensor not sending. " : why === "sensor" ? "Sensor late. " : "No update. ") + t + " old." };
   }
 
-  const api = { of: of, sensorsFor: sensorsFor, short: short, TILE_CHANNELS: TILE_CHANNELS };
+  const api = { of: of, sensorsFor: sensorsFor, etaExtra: etaExtra, short: short, TILE_CHANNELS: TILE_CHANNELS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.C4DataAge = api;
 })(typeof window !== "undefined" ? window : this);
