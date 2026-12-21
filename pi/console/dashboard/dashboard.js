@@ -611,7 +611,13 @@
     if (key === "route") worst = App.rrAt ? now - App.rrAt : undefined;
     if (worst === undefined) return null;
     const condMs = liveAge("conditions", now);
-    return DA.of(worst, !!staleMs, DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs));
+    // a tile built on instrument channels is only as fresh as the /conditions answer it reads them
+    // from: held past its bar = old; dropped or never answered = old, "no sensor data" (Codex round 4)
+    const condLink = DA.TILE_CHANNELS[key]
+      ? { ms: condMs, gone: condMs === undefined || condMs === Infinity || !App.cond,
+          old: condMs !== undefined && condMs >= staleBar("conditions") }
+      : null;
+    return DA.of(worst, !!staleMs, DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs), condLink);
   }
   /* the age chip on a tile face: quiet while current, "40 s old" once not. `data-why` says which
      clock made it old (the link, or the engine calling a sensor late or dead). */
@@ -696,8 +702,28 @@
       const m = marks[nm.index];
       if (!m) return false;
       if (nm.name != null && m.name != null && nm.name !== m.name) return false;
+      if (!sameMarkSpot(nav.position, nm, m)) return false;   // a mark moved, same name (Codex round 4)
     }
     return true;
+  }
+  /* Is the course's mark where the navigator says the next mark is? /navigator sends no mark
+     position, but it sends our position and the range and bearing to the mark, both measured from
+     the same fix (vps/agent/app/navigator.py: haversine on R = 3440.065 nm, initial great-circle
+     bearing). The point they lead to is compared with the course's mark. The tolerance is what the
+     rounding allows: 10 m, + 0.005 nm (range to 0.01 nm), + range × sin 0.05° (bearing to 0.1°),
+     + 2 m (position to 5 decimals): 21 m at 1 nm, about 170 m at 100 nm. Anything missing: not judged. */
+  const R_NM = 3440.065;
+  function sameMarkSpot(pos, nm, m) {
+    const n = (v) => typeof v === "number" && isFinite(v);
+    if (!pos || !n(pos.lat) || !n(pos.lon) || !n(nm.distance_nm) || !n(nm.bearing_deg) || !n(m.lat) || !n(m.lon)) return true;
+    const d = nm.distance_nm / R_NM, b = nm.bearing_deg * D2R, p1 = pos.lat * D2R, l1 = pos.lon * D2R;
+    const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+    const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+    const dp = p2 - m.lat * D2R, dl = l2 - m.lon * D2R;
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(p2) * Math.cos(m.lat * D2R) * Math.sin(dl / 2) ** 2;
+    const gap = 2 * R_NM * Math.asin(Math.min(1, Math.sqrt(h)));
+    const tol = 10 / 1852 + 0.005 + nm.distance_nm * Math.sin(0.05 * D2R) + 2 / 1852;
+    return gap <= tol;
   }
   /* A course switch: the navigator moves at once, /course only on its 30 s read. Until they agree
      the chart draws no next-mark line, no laylines and no route (they would point at the wrong

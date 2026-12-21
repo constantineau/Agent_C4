@@ -44,11 +44,17 @@
        pollMs     ms since its oldest input was answered (Infinity: never / dropped; null: unknown)
        pollOld    true when the poll held the value past its bar (dashboard.js sets staleMs)
        sensors    sensorsFor(key, cond, condMs): the channels' ages now
+       condLink   for a tile built on instrument channels: the /conditions answer's own freshness,
+                  {ms, old, gone} (Codex round 4). Held past its bar = old; gone (dropped or never
+                  answered) = old, "no sensor data". Never ok while its sensors can't be read.
      → {state, why, ms, text, say} — `text` for the tile face, `say` for a screen reader */
-  function of(pollMs, pollOld, sensors) {
+  function of(pollMs, pollOld, sensors, condLink) {
     if (pollMs === Infinity) return { state: "none", why: "link", ms: Infinity, text: "no data", say: "No data." };
     const p = num(pollMs) ? Math.max(0, pollMs) : 0;
+    if (condLink && condLink.gone)
+      return { state: "old", why: "link", ms: p, text: "no sensor data", say: "No sensor data. Sensors not answering." };
     let ms = p, why = "link", state = pollOld ? "old" : "ok";
+    if (condLink && condLink.old) { state = "old"; if (num(condLink.ms) && condLink.ms > ms) ms = condLink.ms; }
     // A late or dead channel makes the tile old (or dead) whatever the other ages are: a 3 s late
     // GPS under a 6 s poll is still late. The age shown is the oldest of the tile's inputs; `why`
     // stays "link" when the link already held the value, else "sensor".

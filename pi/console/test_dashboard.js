@@ -342,6 +342,18 @@ test("#56 a sail-state read in flight during a tap does not undo the tap", async
 
 /* ---------------- #184-5 ---------------- */
 const COURSE = (names) => ({ available: true, marks: names.map((n, i) => ({ name: n, lat: 45 + i * 0.1, lon: -82 + i * 0.1 })) });
+/* the range and bearing the engine would send from nav.position to the course's next mark
+   (vps/agent/app/navigator.py: haversine R = 3440.065 nm, initial great-circle bearing, rounded) */
+function aim(nav, course) {
+  const m = course.marks[nav.next_mark.index], r = Math.PI / 180, p = nav.position;
+  const p1 = p.lat * r, p2 = m.lat * r, dl = (m.lon - p.lon) * r;
+  const h = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  const d = 3440.065 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  const b = (Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) / r + 360) % 360;
+  nav.next_mark.distance_nm = Math.round(d * 100) / 100;
+  nav.next_mark.bearing_deg = Math.round(b * 10) / 10;
+  return nav;
+}
 test("#184-5 the course map follows a course pushed mid-day", async () => {
   const T = load();
   T.ctx.fetchImpl = () => json(COURSE(["Start", "A", "Finish"]));
@@ -390,8 +402,8 @@ const LAY390 = { starboard_from_mark: 135, port_from_mark: 225,
 test("#390 the course map draws the fan, the plain and the current laylines into the next mark, with a legend", () => {
   const T = load();
   T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
-  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, leg: { type: "beat", laylines: LAY390 },
-    next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.App.nav = aim({ position: { lat: 45.0, lon: -81.95 }, leg: { type: "beat", laylines: LAY390 },
+    next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } }, T.D.App.courseMap);
   const h = T.D.courseMapHtml();
   ok((h.match(/ll-fan/g) || []).length === 2 && (h.match(/ll-plain/g) || []).length === 2 &&
      (h.match(/ll-ground/g) || []).length === 2, "laylines missing: " + h);
@@ -405,8 +417,8 @@ test("#390 the laylines across 180° draw the same as the course at 0°", () => 
     const w = (x) => ((x + 180) % 360 + 360) % 360 - 180;
     T.D.App.courseMap = { available: true, marks: [
       { name: "Start", lat: 10, lon: w(lon0 - 0.1) }, { name: "Top", lat: 10.15, lon: w(lon0 + 0.1) }] };
-    T.D.App.nav = { position: { lat: 10.05, lon: w(lon0 + 0.02) }, leg: { type: "beat", laylines: LAY390 },
-      next_mark: { index: 1, name: "Top", distance_nm: 6, bearing_deg: 40 } };
+    T.D.App.nav = aim({ position: { lat: 10.05, lon: w(lon0 + 0.02) }, leg: { type: "beat", laylines: LAY390 },
+      next_mark: { index: 1, name: "Top", distance_nm: 6, bearing_deg: 40 } }, T.D.App.courseMap);
     return T.D.courseMapHtml();
   };
   const at0 = draw(0), at180 = draw(180);
@@ -860,7 +872,7 @@ test("#391 the GPU's route line is read in full once per new route, never per po
     return Promise.reject(new Error("down"));
   };
   T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
-  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.App.nav = aim({ position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } }, T.D.App.courseMap);
   T.D.App.rr = RR391("j1"); T.D.App.rrAt = T.now();
   await T.D.syncRouteLine();
   ok(full === 1 && T.D.App.rrLine && T.D.App.rrLine.points.length === 3 && T.D.App.rrLine.by === "GPU", "first read: " + full);
@@ -928,8 +940,8 @@ test("Codex #552: navigator and course from different courses: no next-mark line
   const map = T.ctx.document.getElementById("rchMap");
   map.clientWidth = 360; map.clientHeight = 280;
   T.D.App.courseMap = Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "race-a" });
-  const navA = { route: "race-a", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 },
-    next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  const navA = aim({ route: "race-a", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 },
+    next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } }, T.D.App.courseMap);
   T.D.App.nav = navA;
   ok(T.D.courseMatches(T.D.App.courseMap, navA), "the same course judged different");
   T.D.App.rrLine = { id: "orin:j1", points: PTS391, by: "GPU", old: false, ageS: 10, at: T.now() };
@@ -961,6 +973,51 @@ test("Codex #552: navigator and course from different courses: no next-mark line
   T.D.checkCourse();
   ok(urls.filter((u) => u === "/api/course").length === 2, "no re-read after 5 s: " + urls);
 });
+test("Codex round 4: a mark moved under the same name, index, route and count is a different course", () => {
+  const T = load();
+  const c = Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "r" });
+  const nav = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 },
+    next_mark: { index: 1, name: "Top" } }, c);
+  ok(T.D.courseMatches(c, nav), "the same mark judged moved (" + nav.next_mark.distance_nm + " nm)");
+  // the course read still has Top where it was; the navigator already has it 100 m north
+  const moved = JSON.parse(JSON.stringify(c));
+  moved.marks[1].lat += 100 / 1852 / 60;
+  const navMoved = aim(JSON.parse(JSON.stringify(nav)), moved);
+  ok(!T.D.courseMatches(c, navMoved), "a 100 m move at " + navMoved.next_mark.distance_nm + " nm not seen");
+  // 10 nm off: the tolerance there is about 30 m
+  const far = JSON.parse(JSON.stringify(c)); far.marks[1].lat = 45.0 + 10 / 60; far.marks[1].lon = -81.95;
+  const navFar = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, far);
+  ok(T.D.courseMatches(far, navFar), "the same far mark judged moved");
+  const far2 = JSON.parse(JSON.stringify(far)); far2.marks[1].lat += 60 / 1852 / 60;
+  ok(!T.D.courseMatches(far, aim(JSON.parse(JSON.stringify(navFar)), far2)), "a 60 m move at 10 nm not seen");
+  // the layers go too
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  T.D.App.courseMap = c; T.D.App.nav = navMoved;
+  T.D.drawChart(true);
+  ok(/<svg/.test(map.innerHTML) && !/rc-tomark|ll-/.test(map.innerHTML), "lines drawn to the old mark");
+  // nothing to judge with (no range/bearing): not judged
+  ok(T.D.courseMatches(c, { route: "r", marks_total: 3, position: nav.position, next_mark: { index: 1, name: "Top" } }), "judged without a range");
+});
+test("Codex round 4: /conditions stops while /navigator answers: the position tile goes old, then 'no sensor data'", async () => {
+  const T = load();
+  const NAVP = { available: true, position: { lat: 45, lon: -82 }, next_mark: null };
+  pollAnswers(T, { conditions: COND391, navigator: NAVP });
+  await T.D.poll();
+  ok(T.D.tileDataAge("eta", 0).state === "ok", "both answering: " + JSON.stringify(T.D.tileDataAge("eta", 0)));
+  T.tick(10000);
+  pollAnswers(T, { navigator: NAVP });               // conditions silent, navigator fine
+  await T.D.poll();
+  const held = T.D.tileDataAge("eta", 0);
+  ok(held.state === "old" && held.why === "link" && /s old$/.test(held.text), "held conditions read: " + JSON.stringify(held));
+  const tile = T.D.tileEl("eta", T.D.App.data.tiles.eta, false);
+  ok(/class="t-age old" data-why="link"/.test(tile.innerHTML), "tile face: " + tile.innerHTML.slice(0, 200));
+  T.tick(25000);                                     // past HOLD_MS: the held conditions are dropped
+  await T.D.poll();
+  const gone = T.D.tileDataAge("eta", 0);
+  ok(gone.state === "old" && gone.text === "no sensor data", "dropped conditions: " + JSON.stringify(gone));
+  ok(T.D.tileDataAge("ais", 0) === null || T.D.tileDataAge("ais", 0).text !== "no sensor data", "a tile with no sensors judged on conditions");
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];
@@ -985,7 +1042,7 @@ test("#391 the chart panel draws the course, and the page is touched only when t
   const map = T.ctx.document.getElementById("rchMap");
   map.clientWidth = 360; map.clientHeight = 280;
   T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
-  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.App.nav = aim({ position: { lat: 45.0, lon: -81.95 }, leg: { laylines: LAY390 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } }, T.D.App.courseMap);
   T.D.drawChart(true);
   ok(/<svg class="rc-svg" viewBox="0 0 360 280"/.test(map.innerHTML) && /ll-ground/.test(map.innerHTML), "chart: " + String(map.innerHTML).slice(0, 200));
   ok(/With current/.test(T.ctx.document.getElementById("rchKey").innerHTML), "key");
@@ -1004,7 +1061,7 @@ test("#391 the chart is rebuilt at most once a second", () => {
   const map = T.ctx.document.getElementById("rchMap");
   map.clientWidth = 360; map.clientHeight = 280;
   T.D.App.courseMap = COURSE(["Start", "Top", "Finish"]);
-  T.D.App.nav = { position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } };
+  T.D.App.nav = aim({ position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top", distance_nm: 2, bearing_deg: 0 } }, T.D.App.courseMap);
   T.D.drawChart(true);
   T.D.App.nav = Object.assign({}, T.D.App.nav, { position: { lat: 45.01, lon: -81.95 } });
   map.innerHTML = "held";

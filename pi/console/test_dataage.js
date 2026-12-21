@@ -75,5 +75,19 @@ test("a dead channel shows the oldest age it has, not a smaller poll's", () => {
   ok(a.state === "dead" && a.text === "9 s old", JSON.stringify(a));
 });
 
+test("Codex round 4: the /conditions answer held past its bar makes a sensor tile old, never ok", () => {
+  // navigator 1 s old, the held conditions 30 s old, their channels were fresh when answered
+  const a = DA.of(1000, false, [{ ch: "lat", ms: 30500, state: "ok" }], { ms: 30000, old: true, gone: false });
+  ok(a.state === "old" && a.why === "link" && a.text === "31 s old", JSON.stringify(a));
+  const fresh = DA.of(1000, false, [{ ch: "lat", ms: 1500, state: "ok" }], { ms: 1000, old: false, gone: false });
+  ok(fresh.state === "ok", "a current conditions answer: " + JSON.stringify(fresh));
+});
+
+test("Codex round 4: no /conditions answer at all (dropped or never): old, 'no sensor data'", () => {
+  const a = DA.of(1000, false, [], { ms: Infinity, old: false, gone: true });
+  ok(a.state === "old" && a.why === "link" && a.text === "no sensor data" && /Sensors not answering/.test(a.say), JSON.stringify(a));
+  ok(DA.of(1000, false, []).state === "ok", "a tile with no sensor clock is not judged on conditions");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");
