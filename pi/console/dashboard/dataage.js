@@ -30,11 +30,13 @@
     return Math.round(m / 60) + " h";
   }
 
-  /* Time to Mark's ETA is also built on SOG and COG when the navigator says its basis is
-     "made-good" (no polar ETA yet): those channels are then required too (Codex round 7). */
+  /* Time to Mark's ETA stands on more than the GPS fix, per the basis the navigator reports
+     (Codex round 7): "made-good" = SOG and COG along the bearing; "polar" = the boat's polars at
+     the smoothed true wind, TWS and TWD (navigator._smoothed_wind; the angle comes from the
+     bearing and TWD, not TWA). Those channels are then required too. */
   function etaExtra(nav) {
-    const nm = nav && nav.next_mark;
-    return nm && nm.eta_basis === "made-good" ? ["sog", "cog"] : [];
+    const b = nav && nav.next_mark && nav.next_mark.eta_basis;
+    return b === "made-good" ? ["sog", "cog"] : b === "polar" ? ["tws", "twd"] : [];
   }
 
   /* The channels' ages NOW for `key` (plus `extra` channels), from a /conditions answer that is `condMs` old:

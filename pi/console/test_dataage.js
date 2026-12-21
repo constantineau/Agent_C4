@@ -108,13 +108,25 @@ test("Codex round 5: the GPS gone from raw (30+ min silent), other channels fres
 
 test("Codex round 7: a made-good ETA also stands on SOG and COG", () => {
   ok(DA.etaExtra({ next_mark: { eta_basis: "made-good" } }).join() === "sog,cog", "made-good");
-  ok(DA.etaExtra({ next_mark: { eta_basis: "polar" } }).length === 0 && DA.etaExtra(null).length === 0, "polar / none");
+  ok(DA.etaExtra({ next_mark: { eta_basis: "polar" } }).join() === "tws,twd", "polar");
+  ok(DA.etaExtra(null).length === 0 && DA.etaExtra({ next_mark: {} }).length === 0, "no basis");
   const cond = { available: true, raw: { lat: { age_s: 1, state: "ok" }, lon: { age_s: 1, state: "ok" },
     sog: { age_s: 9, state: "late" }, cog: { age_s: 1, state: "ok" } } };
   const link = { ms: 0, old: false, gone: false };
   ok(DA.of(1000, false, DA.sensorsFor("eta", cond, 0), link).state === "ok", "lat/lon only: ok");
   const a = DA.of(1000, false, DA.sensorsFor("eta", cond, 0, DA.etaExtra({ next_mark: { eta_basis: "made-good" } })), link);
   ok(a.state === "old" && a.why === "sensor" && a.text === "9 s old", "late SOG on a made-good ETA: " + JSON.stringify(a));
+});
+
+test("a polar ETA also stands on TWS and TWD: late wind makes Time to Mark old on polar, not on made-good", () => {
+  const cond = { available: true, raw: { lat: { age_s: 1, state: "ok" }, lon: { age_s: 1, state: "ok" },
+    sog: { age_s: 1, state: "ok" }, cog: { age_s: 1, state: "ok" },
+    tws: { age_s: 12, state: "late" }, twd: { age_s: 1, state: "ok" } } };
+  const link = { ms: 0, old: false, gone: false };
+  const at = (basis) => DA.of(1000, false, DA.sensorsFor("eta", cond, 0, DA.etaExtra({ next_mark: { eta_basis: basis } })), link);
+  const polar = at("polar");
+  ok(polar.state === "old" && polar.why === "sensor" && polar.text === "12 s old", "polar, late TWS: " + JSON.stringify(polar));
+  ok(at("made-good").state === "ok", "made-good judged on the wind: " + JSON.stringify(at("made-good")));
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

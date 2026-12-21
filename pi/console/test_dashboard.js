@@ -1047,7 +1047,8 @@ test("Codex round 5: GPS dropped from /conditions raw while the rest answer: Tim
 test("Codex round 7: Time to Mark on a made-good ETA goes old on a late SOG; the chart's position doesn't", async () => {
   const T = load();
   const cond = { available: true, raw: { lat: { value: 45, age_s: 1, state: "ok" }, lon: { value: -82, age_s: 1, state: "ok" },
-    sog: { value: 6, age_s: 9, state: "late" }, cog: { value: 40, age_s: 1, state: "ok" } } };
+    sog: { value: 6, age_s: 9, state: "late" }, cog: { value: 40, age_s: 1, state: "ok" },
+    tws: { value: 12, age_s: 1, state: "ok" }, twd: { value: 220, age_s: 1, state: "ok" } } };
   const nav = (basis) => ({ available: true, position: { lat: 45, lon: -82 }, next_mark: { index: 0, name: "A", eta_basis: basis } });
   pollAnswers(T, { conditions: cond, navigator: nav("made-good") });
   await T.D.poll();
