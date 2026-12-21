@@ -243,6 +243,13 @@ def _fit_and_change(crew, a_twa, tws, optimal, wrong, tossup_ok, boat_model, fam
         # Same rule as the Lab's sailplan._code0_band: off only when enabled is False, and a band
         # missing any limit is no band at all (never guess 0–180° / 99 kn).
         c0 = bm.get("code0") or {}
+        if c0.get("enabled") is not False and c0.get("polygon"):
+            # #544: a band read off the sail chart carries the Code 0 shape: judge the shape,
+            # never its bounding box (a triangle's box would say 110° / 20 kn is fine)
+            from shared import sail_chart as SC
+            fit = SC.code0_fit(c0, tws, a_twa)
+            if fit is not None:
+                return fit, (None if fit == "in_range" else optimal)
         if (c0.get("enabled") is False
                 or any(c0.get(k) is None for k in ("tws_max", "twa_min", "twa_max"))):
             return "no_model", None
