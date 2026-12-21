@@ -14,7 +14,9 @@
 (function (root) {
   "use strict";
 
-  /* the instrument channels behind each tile (only these tiles carry a sensor clock) */
+  /* the instrument channels behind each tile (only these tiles carry a sensor clock). Every one
+     listed is REQUIRED: the tile's number is built on all of them (wind: speed and direction;
+     sail: wind speed and angle; Time to Mark and the chart's position: the GPS fix, lat and lon). */
   const TILE_CHANNELS = { wind: ["tws", "twd"], sail: ["tws", "twa"], eta: ["lat", "lon"] };
 
   function num(v) { return typeof v === "number" && isFinite(v); }
@@ -30,14 +32,21 @@
 
   /* The channels' ages NOW for `key`, from a /conditions answer that is `condMs` old:
      [{ch, ms, state}]. The engine's age is from when it answered; the reading has aged by condMs
-     since. A negative age (the Pi's clock a little ahead of the sensor's stamp) counts as 0. */
+     since. A negative age (the Pi's clock a little ahead of the sensor's stamp) counts as 0.
+     A required channel the answer leaves out is {ch, missing: true} (Codex round 5): the engine
+     drops a channel from `raw` once it is over 30 min old (onboard_conditions RAW_CAP_S), and an
+     answer with `available: false` has no channels at all. An answer with no `raw` at all (an
+     engine from before #247) is not judged per channel. */
   function sensorsFor(key, cond, condMs) {
-    const raw = cond && cond.available !== false && cond.raw;
-    if (!raw) return [];
+    const chans = TILE_CHANNELS[key] || [];
+    if (!cond) return [];
+    if (cond.available === false) return chans.map((ch) => ({ ch: ch, missing: true }));
+    const raw = cond.raw;
+    if (!raw || typeof raw !== "object") return [];
     const since = num(condMs) ? Math.max(0, condMs) : 0;
-    return (TILE_CHANNELS[key] || []).map((ch) => raw[ch] && num(raw[ch].age_s)
-      ? { ch: ch, ms: Math.max(0, raw[ch].age_s) * 1000 + since, state: raw[ch].state } : null)
-      .filter(Boolean);
+    return chans.map((ch) => raw[ch] && num(raw[ch].age_s)
+      ? { ch: ch, ms: Math.max(0, raw[ch].age_s) * 1000 + since, state: raw[ch].state }
+      : { ch: ch, missing: true });
   }
 
   /* One tile's age.
@@ -53,6 +62,11 @@
     const p = num(pollMs) ? Math.max(0, pollMs) : 0;
     if (condLink && condLink.gone)
       return { state: "old", why: "link", ms: p, text: "no sensor data", say: "No sensor data. Sensors not answering." };
+    // a required channel the engine no longer lists (silent 30+ min, or none at all): no data from
+    // that sensor, whatever the others say
+    if ((sensors || []).some((x) => x.missing))
+      return { state: "old", why: "sensor", ms: p, text: "no sensor data",
+        say: "No sensor data. " + sensors.filter((x) => x.missing).map((x) => x.ch).join(", ") + " not sending." };
     let ms = p, why = "link", state = pollOld ? "old" : "ok";
     if (condLink && condLink.old) { state = "old"; if (num(condLink.ms) && condLink.ms > ms) ms = condLink.ms; }
     // A late or dead channel makes the tile old (or dead) whatever the other ages are: a 3 s late

@@ -42,7 +42,10 @@ test("sensor ages come from the engine's /conditions raw, aged by the poll since
   ok(s.length === 2 && s[0].ms === 3200 && s[1].ms === 27000 && s[1].state === "late", JSON.stringify(s));
   ok(DA.sensorsFor("sail", COND, 0).find((x) => x.ch === "twa").ms === 0, "negative engine age is 0");
   ok(DA.sensorsFor("ais", COND, 0).length === 0, "a tile with no channels has no sensor clock");
-  ok(DA.sensorsFor("wind", { available: false }, 0).length === 0 && DA.sensorsFor("wind", null, 0).length === 0, "no conditions");
+  ok(DA.sensorsFor("wind", null, 0).length === 0, "no answer: nothing to judge per channel");
+  ok(DA.sensorsFor("wind", { available: true, tws: 12 }, 0).length === 0, "an engine with no raw: not judged per channel");
+  const none = DA.sensorsFor("wind", { available: false }, 0);
+  ok(none.length === 2 && none.every((x) => x.missing), "available: false = every channel missing: " + JSON.stringify(none));
 });
 
 test("a late channel makes the tile old (why sensor), with the channel's age", () => {
@@ -87,6 +90,20 @@ test("Codex round 4: no /conditions answer at all (dropped or never): old, 'no s
   const a = DA.of(1000, false, [], { ms: Infinity, old: false, gone: true });
   ok(a.state === "old" && a.why === "link" && a.text === "no sensor data" && /Sensors not answering/.test(a.say), JSON.stringify(a));
   ok(DA.of(1000, false, []).state === "ok", "a tile with no sensor clock is not judged on conditions");
+});
+
+test("Codex round 5: the GPS gone from raw (30+ min silent), other channels fresh: position reads 'no sensor data'", () => {
+  const cond = { available: true, raw: { tws: { value: 12, age_s: 1, state: "ok" }, twd: { value: 220, age_s: 1, state: "ok" },
+    twa: { value: 40, age_s: 1, state: "ok" } } };                       // no lat, no lon
+  const s = DA.sensorsFor("eta", cond, 1000);
+  ok(s.length === 2 && s.every((x) => x.missing), "missing channels: " + JSON.stringify(s));
+  const a = DA.of(1000, false, s, { ms: 1000, old: false, gone: false });
+  ok(a.state === "old" && a.text === "no sensor data" && a.why === "sensor" && /lat, lon not sending/.test(a.say), JSON.stringify(a));
+  // the wind tile on the same answer is fine: its channels are there
+  ok(DA.of(1000, false, DA.sensorsFor("wind", cond, 1000), { ms: 1000, old: false, gone: false }).state === "ok", "wind tile judged on the GPS");
+  // one of two required channels gone is enough
+  const half = { available: true, raw: { lat: { value: 45, age_s: 1, state: "ok" } } };
+  ok(DA.of(1000, false, DA.sensorsFor("eta", half, 0), { ms: 0, old: false, gone: false }).text === "no sensor data", "lon gone, lat there");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

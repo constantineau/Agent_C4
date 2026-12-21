@@ -1033,6 +1033,17 @@ test("Codex round 4: /conditions stops while /navigator answers: the position ti
   ok(gone.state === "old" && gone.text === "no sensor data", "dropped conditions: " + JSON.stringify(gone));
   ok(T.D.tileDataAge("ais", 0) === null || T.D.tileDataAge("ais", 0).text !== "no sensor data", "a tile with no sensors judged on conditions");
 });
+test("Codex round 5: GPS dropped from /conditions raw while the rest answer: Time to Mark and the chart's position are never ok", async () => {
+  const T = load();
+  const COND_NO_GPS = { available: true, tws: 12, twd: 220, raw: { tws: { value: 12, age_s: 1, state: "ok" },
+    twd: { value: 220, age_s: 1, state: "ok" }, twa: { value: 40, age_s: 1, state: "ok" } } };
+  pollAnswers(T, { conditions: COND_NO_GPS, navigator: { available: true, position: { lat: 45, lon: -82 }, next_mark: null } });
+  await T.D.poll();
+  const eta = T.D.tileDataAge("eta", 0);
+  ok(eta.state === "old" && eta.text === "no sensor data", "eta: " + JSON.stringify(eta));
+  ok(/class="t-age old" data-why="sensor"[^>]*>⏱ no sensor data/.test(T.D.tileEl("eta", T.D.App.data.tiles.eta, false).innerHTML), "tile face");
+  ok(T.D.tileDataAge("wind", 0).state === "ok", "the wind tile, whose channels are fresh, went old");
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];
