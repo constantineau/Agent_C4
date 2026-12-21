@@ -103,7 +103,13 @@
     // padding: room for the mark names, and at the top (o.padTop) for whatever sits over the map
     // (the main chart's Leg / Course buttons) and at the foot for the scale bar
     const PAD = Math.max(28, Math.min(W, H) * 0.1);
-    const PT = Math.max(PAD, o.padTop || 0), PB = PAD + 14;
+    const PB = PAD + 14;
+    // the top pad only while it leaves most of the height to draw in: on a short map (portrait)
+    // the buttons sit over the corner instead of taking ~40% of it (Gemini on #552)
+    const want = Math.max(PAD, o.padTop || 0);
+    const PT = H - want - PB >= 0.6 * H ? want : PAD;
+    // too small to draw (the scale would go to ~0 and stack every mark on one point): say so
+    if (H - PT - PB < 40 || W - 2 * PAD < 40) return { empty: "Chart too small." };
     const s = Math.min((W - 2 * PAD) / spanX, (H - PT - PB) / spanY);
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
     const oy = PT + (H - PT - PB) / 2;

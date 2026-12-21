@@ -21,6 +21,8 @@ export const DEVICES = {
   "pro11-landscape": devices["iPad Pro 11 landscape"],
   "air-portrait": air,
   "air-landscape": flip(air),
+  // the 12.9" / 13" Pro, landscape only: the widest screen, where the side column (26vw) is widest
+  "pro13-landscape": { ...devices["iPad Pro 11 landscape"], viewport: { width: 1366, height: 1024 } },
 };
 
 // The tiles a race console must always show (the rest are probed when present).

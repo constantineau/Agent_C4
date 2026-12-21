@@ -97,6 +97,17 @@ test("Codex #552: Course view holds a route that detours outside the marks (neve
   ok(RC.build(base({ W: W, H: H })).scale > b.scale, "the frame did not grow for the route");
 });
 
+test("Gemini #552: a map too short to draw says so; a short map drops the button pad first", () => {
+  ok(RC.build(base({ W: 360, H: 90, padTop: 56 })).empty === "Chart too small.", "90 px tall drew");
+  ok(RC.build(base({ W: 60, H: 300 })).empty === "Chart too small.", "60 px wide drew");
+  const short = RC.build(base({ W: 420, H: 170, padTop: 56 }));
+  ok(short.empty === null, "a 170 px map should still draw");
+  const tall = RC.build(base({ W: 420, H: 600, padTop: 56 }));
+  const top = (b) => Math.min(...[...b.svg.matchAll(/class="rc-mark" cx="[\d.-]+" cy="([\d.-]+)"/g)].map((m) => +m[1]));
+  ok(top(tall) >= 56, "a tall map keeps marks clear of the buttons: " + top(tall));
+  ok(top(short) < 56, "a short map still reserved the button pad: " + top(short));
+});
+
 test("a next-mark index past the course draws no leg and does not throw (#184-5)", () => {
   const b = RC.build(base({ nav: Object.assign({}, NAV, { next_mark: { index: 9, name: "Mark 10", distance_nm: 3, bearing_deg: 90 } }) }));
   ok(b.empty === null && !/rc-next/.test(b.svg) && !/ll-/.test(b.svg), "drew a next mark that isn't there");

@@ -15,10 +15,10 @@ version from `package.json`), so the host needs no WebKit libraries. The first r
 `node_modules/` (gitignored), and reinstalls it whenever its playwright is not the pinned version. The repo and the timeline are mounted read only; the page may not
 send anything but GET. Each run takes about 4 minutes.
 
-**What it walks:** 4 iPad profiles (Pro 11 and Air 10.9", portrait and landscape, touch) ×
+**What it walks:** 5 iPad profiles (Pro 11 and Air 10.9", portrait and landscape; Pro 13" landscape at 1366; touch) ×
 3 race moments (3 %, 50 % and 97 % through the timeline) × 7 screens (the tile grid, the
 detail slide-over of WIND, DATA and ETA, and the sail chart opened from the sails bar's CHART
-button, then the race chart beside the tiles with a route, in day and in night) = 84 screenshots.
+button, then the race chart beside the tiles with a route, in day and in night) = 105 screenshots.
 The timeline has no sail chart, so the check adds a made-up locked one (`SAIL_CHART` in
 `src/cli.mjs`) to the frame for that screen only. It has no Re-route now result and no measured
 current either, so the two chart screens add a made-up GPU route and current (`routeExtras` in
