@@ -290,7 +290,9 @@ def test_deploy_carries_the_locked_chart_not_the_draft(lab, monkeypatch):
     assert boat_profile.validate(p["boat"])[0] == [] and boat_profile.shape_errors(p["boat"]) == []
     assert not any("chart" in x.lower() for x in problems if "Sail" in x)
     p, _ = OA.build({"race_id": "r1"}, "c", now=1)                          # nothing locked
-    assert "sail_chart" not in p["boat"]
+    # no playbook, no lock: the current chart (v2) goes, frozen now and labelled unlocked (#544)
+    assert p["boat"]["sail_chart"]["version"] == 2
+    assert p["boat"]["sail_chart"]["locked"]["unlocked"] is True
     assert stored("sr33")["sail_chart"]["version"] == 2                     # the draft stays put
 
 

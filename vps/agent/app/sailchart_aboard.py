@@ -26,6 +26,7 @@ from . import boatlib, datasource, matcher, onboard_conditions
 
 WINDOW_S = 30.0
 NO_CHART = "No sail chart aboard."
+NO_CALL = "No sail call here."
 TWS_PATH = "environment.wind.speedTrue"
 TWA_PATH = "environment.wind.angleTrueWater"
 MS_TO_KN = 1.943844
@@ -84,6 +85,22 @@ def smooth_wind(now=None, window=WINDOW_S):
     return out_tws, out_twa, None
 
 
+def advice_wind(live_twa=None, now=None):
+    """(tws kn, twa signed deg) for GET /sail when a chart is aboard (#544): the SAME averaged wind
+    /sail/chart shows (`smooth_wind`), on the live wind's tack (the average folds port and
+    starboard together). None with no chart aboard, or no live wind: /sail keeps its own read."""
+    if locked_chart() is None:
+        return None
+    tws, twa, _note = smooth_wind(now)
+    if tws is None or twa is None:
+        return None
+    try:
+        port = live_twa is not None and units.signed_twa(float(live_twa)) < 0
+    except (TypeError, ValueError):
+        port = False
+    return tws, (-twa if port else twa)
+
+
 def _flying():
     st = matcher.get_sail_state() or {}
     fly = st.get("flying")
@@ -107,4 +124,47 @@ def get(now=None):
             "chart": {"version": chart.get("version"), "sails": chart.get("sails"),
                       "locked": chart.get("locked")},
             "label": label(chart), "wind": wind, "flying": flying,
-            "advice": SC.advice(chart, tws, twa, flying)}
+            "advice": _advice(chart, tws, twa, flying)}
+
+
+def _advice(chart, tws, twa, flying):
+    """The chart view's advice, on the SAME decision as GET /sail (#544, Codex on #550): sails
+    out of service are left out, and the call, the change and the line for the sail up are
+    /sail's (the router's speed + hold rule), so the tile and the chart view never disagree.
+    A second set sail the chart puts out of range (A3 up with a jib out of range) keeps the
+    chart's own amber line. Without a /sail answer: the chart's own advice."""
+    from . import sails
+    gone = sails._out_of_service()
+    view = dict(chart, sails=[s for s in chart.get("sails") or []
+                              if str(s.get("name")).upper() not in gone])
+    adv = SC.advice(view, tws, twa, [f for f in flying if f.upper() not in gone])
+    if adv is None:
+        # every charted sail is out of service: nothing to call (Codex on #550)
+        adv = {"line": NO_CALL, "level": "none", "allowed": [], "lit": [], "set": None,
+               "out": [], "in_range": None, "overlap": False, "up": None, "down": None}
+    if tws is None or twa is None:
+        return adv
+    hoisted = (matcher.get_sail_state() or {}).get("hoisted") or (flying[0] if flying else None)
+    try:
+        from . import deviation
+        bm = (deviation._load_playbook() or {}).get("boat_model")
+        v = sails.get_sail_advice(tws, twa, hoisted, boat_model=bm)
+    except Exception:  # noqa: BLE001 — no /sail answer: the chart's own words
+        return adv
+    if not v.get("available") or v.get("source") != "chart":
+        return adv
+    crew = (v.get("crew_sail") or "").upper()
+    others_out = [n for n in adv.get("out") or [] if n.upper() != crew]
+    if others_out and not v.get("change_to"):
+        return adv
+    to = v.get("change_to")
+    adv = dict(adv, line=v.get("recommendation") or adv["line"], call=v.get("optimal_sail"),
+               change_to=to)
+    if to:
+        adv.update(level="warn", in_range=False)
+    elif crew and v.get("fit") == "in_range":
+        adv.update(level="ok", in_range=True)
+    else:
+        # no change call: never amber (/sail says nothing to change)
+        adv.update(level="ok" if v.get("optimal_sail") else "none", in_range=None)
+    return adv

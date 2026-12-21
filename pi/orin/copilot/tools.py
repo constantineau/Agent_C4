@@ -77,8 +77,9 @@ TOOL_SPECS = [
         "function": {
             "name": "get_sail_advice",
             "description": (
-                "The optimal sail for the live TWS/TWA against the boat's sail crossovers, plus "
-                "whether the sail actually hoisted is right and any imminent peel."
+                "The optimal sail for the live TWS/TWA on the boat's sail chart (its polar where "
+                "no chart is aboard), plus whether the sail actually hoisted is right and any "
+                "imminent peel."
             ),
             "parameters": {"type": "object", "properties": {}},
         },

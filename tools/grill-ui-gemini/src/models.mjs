@@ -111,15 +111,16 @@ export class CostMeter {
 export async function budgetedCall(meter, model, kind, args, { estInput, minOut, maxOut, reserveUsd = 0 }) {
   // The real input size from the API (free), not the guess: a guess that runs short let a
   // $0.02 cap reach $0.027. If counting fails, no paid call is made: a guess can't bound the
-  // input. Only the fake model, which costs nothing, goes on the guess.
+  // input. Only the fake model, which costs nothing, goes on the guess. A failed count throws
+  // with its reason (no token, no network), so it isn't reported as "cost cap reached".
   let input = estInput;
   let headroom = 2;
   if (model.countInput) {
     try {
       input = await model.countInput(args);
       headroom = 1.05;
-    } catch {
-      return null;
+    } catch (e) {
+      throw new Error(`token count failed, no call made: ${e?.message ?? e}`);
     }
   }
   const priced = model.model ?? meter.model;
@@ -154,16 +155,33 @@ const mediaLevel = (r) => ({ level: `MEDIA_RESOLUTION_${r.toUpperCase()}` });
  * as JSON. Stateless (store: false): each screen is its own call, so cost per screen is flat.
  */
 export class GeminiModel {
-  constructor({ apiKey, model, thinking = "low", resolution = "high" }) {
+  /**
+   * `apiKey` for the Developer API, or `vertex` ({project, location, token()}) for Vertex AI.
+   * A Vertex token's remaining life isn't known here (gcloud may hand back a cached one near
+   * its end), so with Vertex the client is rebuilt with gcloud's current token on every call.
+   * A run makes tens of calls, so the extra gcloud runs cost nothing that matters.
+   */
+  constructor({ apiKey, vertex = null, model, thinking = "low", resolution = "high" }) {
     this.model = model;
     this.thinking = thinking;
     this.resolution = resolution;
     this.apiKey = apiKey;
+    this.vertex = vertex;
   }
   async client() {
-    if (!this._client) {
+    if (!this._client || this.vertex) {
       const { GoogleGenAI } = await import("@google/genai");
-      this._client = new GoogleGenAI({ apiKey: this.apiKey });
+      if (this.vertex) {
+        const { OAuth2Client } = await import("google-auth-library");
+        const auth = new OAuth2Client();
+        auth.setCredentials({ access_token: this.vertex.token() });
+        this._client = new GoogleGenAI({
+          vertexai: true, project: this.vertex.project, location: this.vertex.location,
+          googleAuthOptions: { authClient: auth },
+        });
+      } else {
+        this._client = new GoogleGenAI({ apiKey: this.apiKey });
+      }
     }
     return this._client;
   }

@@ -92,6 +92,22 @@ def build_chart(definition, course_id, boat, open_water=False, source=None):
     return out, None
 
 
+def _carried_sail_settings(boat, bundle, chart):
+    """The jib change-downs and Code 0 band the Deploy push carries (#544) → {jib_crossovers,
+    code0}. A chart going aboard: read off it. A frozen playbook that carries none: its own
+    frozen `boat_model` values (what its routes used). No playbook: the boat's own chart's
+    (boats.chart_sail_settings), else its stored values."""
+    if chart is None and isinstance(bundle, dict):
+        bm = bundle.get("boat_model")
+        if isinstance(bm, dict) and ("jib_crossovers" in bm or "code0" in bm):
+            return {"jib_crossovers": list(bm.get("jib_crossovers") or []),
+                    "code0": dict(bm.get("code0") or {})}
+        b = boat or {}
+        return {"jib_crossovers": list(b.get("jib_crossovers") or []),
+                "code0": dict(b.get("code0") or {})}
+    return boats.chart_sail_settings(boat, chart)
+
+
 def build(definition, course_id, now=None, bundle=None):
     """The Deploy payload → (payload, problems). `problems` lists what's missing (empty when the
     chart and the profile are both in it). A missing part is sent as null, never left out: the
@@ -136,11 +152,31 @@ def build(definition, course_id, now=None, bundle=None):
         polar = None
     if boat is not None:
         # the sail chart aboard is the one the playbook froze (#501: the race's lock, else the
-        # boat's chart as it was then), or without a playbook the race's lock; never the Lab's
-        # working draft as it is now
+        # boat's chart as it was then), or without a playbook the race's lock; with neither,
+        # the boat's current chart frozen now (sailchart.playbook_chart's rule, #544): the boat
+        # then routes and advises on the chart its bands are read off
         from . import sailchart
         locked, why = sailchart.carried_chart(bundle, definition, bid)
-        boat = {k: v for k, v in boat.items() if k != "sail_chart"}
+        if locked is None and bundle is None:
+            from shared import chart_route as CR, sail_chart as SC
+            # the chart the boat has saved (never seeded here: a Deploy writes nothing)
+            cur = CR.routable(boat.get("sail_chart"), bid)
+            if cur is not None:
+                # stamped with the chart's own save time, not the push's: Deploying an unchanged
+                # chart again sends the same profile (same version)
+                d = definition or {}
+                locked = SC.frozen_copy(cur, d.get("race_id"), d.get("name"),
+                                        int(cur.get("updated_at") or 0), bid)
+        # #544: the jib change-downs and Code 0 band aboard, in the same keys the boat reads:
+        # read off the chart that goes aboard; a frozen playbook carrying no chart: the ones it
+        # froze (the boat re-routes as the plan was built, never on today's chart); no playbook:
+        # the boat's own chart's
+        ss = _carried_sail_settings(boat, bundle, locked)
+        boat = {k: v for k, v in boat.items() if k not in ("sail_chart", "jib_crossovers", "code0")}
+        if ss["jib_crossovers"]:
+            boat["jib_crossovers"] = ss["jib_crossovers"]
+        if ss["code0"]:
+            boat["code0"] = ss["code0"]
         if locked:
             boat["sail_chart"] = locked
         if why:

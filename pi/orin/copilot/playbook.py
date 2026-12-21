@@ -55,6 +55,64 @@ def _jib_band_text(j) -> str:
     return sail
 
 
+CHART_MAX_CHARS = 700        # the chart's line in the system prompt (the GPU's context is 6144)
+_CHART_MEMO = {}
+
+
+def _sail_chart_mod():
+    try:
+        from shared import sail_chart
+    except ImportError:              # systemd runs `python -m copilot.serve` from pi/orin
+        import sys
+        sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
+        from shared import sail_chart
+    return sail_chart
+
+
+def _rng(lo, hi):
+    """'12–20' (whole kn / degrees: the line stays short, the engine has the exact shapes)."""
+    return f"{round(lo):d}–{round(hi):d}"
+
+
+def chart_text(chart, max_chars=CHART_MAX_CHARS) -> str | None:
+    """The playbook's frozen sail chart (#501, #544) in one compact line for the prompt, or None
+    when there is none (a bundle from before the chart, or a broken one):
+
+        Sail chart (Locked for Race 1 (v5)), TWS kn / TWA°: J1 0–14/30–100; J2 12–20/30–100.
+        Overlaps (the fastest on its own polar wins): J1+J2.
+
+    Each sail's range is its shape's bounding box, in whole numbers. Cut at `max_chars` (the
+    GPU's context)."""
+    if not isinstance(chart, dict) or not chart.get("sails"):
+        return None
+    SC = _sail_chart_mod()
+    if SC.errors(chart):
+        return None
+    key = json.dumps(chart, sort_keys=True, separators=(",", ":"))
+    if key in _CHART_MEMO:
+        return _CHART_MEMO[key]
+    parts = []
+    for sl in chart["sails"]:
+        r = SC.ranges(sl)
+        parts.append(f"{sl['name']} {_rng(r['tws_min'], r['tws_max'])}/"
+                     f"{_rng(r['twa_min'], r['twa_max'])}")
+    pairs = []
+    names = [sl["name"] for sl in chart["sails"]]
+    for i, n in enumerate(names):
+        for o in SC.overlaps(chart, n, twa_step=5.0, tws_step=1.0):
+            if names.index(o) > i:
+                pairs.append(f"{n}+{o}")
+    text = (f"Sail chart ({SC.chart_label(chart)}), TWS kn / TWA°: " + "; ".join(parts) + ".")
+    if pairs:
+        text += " Overlaps (the fastest on its own polar wins): " + "; ".join(pairs) + "."
+    if len(text) > max_chars:
+        text = text[:max_chars - 1].rstrip() + "…"
+    if len(_CHART_MEMO) > 8:
+        _CHART_MEMO.clear()
+    _CHART_MEMO[key] = text
+    return text
+
+
 class Playbook:
     """A loaded (or empty) playbook bundle. `loaded` is False when no homework is aboard."""
 
@@ -80,6 +138,14 @@ class Playbook:
         """The reviewed boat sail/draft model the Lab froze in (polars source + per-TWS sail
         crossovers + draft) — the per-leg sail plans rest on this."""
         return self.data.get("boat_model", {}) or {}
+
+    def sail_chart_text(self) -> str | None:
+        """The frozen sail chart the playbook routed on, in one compact line, or None (a bundle
+        from before #501 carries none: the old crossover text stays)."""
+        try:
+            return chart_text(self.data.get("sail_chart"))
+        except Exception:  # noqa: BLE001 — a chart we can't read is no chart: the old text
+            return None
 
     @staticmethod
     def _sail_plan_text(v) -> str:
@@ -109,14 +175,21 @@ class Playbook:
                  "to. Match the live facts against each variant's conditions (its 'flips when' "
                  "trigger); name the variant whose conditions look met. Never author a new one."]
         bm = self.boat_model
-        if bm.get("sail_inventory"):
+        chart = self.sail_chart_text()
+        if bm.get("sail_inventory") and chart:
+            # #544: the chart the playbook routed on calls the sails, not the old crossover table
+            lines.append(f"Boat sail model: inventory {', '.join(bm['sail_inventory'])}, draft "
+                         f"{bm.get('draft_ft', '?')} ft — sail calls come from this frozen sail "
+                         "chart + the engine's live TWS/TWA, not invented. " + chart)
+        elif bm.get("sail_inventory"):
             jib = "; ".join(_jib_band_text(j) for j in bm.get("jib_crossovers", []))
             lines.append(f"Boat sail model: inventory {', '.join(bm['sail_inventory'])}, draft "
                          f"{bm.get('draft_ft', '?')} ft — sail calls come from this frozen crossover "
                          "table + the engine's live TWS/TWA, not invented."
                          + (f" Upwind jib by wind: {jib}." if jib else ""))
+        if bm.get("sail_inventory"):
             c0 = bm.get("code0") or {}
-            if c0 and c0.get("enabled", True) and c0.get("tws_max") is not None:
+            if not chart and c0 and c0.get("enabled", True) and c0.get("tws_max") is not None:
                 lines.append(f"Code 0 (light-air reacher): fly it under ~{c0['tws_max']:g} kn at "
                              f"TWA {c0.get('twa_min', '?'):g}–{c0.get('twa_max', '?'):g}° — it takes "
                              "the jib's slot in that band (crew band, not from the cert).")

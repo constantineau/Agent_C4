@@ -116,7 +116,8 @@ def _sail_window_lines(snap, pb):
         reef = f" + reef {st['reef'][1:]}" if st.get("reef") else ""
         lines.append("Flying: " + "+".join(flying) + reef + ".")
     if sail.get("available", True) and sail.get("wrong_sail") and sail.get("optimal_sail"):
-        lines.append(f"Crossover says {sail['optimal_sail']} is the sail now.")
+        who = "Chart" if sail.get("source") == "chart" else "Crossover"
+        lines.append(f"{who} says {sail['optimal_sail']} is the sail now.")
     nx = sail.get("next_xover") or sail.get("next_crossover")
     if isinstance(nx, dict) and (nx.get("to_sail") or nx.get("sail")):
         to = nx.get("to_sail") or nx.get("sail")
