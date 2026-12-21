@@ -37,6 +37,13 @@ from shared import sail_vocab
 from shared import chart_route as CR
 from shared import sail_chart as SC
 from shared import race_def
+from shared.windphrase import agree_word
+
+# What the model writes is read by the crew (jargon pass): the Lab's own plain words, in its text too.
+PLAIN_WORDS_PROMPT = ("PLAIN WORDS: the crew reads this. Say 'race plan', not 'playbook'; 'what-if', not "
+               "'play'; 'locked', not 'frozen'; 'forecasts agree' (high / some / low), not "
+               "'confidence' or a 0-1 number; 'forecast', not 'scenario' or 'model'. Never print a "
+               "field name.")
 from . import forecast_ref
 from . import jobs
 from . import llm as lab_llm
@@ -135,7 +142,7 @@ def _deterministic_synthesis(playbook: dict, definition, course_id):
     syn = {}
     for v in variants:
         side, label = v["side"], v["label"]
-        models = ", ".join(m.upper() for m in v.get("supported_by", [])) or "the blended field"
+        models = ", ".join(m.upper() for m in v.get("supported_by", [])) or "the mixed forecast"
         share = int(round((v.get("share") or 0) * 100))
         hrs = v.get("total_hours")
         rng = v.get("hours_range")
@@ -143,12 +150,12 @@ def _deterministic_synthesis(playbook: dict, definition, course_id):
         if best_h is not None and hrs is not None:
             cost = round((hrs - best_h) * 60)
         syn[side] = {
-            "summary": f"{label}: {models} back it ({share}% of scenarios), ~{hrs} h.",
-            "rationale": (f"{models} favor committing {side} off the line. Representative route "
-                          f"~{hrs} h" + (f" (scenario spread {rng[0]}–{rng[1]} h)" if rng else "")
-                          + f", route confidence {v.get('route_confidence')}."),
+            "summary": f"{label}: {models} back it ({share}% of forecasts), ~{hrs} h.",
+            "rationale": (f"{models} favor committing {side} off the line. Typical route "
+                          f"~{hrs} h" + (f" (forecasts range {rng[0]}–{rng[1]} h)" if rng else "")
+                          + f", forecasts agree: {agree_word(v.get('route_confidence'))}."),
             "tradeoffs": (f"If you commit {side} and the wind ends up favoring the {_OPP[side]}, you "
-                          f"give up roughly the {round(spread)} min decision spread across the side "
+                          f"give up roughly {round(spread)} min, the gap between the side "
                           "options." if spread else
                           f"Low stakes here — the side options finish within a few minutes; commit "
                           f"{side} for the cleaner lane."),
@@ -218,6 +225,7 @@ def _opus_synthesis(playbook: dict, definition, course_id, race_name):
         "Then pick `recommended` (the default to start on — normally the highest-agreement variant) "
         "and build a `decision_tree`: an ordered list the crew follows from the gun — the start "
         "default, then observe→switch branches. Be specific, concise, no preamble.\n"
+        + PLAIN_WORDS_PROMPT + "\n"
         f"Return STRICT JSON only, no markdown, with keys: headline (str), recommended (one of "
         f"{ids}), variants (object keyed by the variant id, each {{summary,rationale,tradeoffs,"
         "what_flips_it}}), decision_tree (list of {observe,action,variant}). variant ids in "
@@ -252,10 +260,11 @@ def _opus_synthesis(playbook: dict, definition, course_id, race_name):
 
 # ---------------------------------------------------------------------------- bundle assembly
 
-def _sail_cfg(b):
-    """Boat `b`'s sail config for the sail plan: Code 0 band, reefs, its sail words (#305)."""
+def _sail_cfg(b, code0=None):
+    """Boat `b`'s sail config for the sail plan: Code 0 band (`code0`: the sail chart's, #544),
+    reefs, its sail words (#305)."""
     from . import boats
-    return dict({"code0": b.get("code0") or {}, "main_reefs": b.get("main_reefs") or {}},
+    return dict({"code0": code0 or {}, "main_reefs": b.get("main_reefs") or {}},
                 **{k: v for k, v in (boats.sail_config(b) or {}).items()
                    if k in ("sail_families", "code0_sail")})
 
@@ -267,9 +276,15 @@ def _boat_model(boat=None, boat_polar=None, sail_chart=None):
     a boat with no crossover table freezes no sail zones, never another boat's.
     With a `sail_chart` (the one the playbook routed on, #501) the sail zones and overlaps are the
     chart's (shared/sail_chart.to_crossovers, on the polar's TWS rows), not the old crossover
-    table's, and `sail_zones_from` names the chart."""
+    table's, and `sail_zones_from` names the chart.
+    The jib change-downs and the Code 0 band are the chart's too (#544, boats.chart_sail_settings:
+    the same keys and shape the boat reads, filled from the chart); a boat with no chart freezes
+    the values on its profile."""
+    from . import boats
     b = boat or {}
     xo = sailplan.of(boat_polar)
+    ss = boats.chart_sail_settings(b, sail_chart)
+    jibs, cfg = ss["jib_crossovers"], _sail_cfg(b, ss["code0"])
     sm = sailplan.model(xo)
     draft_m = b.get("draft_m")
     out = {
@@ -284,17 +299,17 @@ def _boat_model(boat=None, boat_polar=None, sail_chart=None):
         "sail_families": b.get("sail_families") or {},   # names whose shorthand doesn't say (#305)
         "sail_names": sm.get("sail_names", {}),
         # per-TWS×TWA zones with the upwind jib specialised to J1/J2/J3 by this boat's change-downs
-        "crossovers": sailplan.crossovers_specialized(
-            b.get("jib_crossovers") or [], _sail_cfg(b), xo=xo),
+        "crossovers": sailplan.crossovers_specialized(jibs, cfg, xo=xo),
         # per-TWS toss-up bands (two sails within ~2% of target — the near-ties the zones can't show)
-        "overlaps": sailplan.overlaps_specialized(b.get("jib_crossovers") or [], xo=xo,
-                                                  sail_config=_sail_cfg(b)),
-        "jib_crossovers": b.get("jib_crossovers", []),  # J1/J2/J3 by TWS (crew/sailmaker, not cert)
-        # Code 0 band + main reef points — crew config the cert can't express (label overlays);
-        # frozen so the copilot's sail-configuration calls are grounded in the reviewed model
-        "code0": b.get("code0") or {},
+        "overlaps": sailplan.overlaps_specialized(jibs, xo=xo, sail_config=cfg),
+        "jib_crossovers": jibs,         # J1/J2/J3 by TWS: each jib shape's TWS range on the chart
+        # Code 0 band (the chart's Code 0 shape) + main reef points (crew thresholds, no chart
+        # equivalent); frozen so the boat's sail fit and calls read the model the plan used
+        "code0": ss["code0"],
         "main_reefs": b.get("main_reefs") or {},
     }
+    if ss["from"]:
+        out["sail_settings_from"] = ss["from"]       # which chart the bands were read off
     chart = CR.routable(sail_chart, b.get("boat_id"))
     if chart:
         cx = SC.to_crossovers(chart, tws_buckets=(xo or {}).get("tws_buckets") or None)
@@ -616,6 +631,7 @@ def _play_synthesis(plays_in, corridor, profile, race_name):
         "scenario has passed / reversed — hand back to the nominal). WIND LANGUAGE: never "
         "'veer'/'back' — say RIGHT/LEFT with degrees (baseline → new). Do NOT invent numbers "
         "beyond the provided params/divergences.\n"
+        + PLAIN_WORDS_PROMPT + "\n"
         f"Course context: corridor verdict = {corridor.get('verdict')} ({corridor.get('note')}); "
         f"point-of-sail profile = {profile}.\n"
         "Return STRICT JSON only: an object keyed by play id, each value "
@@ -712,6 +728,14 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
             # #540: the leg's own angle, not a representative one (a 95° leg isn't a 100° one),
             # held inside the sails' rated span as the router's leg sail is (a dead beat or run)
             twa = _sailable_twa(SP, leg["twa"])
+        # #544 (Codex on #562): the leg's `sail` is the one the route flies (a held J2 can sit
+        # where the chart calls J1); it stays the play's hoisted sail and its words. Boundaries
+        # are scanned from the CHART's call at the forecast wind (`base`): a crossover is where
+        # that call changes to a sail other than the one flown, never "the held sail differs
+        # from the chart 1 kn away". An older leg with no angle of its own scans from its sail.
+        base = sail
+        if chart and isinstance(leg.get("twa"), (int, float)):
+            base = call(w, twa) or sail
         for step, direction in ((1, "over"), (-1, "under")):
             s2, thr = None, None
             for dw in range(1, 8):          # scan for the crossover boundary from the leg's TWS
@@ -719,7 +743,7 @@ def _sail_guidance_plays(consensus, jib_crossovers, sail_config=None, boat_polar
                 if w2 < 3:
                     break
                 cand = call(w2, twa)
-                if cand and cand != sail:
+                if cand and cand != base and cand != sail:
                     s2, thr = cand, round(w2, 1)
                     break
             if not s2:
@@ -921,6 +945,12 @@ def synthesize(definition, course_id, start_epoch, models, ensemble_members=0, t
     # the routes and the copy the bundle freezes are the same chart
     sail_chart = _playbook_sail_chart(definition, boat)
     boat_model = _boat_model(boat, boat_polar, sail_chart)
+    # #544: the jib change-downs and Code 0 band every route below labels with are that chart's
+    # (the same ones the bundle freezes), not whatever the caller read off the boat
+    if sail_chart is not None:
+        ss = _boats.chart_sail_settings(boat, sail_chart)
+        jib_crossovers = ss["jib_crossovers"]
+        sail_config = dict(sail_config or {}, code0=ss["code0"])
     with _optm.boat_costs(_boats.tack_cost_s(boat), _boats.peel_cost_s(boat),
                           _boats.peel_hold_tol(boat)), \
             _optm.boat_limits(_boats.route_limits(boat)), \

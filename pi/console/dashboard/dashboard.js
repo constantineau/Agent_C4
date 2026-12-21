@@ -238,7 +238,7 @@
         ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m, est.", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
         charge:  { status: "ok", value: '72<div class="t-val2">Stbd on</div>', energy: 72, level: "fresh", sub: "change 1.8h → Port · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1.8 h.", consider: "Driver fresh — no rotation needed. Next watch change 1.8h out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
         data:    { status: "ok", value: "5", sub: "5 sources live · 2 on backup", why: "5 sensor groups reporting. All sensor checks pass.", consider: "Instruments agree. Safe to use.", clears: "—", based: ["5 sources", "checks: all pass"], conf: "high" },
-        bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h · ~42 h to 11.0 V", why: "Battery 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Battery healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
+        bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h", why: "Battery 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Battery healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
       },
       // the two SYSTEMS endpoints behind the DATA chip and the BANK tile, in their healthy shape
       power: { available: true, status: "ok", volts: 12.68, volts_decided: 12.69, volts_last: 12.66,
@@ -1106,19 +1106,22 @@
         when = "change now";
         st = "act";
       } else {
-        const cur = s.hoisted_sail || s.optimal_sail;
+        // with a sail chart aboard (#544) the zones are the chart's, in the boat's sail names, and
+        // a sail the chart also allows there (`ok`) is no change
+        const cur = (s.source === "chart" && crew) ? crew : (s.hoisted_sail || s.optimal_sail);
+        const fine = (x) => !!(x && cur && (x.ok || []).indexOf(cur) >= 0);
         // next-mark look-ahead: what does the leg AFTER the rounding want?
         const nr = (p.navigator || {}).next_rounding;
         if (nr && nr.exit_twa_deg != null) {
           const z = (s.zones || []).find((z) => z.twa_min <= nr.exit_twa_deg && nr.exit_twa_deg <= z.twa_max);
-          if (z && z.sail !== cur) {
+          if (z && z.sail !== cur && !fine(z)) {
             to = z.sail;
             const eta = ((p.navigator || {}).next_mark || {}).eta_min;
             when = "at " + (nr.exit_mark || "the next mark") + " (" + nr.maneuver + (eta != null ? ", ~" + r0(eta) + " min" : "") + ")";
             st = eta != null && eta <= 15 ? "watch" : "ok";
           }
         }
-        if (!to && xo && xo.deg_away <= 8 && xo.to_sail !== cur) {
+        if (!to && xo && xo.deg_away <= 8 && xo.to_sail !== cur && !fine(xo)) {
           to = xo.to_sail;
           when = "as you " + xo.direction + " (" + r0(xo.deg_away) + "° from here)";
           st = "watch";
@@ -1356,9 +1359,10 @@
       const bits = [];
       if (trend != null) bits.push((trend >= 0 ? "+" : "") + trend.toFixed(2) + " V/h");
       if (b.charging) bits.push("charging");
-      // hours to a decimal only while it matters — "~42.0 h" wrapped the half-height tile's
-      // sub-line onto a second row for a number nobody acts on
-      else if (b.hours_to_floor != null) bits.push("~" + (b.hours_to_floor >= 10 ? r0(b.hours_to_floor) : r1(b.hours_to_floor))
+      // hours to the floor only on watch/act: while the bank is OK a countdown reads as an alarm
+      // nobody needs to act on (it stays in the detail). A decimal only under 10 h — "~42.0 h"
+      // wrapped the half-height tile's sub-line onto a second row.
+      else if (st !== "ok" && b.hours_to_floor != null) bits.push("~" + (b.hours_to_floor >= 10 ? r0(b.hours_to_floor) : r1(b.hours_to_floor))
         + " h to " + r1(b.thresholds.floor_v) + " V");
       else if (b.volts_min != null && b.volts_min < b.volts) bits.push("min " + b.volts_min + " V");
       return { status: st, value: (b.volts != null ? b.volts.toFixed(2) : "—") + " V", sub: bits.join(" · "),

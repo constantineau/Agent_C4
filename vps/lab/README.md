@@ -343,6 +343,13 @@ sail model reviewable + part of the frozen homework:
   ("Upwind jib by wind: J1 <14; J2 14–20; J3 20+"). `crossovers_specialized()` relabels the upwind
   band of **each TWS row** to the real jib for that wind (each row is one TWS, so it's exact) — so the
   crossover chart itself shows J1 (light) → J2 (mid) → J3 (heavy), not just the cert's single J1.
+- **Retired by #544 (the sail chart is the only sail chart):** the jib change-downs and the Code 0
+  band are now read off the sail chart (`boats.chart_sail_settings`: each jib shape's TWS range, the
+  Code 0 shape's ranges), never edited on their own. The playbook freezes them from the chart it
+  routed on, in the same `boat_model` keys; Deploy fills the carried profile's from the chart that
+  goes aboard. `GET /api/crossovers` and `POST /api/boats/jib-crossovers` answer 410;
+  `POST /api/boats/sail-config` edits the reef points only (a `code0` body is 410). The Boat page's
+  card reads `GET /api/boat-model` (the chart, read only). The text below is the history.
 - **Review UI:** the Gameplan tab's "Review boat model — polars & sail crossovers" panel shows the
   upwind jib change-downs (editable TWS thresholds → `POST /api/boats/jib-crossovers`), the per-TWA×TWS
   crossover bands (color-coded sails over a 0–180° axis), and the polar grid (TWS × TWA → target

@@ -50,10 +50,10 @@ def profile(bid="sr33"):
     return p
 
 
-def push(boat):
+def push(boat, polar=None):
     body = {"schema": orinassets.SCHEMA, "race_id": "r", "course_id": "c", "chart": None,
             "boat_id": boat["boat_id"], "boat": boat, "boat_version": boat_profile.version(boat),
-            "polar": None}
+            "polar": polar}
     ok, why = orinassets.validate(body)
     assert ok, why
     orinassets._write(json.dumps({"received_at": time.time(), "assets": body}))
@@ -215,3 +215,125 @@ def test_the_engine_serves_it():
     p["sail_chart"] = locked()
     push(p)
     assert engine_app.sail_chart_ep()["label"] == "Chart v3 · locked for Race 1"
+
+
+# ---- #544: /sail on the same averaged wind as /sail/chart ---------------------------------------
+def _engine():
+    import sys
+    sys.path.insert(0, os.path.join(REPO, "pi", "engine"))
+    try:
+        import engine_app
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"engine app not importable here ({type(exc).__name__})")
+    return engine_app
+
+
+def _gusty(clean, now):
+    """Live 20 kn on port, the last 30 s averaging 12 kn (a gust right now)."""
+    kn = 1 / SA.MS_TO_KN
+    clean["tws"], clean["twa"] = 20.0, -45.0
+    clean["series"] = {SA.TWS_PATH: [(now - 20, 10 * kn), (now - 10, 10 * kn), (now - 1, 16 * kn)],
+                       SA.TWA_PATH: [(now - 20, -0.7854), (now - 1, -0.7854)]}
+
+
+def _polar(p):
+    from shared import boat_polar as BP
+    return BP.resolve(p)
+
+
+def test_sail_uses_the_charts_averaged_wind(clean):
+    E = _engine()
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p, _polar(p))
+    _gusty(clean, time.time())
+    assert SA.advice_wind(-45.0)[0] == pytest.approx(12.0, abs=0.01)
+    assert SA.advice_wind(-45.0)[1] == pytest.approx(-45.0, abs=0.1)     # the live tack kept
+    out = E.sail()
+    assert out["wind_window_s"] == SA.WINDOW_S
+    assert out["tack"] == "port" and out["twa"] == pytest.approx(-45.0, abs=0.1)
+    # at 12 kn the J2 is in range; on the live 20 kn it would be out (the chart view agrees)
+    assert out["fit"] == "in_range" and out["chart"]["advice"] == SA.get()["advice"]["line"]
+    assert out["chart"]["advice"].startswith("In J2.")
+    # a wind the caller passes is used as given
+    assert "wind_window_s" not in E.sail(tws=20.0, twa=-45.0)
+
+
+def test_sail_with_no_chart_aboard_is_the_live_wind_as_before(clean):
+    """An old Deploy push (a profile with no chart): /sail reads the live wind, nothing new."""
+    from app import sails
+    E = _engine()
+    push(profile(), _polar(profile()))
+    _gusty(clean, time.time())
+    assert SA.advice_wind(-45.0) is None
+    out = E.sail()
+    assert "wind_window_s" not in out and "chart" not in out and out.get("source") is None
+    assert out == sails.get_sail_advice(20.0, -45.0, "J2", None)
+
+
+def test_sail_on_dead_wind_does_not_average(clean):
+    E = _engine()
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p, _polar(p))
+    clean["tws"] = None
+    assert SA.advice_wind(None) is None
+    assert "wind_window_s" not in E.sail()
+
+
+
+def test_sail_and_the_chart_view_never_disagree(clean, monkeypatch):
+    """Codex round 2 on #550: /sail/chart's line, level and call are /sail's (speed + hold rule,
+    sails out of service left out), across a grid of winds, sails up and exclusions."""
+    from app import sails
+    E = _engine()
+    chart = {"version": 4, "sails": [
+        {"name": "J1", "color": "#4f6bed", "polygon": sq(30, 130, 0, 40)},
+        {"name": "A3", "color": "#e04a5a", "polygon": sq(90, 150, 0, 40)},
+        {"name": "S1", "color": "#f2c230", "polygon": sq(150, 180, 0, 40)}]}
+    p = profile()
+    p["sail_chart"] = locked(chart)
+    push(p, _polar(p))
+    state = {"oos": []}
+    monkeypatch.setattr(SA.matcher, "get_sail_state", lambda: {
+        "flying": clean["flying"], "hoisted": (clean["flying"] or [None])[0],
+        "out_of_service": state["oos"]})
+    monkeypatch.setattr(sails, "_hold_tol", lambda: 0.06)
+    seen = set()
+    for oos in ([], ["A3"], ["J1"], ["J1", "A3", "S1"]):
+        state["oos"] = oos
+        for crew in (None, "J1", "A3", "S1"):
+            clean["flying"] = [crew] if crew else []
+            for tws in (6, 12, 16, 22):
+                for twa in list(range(40, 181, 10)) + [132, 134]:   # 132/134: the J1's edge
+                    clean["tws"], clean["twa"] = float(tws), float(twa)
+                    s, v = E.sail(), SA.get()
+                    if not s.get("available"):
+                        continue
+                    a = v["advice"]
+                    where = (oos, crew, tws, twa, s.get("recommendation"), a["line"])
+                    assert a["line"] == s["recommendation"], where
+                    assert (a["level"] == "warn") == bool(s.get("change_to")), where
+                    assert a.get("call") == s["optimal_sail"], where
+                    assert "either is fine" not in a["line"] or not s.get("change_to"), where
+                    seen.add(bool(s.get("change_to")))
+    assert seen == {True, False}            # the grid has both calls in it
+    # the exact case: J1 up at 12 kn / 120°, A3 much faster → both say change
+    state["oos"], clean["flying"], clean["tws"], clean["twa"] = [], ["J1"], 12.0, 120.0
+    assert E.sail()["change_to"] == "A3"
+    assert SA.get()["advice"]["line"] == "Change to A3. A3 is faster here."
+
+
+
+def test_every_charted_sail_out_of_service_still_answers(clean, monkeypatch):
+    """Codex round 3 on #550: the chart with all its sails out of service → no call, never a
+    crash, through the real endpoint."""
+    E = _engine()
+    p = profile()
+    p["sail_chart"] = locked()
+    push(p, _polar(p))
+    monkeypatch.setattr(SA.matcher, "get_sail_state", lambda: {
+        "flying": ["J2"], "hoisted": "J2", "out_of_service": ["J1", "J2", "J3", "A3"]})
+    v = E.sail_chart_ep()
+    assert v["available"] is True and v["advice"]["level"] in ("none", "ok")
+    assert v["advice"]["line"] == E.sail()["recommendation"]

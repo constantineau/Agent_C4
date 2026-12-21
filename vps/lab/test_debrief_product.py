@@ -96,7 +96,7 @@ pbstore.list_bundles = lambda: []
 r = J.run_judge(RACE["race_id"], recording=JUL18)
 check("the debrief is available", r.get("available") is True)
 check("...and says the tactics half is not, by name",
-      r.get("tactics_available") is False and "playbook" in (r.get("tactics_note") or ""))
+      r.get("tactics_available") is False and "race plan" in (r.get("tactics_note") or ""))
 at = r.get("actual_track") or {}
 check("the boat's speed was scored anyway", at.get("available") and at.get("polar_pct") is not None)
 check("measured cells were archived for the boat model", len(at.get("perf_bins") or []) >= 1)

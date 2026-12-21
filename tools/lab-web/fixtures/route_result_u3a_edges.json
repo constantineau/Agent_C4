@@ -1,0 +1,923 @@
+{
+ "available": true,
+ "complete": true,
+ "course_id": "c",
+ "data": {
+  "current": "none: turned off",
+  "current_source": null,
+  "notes": [
+   "No current: turned off.",
+   "No wave: turned off."
+  ],
+  "tidal": null,
+  "warning": null,
+  "waves": "none: turned off",
+  "waves_source": null
+ },
+ "degraded": false,
+ "finish_epoch": 1800008395,
+ "forecast_end": null,
+ "held": {
+  "end": 0.18,
+  "end_n": 4,
+  "start": 0.0,
+  "start_n": 0
+ },
+ "incomplete": null,
+ "leg_end_idx": [
+  6,
+  10,
+  16,
+  21
+ ],
+ "legs": [
+  {
+   "becalmed_h": 0.0,
+   "blocked_steps": 4,
+   "direct_nm": 3.0,
+   "eta_epoch": 1800002308,
+   "first_heading": 40,
+   "hs_mean": 0.0,
+   "leg_minutes": 38.5,
+   "limits": {
+    "broken_s": {},
+    "hits": {},
+    "relaxed": false
+   },
+   "peels": 0,
+   "point_of_sail": "beat",
+   "reached": true,
+   "realized_factor": 1.0,
+   "reef": null,
+   "reef_why": null,
+   "sail": null,
+   "sailed_nm": 3.93,
+   "seq": 2,
+   "tacks": 1,
+   "to": "M1",
+   "twa": 0.0,
+   "wind": {
+    "conf_min": 1.0,
+    "confidence": 1.0,
+    "models": 2,
+    "no_wind": 0,
+    "twd": 0.0,
+    "tws": 14.0
+   },
+   "wind_filled": 0
+  },
+  {
+   "becalmed_h": 0.0,
+   "blocked_steps": 7,
+   "direct_nm": 3.0,
+   "eta_epoch": 1800004085,
+   "first_heading": 192,
+   "hs_mean": 0.0,
+   "leg_minutes": 29.6,
+   "limits": {
+    "broken_s": {},
+    "hits": {},
+    "relaxed": false
+   },
+   "peels": 0,
+   "point_of_sail": "run",
+   "reached": true,
+   "realized_factor": 1.0,
+   "reef": null,
+   "reef_why": null,
+   "sail": null,
+   "sailed_nm": 3.13,
+   "seq": 3,
+   "tacks": 1,
+   "to": "M2",
+   "twa": 179.2,
+   "wind": {
+    "conf_min": 0.73,
+    "confidence": 1.0,
+    "models": 2,
+    "no_wind": 0,
+    "twd": 0.0,
+    "tws": 14.0
+   },
+   "wind_filled": 0
+  },
+  {
+   "becalmed_h": 0.0,
+   "blocked_steps": 0,
+   "direct_nm": 3.0,
+   "eta_epoch": 1800006637,
+   "first_heading": 46,
+   "hs_mean": 0.0,
+   "leg_minutes": 42.5,
+   "limits": {
+    "broken_s": {},
+    "hits": {},
+    "relaxed": false
+   },
+   "peels": 0,
+   "point_of_sail": "beat",
+   "reached": true,
+   "realized_factor": 1.0,
+   "reef": null,
+   "reef_why": null,
+   "sail": null,
+   "sailed_nm": 3.89,
+   "seq": 4,
+   "tacks": 1,
+   "to": "M3",
+   "twa": 26.9,
+   "wind": {
+    "conf_min": 0.0,
+    "confidence": 0.0,
+    "models": 2,
+    "no_wind": 0,
+    "twd": 26.1,
+    "tws": 7.27
+   },
+   "wind_filled": 0
+  },
+  {
+   "becalmed_h": 0.0,
+   "blocked_steps": 7,
+   "direct_nm": 3.0,
+   "eta_epoch": 1800008395,
+   "first_heading": 156,
+   "hs_mean": 0.0,
+   "leg_minutes": 29.3,
+   "limits": {
+    "broken_s": {},
+    "hits": {},
+    "relaxed": false
+   },
+   "peels": 0,
+   "point_of_sail": "run",
+   "reached": true,
+   "realized_factor": 1.0,
+   "reef": null,
+   "reef_why": null,
+   "sail": null,
+   "sailed_nm": 3.21,
+   "seq": 5,
+   "tacks": 1,
+   "to": "Finish",
+   "twa": 179.1,
+   "wind": {
+    "conf_min": 0.68,
+    "confidence": 1.0,
+    "models": 2,
+    "no_wind": 0,
+    "twd": 0.0,
+    "tws": 14.0
+   },
+   "wind_filled": 0
+  }
+ ],
+ "limits": {
+  "broken": {},
+  "from": {
+   "max_tws_up_kn": "boat"
+  },
+  "kept_out": [],
+  "no_route_inside": [],
+  "notes": [],
+  "set": {
+   "max_tws_up_kn": 30.0
+  }
+ },
+ "marks": [
+  {
+   "lat": 44.0,
+   "lon": -82.0,
+   "name": "Start",
+   "seq": 1
+  },
+  {
+   "lat": 44.05,
+   "lon": -82.0,
+   "name": "M1",
+   "seq": 2
+  },
+  {
+   "lat": 44.0,
+   "lon": -81.999,
+   "name": "M2",
+   "seq": 3
+  },
+  {
+   "lat": 44.05,
+   "lon": -82.0,
+   "name": "M3",
+   "seq": 4
+  },
+  {
+   "lat": 44.0,
+   "lon": -81.99889999999999,
+   "name": "Finish",
+   "seq": 5
+  }
+ ],
+ "min_confidence": 0.0,
+ "path": [
+  {
+   "lat": 44.0,
+   "lon": -82.0,
+   "t": 1800000000
+  },
+  {
+   "lat": 44.01187,
+   "lon": -81.98615,
+   "t": 1800000540
+  },
+  {
+   "lat": 44.02375,
+   "lon": -81.9723,
+   "t": 1800001080
+  },
+  {
+   "lat": 44.02523,
+   "lon": -81.97057,
+   "t": 1800001147
+  },
+  {
+   "lat": 44.03562,
+   "lon": -81.9827,
+   "t": 1800001650
+  },
+  {
+   "lat": 44.04743,
+   "lon": -81.9969,
+   "t": 1800002190
+  },
+  {
+   "lat": 44.05,
+   "lon": -82.0,
+   "t": 1800002308
+  },
+  {
+   "lat": 44.03411,
+   "lon": -82.0047,
+   "t": 1800002848
+  },
+  {
+   "lat": 44.01886,
+   "lon": -82.0047,
+   "t": 1800003388
+  },
+  {
+   "lat": 44.00361,
+   "lon": -82.0047,
+   "t": 1800003928
+  },
+  {
+   "lat": 44.0,
+   "lon": -81.999,
+   "t": 1800004085
+  },
+  {
+   "lat": 44.01029,
+   "lon": -81.98408,
+   "t": 1800004625
+  },
+  {
+   "lat": 44.01699,
+   "lon": -81.97176,
+   "t": 1800005059
+  },
+  {
+   "lat": 44.01916,
+   "lon": -81.97308,
+   "t": 1800005195
+  },
+  {
+   "lat": 44.03059,
+   "lon": -81.98305,
+   "t": 1800005735
+  },
+  {
+   "lat": 44.04208,
+   "lon": -81.99308,
+   "t": 1800006275
+  },
+  {
+   "lat": 44.05,
+   "lon": -82.0,
+   "t": 1800006637
+  },
+  {
+   "lat": 44.03512,
+   "lon": -81.99078,
+   "t": 1800007177
+  },
+  {
+   "lat": 44.02547,
+   "lon": -81.98621,
+   "t": 1800007504
+  },
+  {
+   "lat": 44.01917,
+   "lon": -81.98924,
+   "t": 1800007747
+  },
+  {
+   "lat": 44.00319,
+   "lon": -81.99729,
+   "t": 1800008287
+  },
+  {
+   "lat": 44.0,
+   "lon": -81.9989,
+   "t": 1800008395
+  }
+ ],
+ "race_id": "optval",
+ "route_confidence": 0.75,
+ "run_id": "1800000000-abc123",
+ "safety": {
+  "checks": [
+   {
+    "id": "land",
+    "label": "Land",
+    "state": "not_checked",
+    "texts": [
+     "Land not checked."
+    ]
+   },
+   {
+    "id": "depth",
+    "label": "Depth",
+    "state": "not_checked",
+    "texts": [
+     "No depth chart. Depths not checked."
+    ]
+   },
+   {
+    "id": "zones",
+    "label": "Race zones",
+    "state": "not_checked",
+    "texts": []
+   },
+   {
+    "id": "marks",
+    "label": "Marks and sides",
+    "state": "checked",
+    "texts": []
+   },
+   {
+    "id": "chart",
+    "label": "Chart covers route",
+    "state": "not_checked",
+    "texts": []
+   }
+  ],
+  "notes": [],
+  "ok": false,
+  "overrides": [],
+  "problems": [
+   {
+    "code": "land",
+    "fix": "Tick Avoid land & zones and run again.",
+    "mark": null,
+    "text": "Land not checked."
+   },
+   {
+    "code": "depth",
+    "fix": "Pick charts with depths and run again.",
+    "mark": null,
+    "text": "No depth chart. Depths not checked."
+   }
+  ]
+ },
+ "start_epoch": 1800000000,
+ "steps": [
+  {
+   "awa": 28,
+   "aws": 19.2,
+   "bsp": 6.2,
+   "cog": 40,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 40,
+   "hs": null,
+   "lat": 44.0,
+   "leg": "M1",
+   "lon": -82.0,
+   "sail": null,
+   "sog": 6.2,
+   "t": 1800000000,
+   "tack": "port",
+   "target": 6.2,
+   "twa": 40,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 28,
+   "aws": 19.2,
+   "bsp": 6.2,
+   "cog": 40,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 40,
+   "hs": null,
+   "lat": 44.01187,
+   "leg": "M1",
+   "lon": -81.98615,
+   "sail": null,
+   "sog": 6.2,
+   "t": 1800000540,
+   "tack": "port",
+   "target": 6.2,
+   "twa": 40,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 28,
+   "aws": 19.2,
+   "bsp": 6.23,
+   "cog": 40,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 40,
+   "hs": null,
+   "lat": 44.02375,
+   "leg": "M1",
+   "lon": -81.9723,
+   "sail": null,
+   "sog": 6.23,
+   "t": 1800001080,
+   "tack": "port",
+   "target": 6.2,
+   "twa": 40,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 29,
+   "aws": 18.8,
+   "bsp": 5.83,
+   "cog": 320,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 320,
+   "hs": null,
+   "lat": 44.02523,
+   "leg": "M1",
+   "lon": -81.97057,
+   "sail": null,
+   "sog": 5.83,
+   "t": 1800001147,
+   "tack": "stbd",
+   "target": 6.2,
+   "twa": 40,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 29,
+   "aws": 19.2,
+   "bsp": 6.24,
+   "cog": 319,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 319,
+   "hs": null,
+   "lat": 44.03562,
+   "leg": "M1",
+   "lon": -81.9827,
+   "sail": null,
+   "sog": 6.24,
+   "t": 1800001650,
+   "tack": "stbd",
+   "target": 6.24,
+   "twa": 41,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 29,
+   "aws": 19.1,
+   "bsp": 6.23,
+   "cog": 319,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 319,
+   "hs": null,
+   "lat": 44.04743,
+   "leg": "M1",
+   "lon": -81.9969,
+   "sail": null,
+   "sog": 6.23,
+   "t": 1800002190,
+   "tack": "stbd",
+   "target": 6.24,
+   "twa": 41,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 158,
+   "aws": 7.8,
+   "bsp": 6.5,
+   "cog": 192,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 192,
+   "hs": null,
+   "lat": 44.05,
+   "leg": "M2",
+   "lon": -82.0,
+   "sail": null,
+   "sog": 6.5,
+   "t": 1800002308,
+   "tack": "stbd",
+   "target": 6.5,
+   "twa": 168,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 180,
+   "aws": 7.9,
+   "bsp": 6.1,
+   "cog": 180,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 180,
+   "hs": null,
+   "lat": 44.03411,
+   "leg": "M2",
+   "lon": -82.0047,
+   "sail": null,
+   "sog": 6.1,
+   "t": 1800002848,
+   "tack": "port",
+   "target": 6.1,
+   "twa": 180,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 180,
+   "aws": 7.9,
+   "bsp": 6.1,
+   "cog": 180,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 180,
+   "hs": null,
+   "lat": 44.01886,
+   "leg": "M2",
+   "lon": -82.0047,
+   "sail": null,
+   "sog": 6.1,
+   "t": 1800003388,
+   "tack": "port",
+   "target": 6.1,
+   "twa": 180,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 92,
+   "aws": 9.9,
+   "bsp": 7.52,
+   "cog": 131,
+   "conf": 0.82,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 131,
+   "hs": null,
+   "lat": 44.00361,
+   "leg": "M2",
+   "lon": -82.0047,
+   "sail": null,
+   "sog": 7.52,
+   "t": 1800003928,
+   "tack": "port",
+   "target": 7.52,
+   "twa": 129,
+   "twd": 3,
+   "tws": 12.6
+  },
+  {
+   "awa": 28,
+   "aws": 16.9,
+   "bsp": 5.95,
+   "cog": 46,
+   "conf": 0.73,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 46,
+   "hs": null,
+   "lat": 44.0,
+   "leg": "M3",
+   "lon": -81.999,
+   "sail": null,
+   "sog": 5.95,
+   "t": 1800004085,
+   "tack": "port",
+   "target": 5.94,
+   "twa": 42,
+   "twd": 4,
+   "tws": 12.0
+  },
+  {
+   "awa": 27,
+   "aws": 14.4,
+   "bsp": 5.53,
+   "cog": 53,
+   "conf": 0.34,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 53,
+   "hs": null,
+   "lat": 44.01029,
+   "leg": "M3",
+   "lon": -81.98408,
+   "sail": null,
+   "sog": 5.53,
+   "t": 1800004625,
+   "tack": "port",
+   "target": 5.52,
+   "twa": 42,
+   "twd": 11,
+   "tws": 9.8
+  },
+  {
+   "awa": 29,
+   "aws": 11.3,
+   "bsp": 3.76,
+   "cog": 336,
+   "conf": 0.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 336,
+   "hs": null,
+   "lat": 44.01699,
+   "leg": "M3",
+   "lon": -81.97176,
+   "sail": null,
+   "sog": 3.76,
+   "t": 1800005059,
+   "tack": "stbd",
+   "target": 4.84,
+   "twa": 42,
+   "twd": 19,
+   "tws": 8.2
+  },
+  {
+   "awa": 32,
+   "aws": 11.8,
+   "bsp": 5.4,
+   "cog": 328,
+   "conf": 0.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 328,
+   "hs": null,
+   "lat": 44.01916,
+   "leg": "M3",
+   "lon": -81.97308,
+   "sail": null,
+   "sog": 5.4,
+   "t": 1800005195,
+   "tack": "stbd",
+   "target": 5.4,
+   "twa": 54,
+   "twd": 22,
+   "tws": 7.8
+  },
+  {
+   "awa": 31,
+   "aws": 12.4,
+   "bsp": 5.43,
+   "cog": 328,
+   "conf": 0.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 328,
+   "hs": null,
+   "lat": 44.03059,
+   "leg": "M3",
+   "lon": -81.98305,
+   "sail": null,
+   "sog": 5.43,
+   "t": 1800005735,
+   "tack": "stbd",
+   "target": 5.43,
+   "twa": 51,
+   "twd": 19,
+   "tws": 8.2
+  },
+  {
+   "awa": 27,
+   "aws": 14.9,
+   "bsp": 5.58,
+   "cog": 328,
+   "conf": 0.42,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 328,
+   "hs": null,
+   "lat": 44.04208,
+   "leg": "M3",
+   "lon": -81.99308,
+   "sail": null,
+   "sog": 5.58,
+   "t": 1800006275,
+   "tack": "stbd",
+   "target": 5.58,
+   "twa": 42,
+   "twd": 10,
+   "tws": 10.2
+  },
+  {
+   "awa": 123,
+   "aws": 6.7,
+   "bsp": 6.52,
+   "cog": 156,
+   "conf": 0.68,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 156,
+   "hs": null,
+   "lat": 44.05,
+   "leg": "Finish",
+   "lon": -82.0,
+   "sail": null,
+   "sog": 6.52,
+   "t": 1800006637,
+   "tack": "port",
+   "target": 6.52,
+   "twa": 151,
+   "twd": 5,
+   "tws": 11.7
+  },
+  {
+   "awa": 145,
+   "aws": 7.8,
+   "bsp": 6.73,
+   "cog": 161,
+   "conf": 0.99,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 161,
+   "hs": null,
+   "lat": 44.03512,
+   "leg": "Finish",
+   "lon": -81.99078,
+   "sail": null,
+   "sog": 6.73,
+   "t": 1800007177,
+   "tack": "port",
+   "target": 6.73,
+   "twa": 161,
+   "twd": 0,
+   "tws": 13.9
+  },
+  {
+   "awa": 148,
+   "aws": 8.6,
+   "bsp": 5.93,
+   "cog": 199,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 199,
+   "hs": null,
+   "lat": 44.02547,
+   "leg": "Finish",
+   "lon": -81.98621,
+   "sail": null,
+   "sog": 5.93,
+   "t": 1800007504,
+   "tack": "stbd",
+   "target": 6.76,
+   "twa": 161,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 143,
+   "aws": 8.0,
+   "bsp": 6.8,
+   "cog": 200,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 200,
+   "hs": null,
+   "lat": 44.01917,
+   "leg": "Finish",
+   "lon": -81.98924,
+   "sail": null,
+   "sog": 6.8,
+   "t": 1800007747,
+   "tack": "stbd",
+   "target": 6.8,
+   "twa": 160,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": 143,
+   "aws": 8.0,
+   "bsp": 6.79,
+   "cog": 200,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": 200,
+   "hs": null,
+   "lat": 44.00319,
+   "leg": "Finish",
+   "lon": -81.99729,
+   "sail": null,
+   "sog": 6.79,
+   "t": 1800008287,
+   "tack": "stbd",
+   "target": 6.8,
+   "twa": 160,
+   "twd": 0,
+   "tws": 14.0
+  },
+  {
+   "awa": null,
+   "aws": null,
+   "bsp": null,
+   "cog": null,
+   "conf": 1.0,
+   "cur_drift": null,
+   "cur_set": null,
+   "hdg": null,
+   "hs": null,
+   "lat": 44.0,
+   "leg": "Finish",
+   "lon": -81.9989,
+   "sail": null,
+   "sog": null,
+   "t": 1800008395,
+   "tack": null,
+   "target": null,
+   "twa": null,
+   "twd": 0,
+   "tws": 14.0
+  }
+ ],
+ "total_direct_nm": 12.0,
+ "total_hours": 2.3,
+ "total_minutes": 139.9,
+ "total_sailed_nm": 14.2,
+ "total_tacks": 4,
+ "warnings": [],
+ "wind_coverage": 1.0,
+ "wind_uncovered": 0,
+ "windfield": {
+  "bbox": [
+   44.5,
+   43.5,
+   -82.5,
+   -81.5
+  ],
+  "loaded": true,
+  "models": [
+   {
+    "cycle": "2027-01-15 00Z",
+    "cycle_fallbacks": 0,
+    "expected_frames": 5,
+    "frames": 5,
+    "kind": "grib",
+    "members": 1,
+    "model": "gfs",
+    "priority": 1.0
+   },
+   {
+    "cycle": "2027-01-15 06Z",
+    "cycle_fallbacks": 0,
+    "expected_frames": 5,
+    "frames": 5,
+    "kind": "grib",
+    "members": 1,
+    "model": "hrrr",
+    "priority": 1.0
+   }
+  ],
+  "series": 2,
+  "skill_weighted": false,
+  "total_frames": 10,
+  "window": [
+   1800000000,
+   1800010800
+  ]
+ }
+}

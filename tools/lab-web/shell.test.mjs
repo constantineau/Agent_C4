@@ -57,7 +57,7 @@ const OLD = {
   races: ["races", "All races"], venue: ["plan", "Venue & weather"], course: ["plan", "Course & marks"],
   rules: ["plan", "Rules & checklist"], fleet: ["plan", "Fleet"], learnings: ["boat", "Sail settings"],
   sailchart: ["boat", "Sail chart"], gameplan: ["route", "Find route"], deploy: ["route", "Lock in & send to boat"],
-  monitor: ["race", "Monitor"], debrief: ["review", "Debrief"], polar: ["boat", "Polar"], router: ["review", "Router check"],
+  monitor: ["race", "Monitor"], debrief: ["review", "Debrief"], polar: ["boat", "Polar"], router: ["review", "Route vs real races"],
 };
 
 test("every old tab id is still routed and lands in its new area, under its new name", () => {
@@ -374,8 +374,8 @@ test("late answers: Sail settings drops an older boat's model", async () => {
   vm.runInContext(fnOf(app, "renderLearnings") + "\nthis.f = renderLearnings;", ctx);
   const a = ctx.f(); await flush();                       // boat A's load is out
   const b = ctx.f(); await flush();                       // the switch to B reloads the tab
-  api.answer("/api/crossovers", { boat_id: "A" });
-  api.answer("/api/crossovers", { boat_id: "B" }); await flush();
+  api.answer("/api/boat-model", { boat_id: "A" });
+  api.answer("/api/boat-model", { boat_id: "B" }); await flush();
   api.answer("/api/polars", {}); await flush();           // A's second read comes back after B's first
   api.answer("/api/polars", {});
   await Promise.all([a, b]);
@@ -385,7 +385,7 @@ test("late answers: Sail settings drops an older boat's model", async () => {
 test("late answers: Polar reloads for another boat, and an older load is dropped", async () => {
   const api = lateApi();
   const ctx = { Opt: { activeBoat: "A" }, Pol: { data: { boat_id: "A", tws_buckets: [], cells: [] }, boat: "A" },
-    apiGet: api.get, stale: () => false, paintPolar: () => {}, polUseKey: (r) => r, document: { getElementById: () => ({}) } };
+    ChartSails: { load: async () => [] }, apiGet: api.get, stale: () => false, paintPolar: () => {}, polUseKey: (r) => r, document: { getElementById: () => ({}) } };
   vm.createContext(ctx);
   vm.runInContext(fnOf(app, "renderPolar") + "\nthis.f = renderPolar;", ctx);
   ctx.Opt.activeBoat = "B";                               // switched: A's cached polar must go

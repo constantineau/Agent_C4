@@ -144,8 +144,12 @@ def test_boat_model_sail_zones_come_from_the_chart():
     assert up == {"J3"}                                        # the chart's, not J1/J2's table
     assert {z["sail"] for z in bm["crossovers"]["8"] if z["twa_min"] < 60} == {"J1"}
     assert all(z["sail"] in {"J1", "J3", "A3", "S1"} for zs in bm["crossovers"].values() for z in zs)
-    # crew settings with no chart equivalent yet stay as they were (step 5 derives them)
-    assert bm["jib_crossovers"] == boat["jib_crossovers"]
+    # #544 step 5: the jib change-downs are read off the chart (J1 to 10 kn, J3 from 10), not
+    # the profile's J1/J2; no chart: the profile's stand
+    assert bm["jib_crossovers"] == [{"sail": "J1", "tws_min": None, "tws_max": 10.0},
+                                    {"sail": "J3", "tws_min": 10.0, "tws_max": 40.0}]
+    assert bm["sail_settings_from"] == "Unlocked chart v9"
+    assert old["jib_crossovers"] == boat["jib_crossovers"]
 
 
 def leg(sail, tws, pos):

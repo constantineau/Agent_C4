@@ -48,7 +48,7 @@ test("one table row per step, with the columns the crew asked for", () => {
   const { rsSection } = lab({});
   const html = rsSection({ steps: STEPS });
   assert.equal((html.match(/class="legrow rs-row"/g) || []).length, 3);
-  for (const h of ["Time", "Hdg", "TWS", "TWD", "TWA", "BSP", "SOG", "Sail", "Tack", "Current", "Waves", "Conf"])
+  for (const h of ["Time", "Hdg", "TWS", "TWD", "TWA", "BSP", "SOG", "Sail", "Tack", "Current", "Waves", "Forecasts agree"])
     assert.ok(html.includes(`<th>${h}</th>`), h);
   assert.ok(html.includes("12:00Z") && html.includes("0.4 kn → 90°") && html.includes("0.8 m"));
   assert.ok(html.includes("Steps (3)") && html.includes("rsExportCsv()"));
@@ -123,3 +123,70 @@ test("tap a step between frames: the tapped row stays lit until the slider moves
   assert.deepEqual(lit.at(-1), ['.rs-row[data-i="0"]', "on"]);
 });
 
+
+// ---- U3a: the table follows the slider (scrolls to the lit row), and a row is keyboard-tappable --
+// A fake table: rows 44 px tall under a 40 px sticky header, in a 200 px tall scroll box.
+function scrollLab(open = true) {
+  const box = { scrollTop: 0, clientHeight: 200, open,
+    getBoundingClientRect() { return { top: 1000 }; },          // where the box sits on screen
+    querySelector: (s) => (s === "thead" ? { offsetHeight: 40 } : null),
+    closest(sel) { return sel === "details" ? { open: box.open } : null; } };
+  const rows = {};
+  const row = (i) => rows[i] = rows[i] || { i, offsetHeight: 44, cls: new Set(),
+    classList: { add(c) { rows[i].cls.add(c); }, remove(c) { rows[i].cls.delete(c); } },
+    closest: (sel) => (sel === ".rs-scroll" ? box : null),
+    // a row's screen top moves up as the box scrolls
+    getBoundingClientRect() { return { top: 1000 + 40 + i * 44 - box.scrollTop }; } };
+  const doc = {
+    querySelectorAll: (sel) => (sel === ".rs-row.on" ? Object.values(rows).filter((r) => r.cls.has("on")) : []),
+    querySelector: (sel) => {
+      const m = /data-i="(\d+)"/.exec(sel);
+      if (m) return row(+m[1]);
+      if (sel === ".rs-row.on") return Object.values(rows).find((r) => r.cls.has("on")) || null;
+      return null;
+    },
+  };
+  const many = Array.from({ length: 30 }, (_, k) => ({ ...STEPS[0], t: T0 + k * 600 }));
+  const times = many.map((s) => s.t);
+  const R = { steps: many, wind_grid: { times, frames: times.map(() => []) } };
+  const t = mapLab(["routesteps.js"], { Opt: { result: R }, esc: (x) => String(x) }, doc);
+  t.MV.render("optMap", R);
+  vm.runInContext("this.__p = rsPick; this.__s = rsShowLit;", t.ctx);
+  return { t, box, rows, rsPick: t.ctx.__p, rsShowLit: t.ctx.__s };
+}
+
+test("the slider moves: the table scrolls so the lit step shows under the header", () => {
+  const { t, box, rows } = scrollLab();
+  t.MV.setFrame(20);                    // row 20 sits at 40 + 880 px in the table: below the box
+  assert.ok(rows[20].cls.has("on"));
+  assert.equal(box.scrollTop, 40 + 20 * 44 + 44 - 200);
+  t.MV.setFrame(2);                     // back up: the row goes just under the sticky header
+  assert.equal(box.scrollTop, 2 * 44);
+  t.MV.setFrame(3);                     // already in view: no jump
+  assert.equal(box.scrollTop, 2 * 44);
+});
+
+test("a tap on a row moves the slider but doesn't scroll the table under the finger", () => {
+  const { t, box, rsPick } = scrollLab();
+  box.scrollTop = 100;
+  rsPick(25);
+  assert.equal(t.MV.time().t, T0 + 25 * 600);
+  assert.equal(box.scrollTop, 100);
+});
+
+test("a closed Steps section isn't scrolled; opening it shows the lit row", () => {
+  const { t, box, rsShowLit } = scrollLab(false);
+  t.MV.setFrame(20);
+  assert.equal(box.scrollTop, 0);
+  box.open = true;
+  rsShowLit();
+  assert.equal(box.scrollTop, 40 + 20 * 44 + 44 - 200);
+});
+
+test("a row takes Enter or Space like a tap, and opening the section shows the lit row", () => {
+  const { rsSection } = lab({});
+  const html = rsSection({ steps: STEPS });
+  assert.equal((html.match(/tabindex="0"/g) || []).length, 3);
+  assert.match(html, /event\.key==='Enter'\|\|event\.key===' '/);
+  assert.match(html, /ontoggle="if\(this\.open\)rsShowLit\(\)"/);
+});

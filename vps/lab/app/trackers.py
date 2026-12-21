@@ -37,10 +37,10 @@ YB_NAMES = ("yb", "ybtracking", "yellowbrick", "bycmack")
 FILE_NAMES = ("file", "upload", "gpx", "csv")
 
 NO_FILE_LIVE = "No live positions: this race uses a fleet file, and none is uploaded yet."
-NO_FILE = "No fleet file for this race yet. Upload one in Debrief, Fleet retro."
+NO_FILE = "No fleet file for this race yet. Upload one in Debrief, Fleet review."
 FILE_HINT = "Upload the fleet tracks: GPX or CSV."
 GPX_NO_ZONE = track_mod.GPX_NO_ZONE
-NO_TIMES = "No fixes with a usable time. Times need a zone, or set the race's time zone."
+NO_TIMES = "No positions with a usable time. Times need a zone, or set the race's time zone."
 
 
 def provider_name(definition) -> str:

@@ -176,7 +176,7 @@ try:
     boats.set_active("bravo")
     from app import main
     grid = asyncio.run(main.polars_grid())
-    xo_view = asyncio.run(main.crossovers())
+    xo_view = asyncio.run(main.boat_model())        # #544: the card's endpoint
     _bc = orinassets.build_chart
     orinassets.build_chart = lambda *a, **k: (None, None)
     pay, probs = orinassets.build(COURSE, "x", bundle={"boat_model": {"boat_id": "bravo"}})
@@ -202,7 +202,7 @@ check(f"the track is scored on Bravo's polar ({scored.get('polar_pct')}% vs "
       and scored["polar_pct"] != scored33["polar_pct"])
 check("Polar tab shows Bravo's cert", grid["n_points"] == len(BRAVO["cert_polar"])
       and grid["polar"]["boat_id"] == "bravo")
-check("crossover view: none for Bravo, said plainly", not xo_view["crossovers"]
+check("boat model: no sail chart for Bravo, said plainly", not xo_view["chart"]
       and xo_view.get("note") and xo_view["boat_id"] == "bravo")
 check("Deploy carries Bravo's own polar block", pay["polar"]["boat_id"] == "bravo"
       and BP.check(pay["polar"], "bravo") == [] and not [p for p in probs if "polar" in p.lower()])

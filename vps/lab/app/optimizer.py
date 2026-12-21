@@ -20,6 +20,7 @@ import os
 import time
 
 from shared import race_def
+from shared.windphrase import agree_word
 from shared import route_limits as RL
 from shared import laylines as LL
 from shared import polar as SPOL
@@ -1868,8 +1869,11 @@ def route_leg(wf, P, slat, slon, t0, dlat, dlon, deadline=None,
         if s is None:
             continue
         if not sail_track or sail_track[-1]["sail"] != s:
+            # `t` is where the first segment flown with it ENDS (path[k]); `t_start` where that
+            # segment begins, i.e. when the sail was set (#544: the leg's sail at a time)
             sail_track.append({"sail": s, "lat": path[k]["lat"], "lon": path[k]["lon"],
-                               "t": path[k]["t"]})
+                               "t": path[k]["t"],
+                               "t_start": path[k - 1]["t"] if k > 0 else path[k]["t"]})
     sail_end = sail_track[-1]["sail"] if sail_track else start_sail
     sailed = sum(_hav_nm(path[i]["lat"], path[i]["lon"], path[i + 1]["lat"], path[i + 1]["lon"])
                  for i in range(len(path) - 1))
@@ -2101,6 +2105,29 @@ def _corner_leg(wf, P, leg, pts, dlat, dlon, leg_obs, helm_factor):
                 sailed_nm=round(leg["sailed_nm"] + extra, 2), tacks=leg["tacks"] + n_tacks)
 
 
+def _track_sail_at(track, t):
+    """The sail flown INTO the path point at time `t` on a leg's sail track. Each run is recorded
+    at the END of the first segment flown with it (`t`) and begins where that segment starts
+    (`t_start`), so the sail into a point at `t` is the last run set strictly before `t`; a run
+    set AT `t` is the segment leaving that point. A run with no `t_start` (an older track) counts
+    from its `t`. The first run before the track starts; None with no track or no time."""
+    if not track or t is None:
+        return None
+    s = None
+    for e in track:
+        ts = e.get("t_start", e.get("t"))
+        if ts is None:
+            continue
+        on_start = e.get("t_start") is None or ts == e.get("t")   # set at a point, not before it
+        if ts < t - 1e-6 or (on_start and ts <= t + 1e-6):
+            s = e.get("sail") or s
+        elif s is None:
+            return e.get("sail")
+        else:
+            break
+    return s
+
+
 def _sweep(pts, mlat, mlon):
     """Signed angle (deg) the bearing from the mark to the boat turns through along `pts`
     [(lat, lon)]: negative = the boat went counter-clockwise round it (mark on its left)."""
@@ -2141,6 +2168,12 @@ def _wrong_side(pts, mlat, mlon, side, touch=True):
 
 
 # --- sparse-GRIB coverage gate + route-sanity guard --------------------------
+def _wind_uncovered(wf, full_path):
+    """How many route points had no forecast at all (U3a): `wind_coverage` is rounded, so 99.6%
+    reads 1.0; the Lab claims the whole route only when this is 0."""
+    return sum(1 for p in full_path or [] if wf.detail_at(p["lat"], p["lon"], p["t"]) is None)
+
+
 def _wind_coverage(wf, full_path):
     """Fraction of the routed path that had REAL multi-model coverage (vs the optimizer's constant
     fallback wind). A sparse GRIB silently routes on `route_leg`'s fallback; this measures that."""
@@ -2148,6 +2181,53 @@ def _wind_coverage(wf, full_path):
         return 0.0
     covered = sum(1 for p in full_path if wf.detail_at(p["lat"], p["lon"], p["t"]) is not None)
     return round(covered / len(full_path), 2)
+
+
+def _leg_wind(wf, path):
+    """(fewest models, lowest agreement, points with no forecast) over EVERY point of a leg's
+    path (U3a). The leg's `confidence` is one midpoint sample: a split elsewhere on the leg, or a
+    model running out partway (one model has nothing to disagree with and reads 1.0), shows only
+    here. A point with no wind (the router's fallback or borrowed wind) is counted, not skipped:
+    the Lab says that leg's agreement is unknown. Models None when the field never says which
+    models it used (a fixed test wind)."""
+    n_min = c_min = None
+    missing = 0
+    for p in path or []:
+        if p.get("t") is None:
+            continue
+        d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if not d:
+            missing += 1
+            continue
+        c = d.get("confidence")
+        if c is not None:
+            c_min = c if c_min is None or c < c_min else c_min
+        ms = d.get("models")
+        if ms is not None:
+            n = len(set(ms))
+            n_min = n if n_min is None or n < n_min else n_min
+    return n_min, c_min, missing
+
+
+def _held_share(wf, full_path):
+    """{"start", "end": share, "start_n", "end_n": points} of the route sailed on a forecast's edge
+    frame standing in for a time no model's frames reach: before any forecast starts, or past where
+    every model ends, held (`held`) or within one frame step of the edge (`edge_side`) (U3a).
+    `wind_coverage` counts those as covered; this says how much of it wasn't. A share never rounds
+    to 0 while a point is there (one point in 500 is 0.01), and the counts are exact."""
+    n = len(full_path or [])
+    cnt = {"start": 0, "end": 0}
+    for p in full_path or []:
+        d = wf.detail_at(p["lat"], p["lon"], p["t"])
+        if not d:
+            q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
+            d = wf.detail_at(*q, p["t"]) if q else None
+        side = (d.get("held_side") or "end") if d and d.get("held") else (d or {}).get("edge_side")
+        if side:      # held, or an edge frame used within one frame step past its time (U3a)
+            cnt["start" if side == "start" else "end"] += 1
+    out = {k: (max(0.01, round(v / n, 2)) if v else 0.0) for k, v in cnt.items()}
+    out.update(start_n=cnt["start"], end_n=cnt["end"])
+    return out
 
 
 def _leg_self_crossings(full_path, legs, start_epoch):
@@ -2545,7 +2625,12 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         if det:
             twa = abs(_wrap180(_bearing(slat, slon, dlat, dlon) - det["twd"]))
         pos = _point_of_sail(twa) if twa is not None else None
-        _sail = (_headline_sail(det["tws"], twa) if det and twa is not None else None)
+        # #544: with a sail chart the leg's sail is the one the route FLIES at the leg's middle
+        # (its sail track, hold rule and all), so the playbook's guidance and the reef call use
+        # the sail the route actually flies; the chart's call there only when the track has none
+        _sail = _track_sail_at(leg.get("sail_track"), mid.get("t")) if _rule is not None else None
+        if _sail is None:
+            _sail = (_headline_sail(det["tws"], twa) if det and twa is not None else None)
         # main reef decoration (crew thresholds — depower in breeze / open the A3 slot); label-only
         _reef = (sailplan.reef_for(det["tws"], pos, _sail,
                                    (sail_config or {}).get("main_reefs"), sail_config)
@@ -2565,7 +2650,10 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "peels": leg.get("peels", 0),     # sail changes the router actually made on this leg (2g)
             "realized_factor": leg.get("realized_factor", 1.0),   # % of flat-water polar achieved (helm × sea state)
             "hs_mean": leg.get("hs_mean", 0.0),                   # mean sea state on this leg (m)
-            "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"]}
+            "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"],
+                      # U3a: the fewest models giving wind anywhere on the leg (one = nothing to
+                      # agree with, whatever the confidence says); None = the field doesn't say
+                      **dict(zip(("models", "conf_min", "no_wind"), _leg_wind(wf, leg["path"])))}
                      if det else None),
             "reached": leg.get("reached", True),
             "wind_filled": leg.get("wind_filled", 0),    # nodes on borrowed nearby wind (#203)
@@ -2726,6 +2814,8 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
         "route_confidence": round(sum(confs) / len(confs), 2) if confs else None,
         "min_confidence": round(min(confs), 2) if confs else None,
         "wind_coverage": coverage,
+        "wind_uncovered": _wind_uncovered(wf, full_path),     # U3a: points with no forecast
+        "held": _held_share(wf, full_path),        # U3a: share of the route on an edge frame
         "resolution": (resolution or "auto").strip().lower(),
         "time_budget_s": round(time_budget_s),    # #483 (c): the cap this run had, scaled to the course
         "degraded": degraded,
@@ -2775,7 +2865,7 @@ SAFE_SIDE = "Route leaves {mark} on the wrong side."
 SAFE_BLOCKED_FIXED = "{mark} is in a race zone, by an island or off the chart."
 # what to click, beside each problem (#325): the Lab shows it under the problem; Freeze, Lock-in,
 # Deploy and GPX refusals say it too (routesafety.refusal)
-FIX_OVERRIDE = "Chart wrong? Click Override."
+FIX_OVERRIDE = "Chart wrong? Click Use anyway."
 FIX_MOVE = "Move it in Course & Marks."
 FIX_RERUN = "Run it again."
 FIX_AVOID = "Tick Avoid land & zones and run again."
@@ -3341,7 +3431,7 @@ def briefing(result: dict, race_name: str = "") -> str:
         w = l["wind"] or {}
         lines.append(f"• To {l['to']}: {l['leg_minutes']} min, {l['point_of_sail'] or '?'}, "
                      f"{l['tacks']} tacks; wind {w.get('tws','?')} kts @ {w.get('twd','?')}° "
-                     f"(conf {w.get('confidence','?')}).")
+                     f"(forecasts agree: {agree_word(w.get('confidence'))}).")
     if result.get("skipped_marks"):
         lines.append("")
         lines.append("Marks skipped (no coordinates — review): " + ", ".join(result["skipped_marks"]))

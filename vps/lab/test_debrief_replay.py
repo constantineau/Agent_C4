@@ -75,7 +75,7 @@ def test_fleet_from_retro_archive_clipped_and_own_flagged():
 
 def test_fleet_missing_says_where_to_load_it():
     f = RP.fleet_tracks({"race_id": "nope"}, "nope", T0, T0 + 1)
-    assert f["boats"] == [] and "Fleet retro" in f["note"]
+    assert f["boats"] == [] and "Fleet review" in f["note"]
 
 
 def test_build_needs_a_track_then_serves_it_with_saved_state():

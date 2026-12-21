@@ -12,7 +12,7 @@ are public, so we automate them:
     columns). Matched to the entry list by sail number → yacht name → the roster's `orc_gph` /
     `rating`. WHICH column is the race's number comes from the race definition
     (`rules_profile.scoring`, see shared/race_def.rating_spec); with none, `rating` stays empty and
-    the roster says "Rating column unknown: pick one" — never a guessed offshore number (#311).
+    the roster says "Rating not known: pick one" — never a guessed offshore number (#311).
     ORC is one feed behind `ratings` (the rating-feed registry); other systems plug in there.
 
 Everything is a DRAFT: `import_fleet` returns a proposed roster (with per-boat match confidence + an
@@ -34,7 +34,7 @@ _ORC_TTL = float(os.environ.get("ORC_CACHE_TTL_S", "86400"))   # the country dum
 _YB_HOSTS = {"yb", "bycmack", "ybtracking", "yellowbrick"}
 _ORC_URL = "https://data.orc.org/public/WPub.dll?action=DownRMS&CountryId={cc}&ext=json"
 
-COLUMN_UNKNOWN = "Rating column unknown: pick one"
+COLUMN_UNKNOWN = "Rating not known: pick one"
 COUNTRY_UNKNOWN = "No ORC country known. Enter one."
 # cert keys that are identity or bookkeeping, not a rating a race can score on (the column picker)
 _NOT_RATINGS = {"GPH", "CDL", "LOA", "IMSL", "MB", "Dspl", "DSPL", "Age", "Year", "SailNo",
@@ -67,7 +67,7 @@ def roster_from_yb(definition):
     """Parse the YB RaceSetup entry list into roster identities (no handicaps yet)."""
     cfg = (definition or {}).get("tracker") or {}
     if (cfg.get("provider") or "").lower() not in _YB_HOSTS:
-        return {"ok": False, "note": "no YB tracker configured for this race (tracker.provider)"}
+        return {"ok": False, "note": "No YB tracker set for this race. Set the tracker site in Fleet."}
     url = _yb_setup_url(cfg)
     if not url:
         return {"ok": False, "note": "tracker has no race id (tracker.race)"}
@@ -660,7 +660,7 @@ def import_fleet(definition, source="both", country=None, course_id=None, url=No
     elif src == "orc":
         entries = [dict(e) for e in (definition.get("fleet") or [])]
         if not entries:
-            return {"ok": False, "note": "no existing roster to enrich — import the entry list first"}
+            return {"ok": False, "note": "No boat list yet. Import the entry list first."}
     else:
         return {"ok": False, "note": f"unknown import source: {source}"}
     return pack_with_orc(entries, src, country, definition, course_id)

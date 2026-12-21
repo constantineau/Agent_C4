@@ -23,6 +23,10 @@ from . import (atomicio, store, pbstore, optimizer, track, learning, boats, orac
                windcheck)
 
 API_KEY = os.environ.get("ANTHROPIC_API_KEY")
+# the debrief is read by the crew (jargon pass): the Lab's plain words, in the model's text too
+PLAIN_WORDS_PROMPT = ("PLAIN WORDS: the crew reads this. Say 'race plan', not 'playbook'; 'locked', not "
+               "'frozen'; 'best route in hindsight', not 'oracle'; '% of Polar' (flat water) for "
+               "helm_pct; 'readings', not 'samples' or 'cells'. Never print a field name.")
 
 _R_NM = 3440.065
 
@@ -366,8 +370,8 @@ def run_judge(race_id, playbook_id=None, models=None, on_progress=None, recordin
                    finish_hint=_span[1] if _span else None) if pb else {
         "available": False,
         "note": NO_RACE_NOTE if no_race else
-                "No frozen playbook for this race, so this checks speed only. Freeze a playbook "
-                "in Gameplan next time to check tactics too."}
+                "No locked race plan for this race, so this checks speed only. Lock a race plan "
+                "in Find route next time to check tactics too."}
     if pb and not tac.get("available") and not t:
         return {"available": False, "note": tac.get("note"),
                 "windfield": tac.get("windfield"), "log": []}
@@ -628,7 +632,7 @@ def _oracle_boat_kwargs(boat, pb):
         kw = {"helm_factor": boats.helm_factor(boat),
               "polar_adjustments": boats.polar_adjustments(boat) or None,
               "wave_coeffs": boats.wave_coeffs(boat),
-              "jib_crossovers": (boat or {}).get("jib_crossovers") or None,
+              "jib_crossovers": boats.jib_crossovers(boat) or None,   # the chart's (#544)
               "sail_config": boats.sail_config(boat),
               "route_limits": {}}         # no frozen limits: none (#474)
         boat_from = "now"
@@ -667,7 +671,7 @@ def _tactics(d, race_id, pb, models, log, boat=None, finish_hint=None):
     course_id = pb.get("course_id")
     start = float(pb.get("start_epoch") or 0)
     if not start:
-        return {"available": False, "note": "the frozen playbook has no start_epoch"}
+        return {"available": False, "note": "The locked race plan has no start time."}
     bbox = optimizer.course_bbox(d, course_id)
     if not bbox:
         return {"available": False, "start_epoch": start, "note": "course has no geocoded marks"}
@@ -966,28 +970,28 @@ def _performance_critique(r):
     pol, helm = at.get("polar_pct"), at.get("helm_pct")
     nbins = len(at.get("perf_bins") or [])
     hrs = at.get("elapsed_hours")
-    bits = [f"{pol}% of the flat-water polar" if pol is not None else None,
-            f"{at['polar_samples']} samples" if at.get("polar_samples") else None,
-            f"{nbins} measured cells for the boat model" if nbins else None]
+    bits = [f"boat speed vs polar {pol}%" if pol is not None else None,
+            f"{at['polar_samples']} readings" if at.get("polar_samples") else None,
+            f"{nbins} measured points for the boat model" if nbins else None]
     assess = (f"Performance debrief over {hrs:.1f} h" if hrs else "Performance debrief") + \
              ((": " + ", ".join(b for b in bits if b) + ".") if any(bits) else ".")
     if at.get("trust", {}).get("refused_samples"):
-        assess += (f" {at['trust']['refused_samples']} sample(s) were refused from the learning "
-                   f"inputs on {', '.join(at['trust'].get('refused_channels') or ['a channel'])} — "
-                   "the instruments contradicted each other there.")
+        assess += (f" {at['trust']['refused_samples']} reading(s) were left out of the learning "
+                   f"on {', '.join(at['trust'].get('refused_channels') or ['a sensor'])}: "
+                   "the instruments disagreed there.")
     assess += (" Practice sail, no race, so nothing here judges the tactics." if r.get("no_race")
-               else " No frozen playbook, so nothing here judges the tactics.")
+               else " No locked race plan, so nothing here judges the tactics.")
     lesson = ""
     if helm is not None:
-        lesson = (f"The boat sailed {helm}% of its rated polar over this recording — "
+        lesson = (f"The boat sailed {helm}% of Polar (no waves) over this recording: "
                   + ("above the cert: the rating is soft where that came from."
                      if helm > 100 else "the gap is the coaching target."))
     return {"assessment": assess, "key_lesson": lesson,
-            "proposed_learnings": (f"[{r.get('race_name')}] {hrs:.1f} h recording at {pol}% of polar"
-                                   f"; {nbins} measured cells archived." if hrs and pol else ""),
+            "proposed_learnings": (f"[{r.get('race_name')}] {hrs:.1f} h recording, boat speed vs polar {pol}%"
+                                   f"; {nbins} measured points saved." if hrs and pol else ""),
             "brain_edit": "",
-            "boat_model_note": (f"{nbins} measured (TWS,TWA) cells archived — review the proposal in "
-                                "Learnings before it touches the boat model." if nbins else ""),
+            "boat_model_note": (f"{nbins} measured points saved. Review the suggestion in "
+                                "Sail settings before it changes the boat model." if nbins else ""),
             "model": "deterministic"}
 
 
@@ -1014,11 +1018,11 @@ def _deterministic_critique(r):
                       f" — on the same wind its route was about {abs(mins)} min "
                       + ("slower" if mins > 0 else "faster") + " than the best."
                       if same_wind else
-                      f" — about {abs(mins)} min of regret vs perfect foresight."))
+                      f" — about {abs(mins)} min slower than the best route in hindsight."))
         if mins is not None and (reg.get("basis") or {}).get("note"):
             assess += " " + reg["basis"]["note"]
         lesson = (f"{side_paid} paid, not the recommended {rec}. Watch the first-beat trigger more "
-                  "aggressively next time; the branch to {side_paid} should have fired.")
+                  f"closely next time; the switch to {side_paid} should have come.")
     if fc is not None and abs(fc) >= 1:
         if fc_real:
             assess += (f" The forecast was off too: the plan's route took {abs(fc)} min "
@@ -1034,15 +1038,15 @@ def _deterministic_critique(r):
     if at.get("available"):
         bits = []
         if at.get("time_behind_optimal_min") is not None:
-            bits.append(f"{at['time_behind_optimal_min']} min behind the oracle line")
+            bits.append(f"{at['time_behind_optimal_min']} min behind the best route in hindsight")
         if at.get("extra_distance_pct") is not None:
-            bits.append(f"{at['extra_distance_pct']}% oversail")
+            bits.append(f"{at['extra_distance_pct']}% extra distance")
         if at.get("polar_pct") is not None:
-            bits.append(f"{at['polar_pct']}% of polar")
+            bits.append(f"boat speed vs polar {at['polar_pct']}%")
         if at.get("wave_corrected") and at.get("helm_pct") is not None \
                 and (at["helm_pct"] - (at.get("polar_pct") or 0)) >= 3:
-            bits.append(f"helm ~{at['helm_pct']}% flat-water-equiv (sea state ~{at.get('sea_state_hs_mean', 0)} m "
-                        "excused the rest)")
+            bits.append(f"~{at['helm_pct']}% of Polar with the waves taken out (~{at.get('sea_state_hs_mean', 0)} m "
+                        "waves cost the rest)")
         if at.get("side_worked"):
             sw = at["side_worked"]
             bits.append(f"worked the {sw} side" + (" (= the side that paid)" if sw == side_paid else f", paid was {side_paid}"))
@@ -1053,7 +1057,7 @@ def _deterministic_critique(r):
             "proposed_learnings": f"[{r['race_name']}] First beat: {side_paid} paid"
                                   + (f" (recommended {rec})" if not matched else "")
                                   + ((f"; route cost ~{mins} min on the same wind" if same_wind
-                                      else f"; regret ~{mins} min vs optimal")
+                                      else f"; ~{mins} min behind the best route")
                                      if mins is not None else "")
                                   + ((f"; forecast off by {fc} min" if fc_real
                                       else f"; {fc} min between two forecasts") if fc else "")
@@ -1062,13 +1066,13 @@ def _deterministic_critique(r):
                                   + (" (today's boat settings)"
                                      if mins is not None and _b and _b.get("boat") == "now" else "")
                                   + "."
-                                  + (f" Sailed {at['extra_distance_pct']}% over optimal at {at.get('polar_pct','?')}% of polar."
+                                  + (f" Sailed {at['extra_distance_pct']}% extra distance, boat speed vs polar {at.get('polar_pct','?')}%."
                                      if at.get("available") and at.get("extra_distance_pct") is not None else ""),
             "brain_edit": ("Tighten the first-beat side trigger — bias toward switching when early "
                            f"pressure shows on the {side_paid} side.") if not matched else
                           "Keep the current first-beat read; it matched the outcome.",
-            "boat_model_note": ("Flat-water-equivalent helm ~%d%% of polar (sea-state loss removed) — "
-                                "consider nudging helm_factor toward that; review trim/steering."
+            "boat_model_note": ("~%d%% of Polar with the waves taken out. Consider moving the "
+                                "boat's %% of Polar toward that; review trim and steering."
                                 % (at.get("helm_pct") or at.get("polar_pct")))
                                 if (at.get("available") and (at.get("helm_pct") or at.get("polar_pct"))
                                     and (at.get("helm_pct") or at.get("polar_pct")) < 92) else "",
@@ -1111,7 +1115,7 @@ def _critique(r):
         "keys: assessment (2-3 sentences on the speed the boat showed), key_lesson (one sentence), "
         "proposed_learnings (one bullet for the boat's Learnings), brain_edit (empty string — there "
         "is no plan to adjust), boat_model_note (what the measured cells suggest for the polar/helm "
-        "refinement, else empty string).")
+        "refinement, else empty string). " + PLAIN_WORDS_PROMPT)
     system = (
         "You are an expert yacht-racing coach running a POST-RACE DEBRIEF (the judge loop). You are "
         "given the frozen pre-race PLAYBOOK we carried (recommended first-beat side + variants) and the "
@@ -1148,7 +1152,7 @@ def _critique(r):
         "got right/wrong), key_lesson (one sentence), proposed_learnings (one bullet to add to the "
         "boat's Learnings for the next regatta), brain_edit (a concrete adjustment to the onboard "
         "decision brain — how to weight the first-beat side trigger next time), boat_model_note (any "
-        "polar/crossover/helm_factor refinement the track suggests, else empty string).")
+        "polar/crossover/helm_factor refinement the track suggests, else empty string). " + PLAIN_WORDS_PROMPT)
     try:
         from . import llm as lab_llm
         txt, model = lab_llm.complete(system if tactics else perf_system,

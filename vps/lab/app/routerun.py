@@ -19,17 +19,19 @@ from shared import boat_profile
 from . import boats, optimizer
 
 
-def boat_inputs(boat, boat_polar=None):
+def boat_inputs(boat, boat_polar=None, sail_chart=None):
     """The optimizer kwargs that come from a boat profile dict. The polar is the boat's own
     (#303): `boat_polar` when the caller already has it (the Orin's carried one), else resolved
     from the profile (its polar files, else its ORC cert). No boat or no polar → the optimizer
-    refuses ("No polar for this boat."), never another boat's polar."""
+    refuses ("No polar for this boat."), never another boat's polar. The jib change-downs and
+    Code 0 band are the sail chart's (#544): `sail_chart` (the one the route follows), else the
+    boat's own."""
     b = boat or {}
     return {
         "boat_polar": boat_polar if boat_polar is not None else boats.polar_for(boat),
         "safety_depth": boats.safety_depth_m(boat),
-        "jib_crossovers": b.get("jib_crossovers") or [],
-        "sail_config": boats.sail_config(boat),
+        "jib_crossovers": boats.jib_crossovers(b, sail_chart),
+        "sail_config": boats.sail_config(boat, sail_chart),
         "helm_factor": boats.helm_factor(boat),
         "polar_adjustments": boats.polar_adjustments(boat),
         "wave_coeffs": boats.wave_coeffs(boat),
@@ -110,7 +112,7 @@ def run_course(definition, course_id, start_epoch, models, *, ensemble_members=0
     table (#477); None: with the Lab extras (`grids`), so the Orin never pays for it."""
     from .wind import build_windfield
     from shared.boat_polar import NO_POLAR
-    binputs = boat_inputs(boat, boat_polar)
+    binputs = boat_inputs(boat, boat_polar, sail_chart)
     if speed_scale != 1.0:
         binputs["helm_factor"] = binputs["helm_factor"] * float(speed_scale)
     if not binputs["boat_polar"]:

@@ -46,7 +46,7 @@ const ReverseLines = (function () {
 
   // the Route sidebar's checkbox (next to "Time-loss band")
   function optionHtml() {
-    return `<label class="optchk"><input type="checkbox" id="optRevLines"> Reverse lines <span class="muted">(slower)</span></label>`;
+    return `<label class="optchk" title="Time to finish from each spot"><input type="checkbox" id="optRevLines"> Reverse lines <span class="muted">(slower)</span></label>`;
   }
 
   // the help text app.js shows next to the checkbox

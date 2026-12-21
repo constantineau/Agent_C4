@@ -38,7 +38,7 @@ const Shell = (function () {
   const LABELS = {
     course: "Course & marks", rules: "Rules & checklist", fleet: "Fleet", venue: "Venue & weather",
     gameplan: "Find route", deploy: "Lock in & send to boat", monitor: "Monitor",
-    debrief: "Debrief", router: "Router check",
+    debrief: "Debrief", router: "Route vs real races",
     boat: "Profile & limits", polar: "Polar", sailchart: "Sail chart", learnings: "Sail settings",
     races: "All races",
   };
@@ -142,7 +142,8 @@ const Shell = (function () {
     const mode = document.body.dataset.mode;
     if (!mode) return;
     let show = chartFor(mode);
-    if (show === "optMap" && !routeShown()) show = "baseMap";
+    // Course & marks shows the course being edited (marks are moved there, #388), route or not
+    if (show === "optMap" && (!routeShown() || S.sec === "course")) show = "baseMap";
     if (show === "monMap" && !monShown(typeof Mon !== "undefined" ? Mon : null, typeof Lab !== "undefined" ? Lab.sel : null)) show = null;
     S.show = show;
     // the course map shows only once it holds the picked race (not the last race's, while this one loads)
@@ -152,6 +153,7 @@ const Shell = (function () {
     paintEmpty();
     if (show === "baseMap") drawBase(); else hideCardMap(-1);
     paintTop(); paintStrip(); paintScale(); pointer(null);
+    if (typeof ChartTools !== "undefined") ChartTools.sync();   // measure, waypoints, study layers (#388)
   }
 
   // ---- the map before any route: the picked race's course ----
@@ -185,23 +187,26 @@ const Shell = (function () {
     const want = typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.courseId : null;
     const c = cs.find((x) => x.id === want) || cs[0] || null;
     const ok = !!(c && hasPositions(c));
+    // no marks placed, but a study was put on the chart: a bare chart to draw it on (#388)
+    const bare = !ok && !!d && typeof ChartTools !== "undefined" && ChartTools.wantsChart();
     const el = $("baseMap");
-    if (el) el.classList.toggle("on", ok);
-    S.baseRace = ok ? id : null;
+    if (el) el.classList.toggle("on", ok || bare);
+    S.baseRace = ok || bare ? id : null;
     // Course & Marks: the chart shows this course, so its own map in the card steps aside
     const onCourse = S.sec === "course";
     hideCardMap(ok && onCourse ? cs.indexOf(c) : -1);
-    if (!ok) {
+    if (!ok && !bare) {
       if (empty && d) paintEmpty('No marks placed yet. <a href="#course">Place them in Course &amp; Marks</a>.');
       paintScale(); pointer(null);
       return;
     }
     const st = onCourse && typeof stationPicks === "function" ? stationPicks(d) || [] : [];
-    const key = id + "|" + JSON.stringify(c) + "|" + JSON.stringify(st);
+    const key = id + "|" + (ok ? JSON.stringify(c) : "bare") + "|" + JSON.stringify(st);
     if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) { paintScale(); pointer(null); return; }
     S.baseKey = key;
-    drawCourseMap("baseMap", c, st);                         // app.js: the Course & Marks drawing
+    drawCourseMap("baseMap", ok ? c : {}, st, false, bare);  // app.js: the Course & Marks drawing
     bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
+    if (typeof ChartTools !== "undefined") ChartTools.baseDrawn(Lab._courseMaps && Lab._courseMaps.baseMap, { raceId: id, ci: ok ? cs.indexOf(c) : -1, course: ok ? c : null });
     pointer(null);
     setTimeout(paintScale, 120);
   }
@@ -297,7 +302,9 @@ const Shell = (function () {
     if (!ages) return;
     const list = on ? ChartRead.modelAges(Read.R, Date.now() / 1000) : [];
     ages.hidden = !list.length;
-    ages.innerHTML = list.map((a) => `<span class="age${a.hours != null && a.hours > 12 ? " old" : ""}" title="${esc(a.model + " " + a.cycle)}"><i></i>${esc(a.model)} ${esc(a.run)} · ${esc(ChartRead.fmtAge(a.hours))}</span>`).join("");
+    // the forecast's plain name (US detail, European…), with the model + run one hover away
+    const plain = (m) => (typeof modelPlain === "function" && modelPlain(m)) || m;
+    ages.innerHTML = list.map((a) => `<span class="age${a.hours != null && a.hours > 12 ? " old" : ""}" title="${esc(a.model + " " + a.run + " run")}"><i></i>${esc(plain(a.model))} · ${esc(ChartRead.fmtAge(a.hours))}</span>`).join("");
   }
   function setFrame(v) { if (typeof MapView !== "undefined") MapView.setFrame(+v); }
 
@@ -397,6 +404,7 @@ const Shell = (function () {
   // rememberRace() in app.js calls this: a race picked anywhere shows here; a new one reloads the list.
   function raceChanged(id) {
     forgetDefs();
+    if (typeof ChartTools !== "undefined") ChartTools.raceChanged(id);
     if (id && (!S.races || !S.races.some((r) => r.race_id === id))) loadRaces();
     else paintRaces();
     if (typeof document !== "undefined" && document.body) syncChart();
@@ -485,13 +493,17 @@ const Shell = (function () {
     // the Monitor redraws its map every 30 s: pick up the new one for the readout and scale
     const chart = $("chart");
     if (chart) chart.addEventListener("pointermove", () => { const m = activeMap(); if (m) bindMap(m); }, { passive: true });
-    setInterval(() => { if (!document.hidden && S.show === "monMap") { bindMap(activeMap()); paintScale(); } }, 3000);
+    setInterval(() => {
+      if (document.hidden || S.show !== "monMap") return;
+      bindMap(activeMap()); paintScale();
+      if (typeof ChartTools !== "undefined") ChartTools.sync();   // the Monitor's new map gets the tools too
+    }, 3000);
     // Gameplan's course picker changes which course the chart shows before a route
     document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
   }
 
   return { syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
-    onSection, syncChart, toggleWide, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
+    onSection, syncChart, toggleWide, activeMap, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
     boatsChanged, pickBoatTop, newRace, leaveCancelled, boatSwitched };
 })();
 

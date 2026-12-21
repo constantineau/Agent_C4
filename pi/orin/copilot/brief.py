@@ -227,7 +227,9 @@ def deterministic_brief(snapshot: dict, playbook=None) -> dict:
         if sail.get("wrong_sail") and optimal:
             b["recommendations"].append(_rec(
                 f"Consider changing to {optimal}",
-                f"Engine sail-crossover says {optimal} is optimal for the current TWS/TWA"
+                (f"Sail chart says {optimal} is optimal for the current TWS/TWA"
+                 if sail.get("source") == "chart" else
+                 f"Engine sail-crossover says {optimal} is optimal for the current TWS/TWA")
                 + (f"; {hoisted} is up." if hoisted else "."),
                 ["get_sail_advice"], "soon", "med"))
         nx = sail.get("next_crossover")

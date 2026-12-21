@@ -34,7 +34,7 @@ function sclSummary(d) {
 function sclEvidence(p) {
   const ev = (p && p.proposal && p.proposal.evidence) || {};
   return ((p && p.proposal && p.proposal.sails) || []).filter((s) => ev[s]).map((s) =>
-    `${s}: ${ev[s].n} stretches, ${sclDur(ev[s].seconds)}${ev[s].pct != null ? `, ${Math.round(ev[s].pct)}% of polar` : ""}`);
+    `${s}: ${ev[s].n} stretches, ${sclDur(ev[s].seconds)}${ev[s].pct != null ? `, boat speed vs polar ${Math.round(ev[s].pct)}%` : ""}`);
 }
 // what Accept would do to each sail, in words: ["J3: 4 cells added", "J2: 4 cells removed"]
 function sclChangeLines(p) {
@@ -42,8 +42,8 @@ function sclChangeLines(p) {
   if (!pv.change) return [];
   return Object.entries(pv.change).map(([sail, c]) => {
     const parts = [];
-    if ((c.added || []).length) parts.push(`${c.added.length} cell${c.added.length === 1 ? "" : "s"} added`);
-    if ((c.lost || []).length) parts.push(`${c.lost.length} cell${c.lost.length === 1 ? "" : "s"} removed`);
+    if ((c.added || []).length) parts.push(`${c.added.length} spot${c.added.length === 1 ? "" : "s"} added`);
+    if ((c.lost || []).length) parts.push(`${c.lost.length} spot${c.lost.length === 1 ? "" : "s"} removed`);
     return `${sail}: ${parts.join(", ") || "redrawn"}`;
   });
 }
@@ -63,7 +63,7 @@ function sclProposalHtml(p, sel, dirty) {
   const pv = (p.proposal && p.proposal.preview) || {};
   const change = p.id === sel && pv.change
     ? `<div class="scl-ch">${sclChangeLines(p).map((l) => `<span>${esc(l)}</span>`).join("")}
-        <span class="muted">On the chart: blue added, red removed, dashed the new outline. Accept redraws ${esc(Object.keys(pv.change).join(" and "))} on the 5° × 2 kn grid.</span></div>` : "";
+        <span class="muted">On the chart: blue added, red removed, dashed the new outline. Accept redraws ${esc(Object.keys(pv.change).join(" and "))} in 5° and 2 kn steps.</span></div>` : "";
   return `<div class="scl-prop ${p.id === sel ? "sel" : ""}" data-pid="${p.id}" onclick="sclPick(${p.id})">
     <div class="scl-text">${esc(p.text)}</div>
     <div class="scl-ev">${sclEvidence(p).map((e) => `<span>${esc(e)}</span>`).join("")}</div>
@@ -199,7 +199,7 @@ async function sclDecide(pid, what) {
       await scLoad(SCs.bid);                       // the editor shows the new version
       SCs.msg = j.note || "Saved."; if (typeof scPaint === "function") scPaint();
     }
-    SCL.msg = what === "accept" ? (j.note || "Saved.") : "Rejected. It comes back only with more evidence.";
+    SCL.msg = what === "accept" ? (j.note || "Saved.") : "Rejected. It comes back only with more sailing data.";
     await sclLoad();
   } catch (e) { SCL.msg = "Not done: " + (e.message || e); sclRepaint(); }
 }
