@@ -45,6 +45,31 @@ export function secret(name, env = process.env, files = ENV_FILES) {
 /** The Gemini key: C4_GEMINI_API_KEY, exported or in a .env. */
 export const geminiKey = (env, files) => secret("C4_GEMINI_API_KEY", env, files);
 
+/**
+ * Gemini through Vertex AI instead of the Developer API: C4_VERTEX_PROJECT (a Google Cloud
+ * project with the Vertex AI API on) and C4_VERTEX_LOCATION (default "global"). The Developer
+ * API refuses some server locations ("User location is not supported"); Vertex doesn't.
+ * Kept in .env, not the repo: the project id is private. null when no project is set.
+ */
+export function vertexConfig(env = process.env, files = ENV_FILES) {
+  const project = secret("C4_VERTEX_PROJECT", env, files);
+  if (!project) return null;
+  return { project, location: secret("C4_VERTEX_LOCATION", env, files) ?? "global" };
+}
+
+/** A fresh Vertex access token from gcloud (lasts about 1 h). Throws with a plain reason. */
+export function vertexToken(run = execFileSync) {
+  let out;
+  try {
+    out = run("gcloud", ["auth", "print-access-token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    throw new Error("Vertex AI: no token from `gcloud auth print-access-token` (is gcloud installed and logged in?)");
+  }
+  const token = String(out).trim();
+  if (!token) throw new Error("Vertex AI: gcloud gave an empty token");
+  return token;
+}
+
 /** The dev Lab's container: <C4_DEV_PROJECT>-lab-1, the project as compose.dev.yml resolves it
  * (exported, else a .env, else c4-dev; #314). */
 export const devLabContainer = (env = process.env, files = ENV_FILES) =>
