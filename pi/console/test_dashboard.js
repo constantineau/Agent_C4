@@ -386,12 +386,13 @@ test("#444 a course across 180° draws as one piece, the same as the course move
       { name: "Finish", lat: 10, lon: w(lon0 - 0.08) }] };
     T.D.App.pbTrack = { variant: "v", points: [{ lat: 10, lon: w(lon0 - 0.1) }, { lat: 10.08, lon: w(lon0 + 0.05) },
       { lat: 10.15, lon: w(lon0 + 0.1) }] };
-    T.D.App.nav = { position: { lat: 10.05, lon: w(lon0 + 0.02) },
-      next_mark: { index: 1, name: "Top", distance_nm: 6, bearing_deg: 40 } };
+    T.D.App.pbTrackSig = T.D.courseSig(T.D.App.courseMap);
+    T.D.App.nav = aim({ position: { lat: 10.05, lon: w(lon0 + 0.02) },
+      next_mark: { index: 1, name: "Top", distance_nm: 6, bearing_deg: 40 } }, T.D.App.courseMap);
     return T.D.courseMapHtml();
   };
   const at0 = draw(0), at180 = draw(180);
-  ok(/svg/.test(at180), "no map");
+  ok(/svg/.test(at180) && /rc-plan/.test(at180), "no map or no plan line");
   ok(at180 === at0, "the map across 180° differs from the same course at 0°");
 });
 
@@ -1065,6 +1066,7 @@ test("Codex round 7: on a course mismatch the cached plan is not drawn, and the 
   map.clientWidth = 360; map.clientHeight = 280;
   T.D.App.courseMap = Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "race-a" });
   T.D.App.pbTrack = { variant: "v", points: [{ lat: 45, lon: -82 }, { lat: 45.1, lon: -81.9 }, { lat: 45.2, lon: -81.8 }] };
+  T.D.App.pbTrackSig = T.D.courseSig(T.D.App.courseMap);
   const navA = aim({ route: "race-a", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, T.D.App.courseMap);
   T.D.App.nav = navA;
   T.D.drawChart(true);
@@ -1080,6 +1082,41 @@ test("Codex round 7: on a course mismatch the cached plan is not drawn, and the 
   T.D.checkCourse();
   await flush();
   ok(urls.indexOf("/api/course") >= 0 && urls.indexOf("/api/playbook/track") >= 0, "not both read at once: " + urls);
+});
+test("Codex round 8: a later mark moves (next mark unchanged): the old plan is hidden until the new plan read lands", async () => {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  const course = Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "r" });
+  const planOld = { available: true, variant: "old", points: [{ lat: 45, lon: -82 }, { lat: 45.1, lon: -81.9 }, { lat: 45.2, lon: -81.8 }] };
+  const planNew = { available: true, variant: "new", points: [{ lat: 45, lon: -82 }, { lat: 45.1, lon: -81.9 }, { lat: 45.3, lon: -81.7 }] };
+  let courseNow = course, planNow = planOld, releasePlan = null;
+  T.ctx.fetchImpl = (url) => {
+    if (url === "/api/course") return json(courseNow);
+    if (url === "/api/playbook/track") {
+      if (planNow === planNew) return new Promise((res) => { releasePlan = () => res({ ok: true, status: 200, json: () => Promise.resolve(planNow) }); });
+      return json(planNow);
+    }
+    return Promise.reject(new Error("down"));
+  };
+  await T.D.fetchChartData(true);
+  T.D.App.nav = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, course);
+  T.tick(1500);
+  T.D.drawChart(true);
+  ok(/rc-plan/.test(map.innerHTML), "plan missing on its own course");
+  // the Finish moves; Top (the next mark) and everything the navigator says stay the same
+  courseNow = JSON.parse(JSON.stringify(course)); courseNow.marks[2].lat += 0.05;
+  planNow = planNew;
+  await T.D.fetchChartData(false);   // the 30 s course poll
+  ok(T.D.courseMatches(T.D.App.courseMap, T.D.App.nav), "the next mark should still match");
+  ok(T.D.chartInputs("course", 300, 200).plan === null, "the old plan still passed to the chart");
+  T.tick(1500);
+  T.D.drawChart(true);
+  ok(!/rc-plan/.test(map.innerHTML), "the old plan drawn over the changed course");
+  ok(typeof releasePlan === "function", "the plan was not read again at once");
+  releasePlan(); await flush(); await flush();
+  const inp = T.D.chartInputs("course", 300, 200);
+  ok(inp.plan && inp.plan.variant === "new", "the new plan not drawn once read: " + JSON.stringify(inp.plan && inp.plan.variant));
 });
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();

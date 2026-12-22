@@ -529,15 +529,29 @@
      again each time the detail opens: a homework push mid-day replaces it, #184-5), the boat is
      the live /navigator position; the leg being sailed is highlighted and the dashed line is
      boat → next mark. Redraws with the 3-s poll. */
+  /* The course a plan was read against (Codex round 8): the route id and every mark's name and
+     position (5 decimals, ~1 m). The cached plan is drawn only while it equals the course's now. */
+  function courseSig(c) {
+    if (!c || !Array.isArray(c.marks)) return null;
+    const f = (v) => (typeof v === "number" ? v.toFixed(5) : "?");
+    return String(c.route || "") + "|" + c.marks.map((m) => (m && m.name) + "@" + f(m && m.lat) + "," + f(m && m.lon)).join(";");
+  }
   async function fetchCourse() {
     const r = await fetchJSON("/course", 8000);
     if (!r) return;                       // no answer: keep the map we have
     App.courseMap = r.available && (r.marks || []).length >= 2 ? r : null;
     App.courseFirst = (r.available && (r.marks || []).find((m) => validPos(m))) || null;
+    // the course changed under a cached plan (a mark moved, added, renamed): the plan goes now
+    // and is read again at once, not on its 2 min timer
+    if (App.pbTrack && App.pbTrackSig !== courseSig(App.courseMap)) {
+      App.pbTrack = null;
+      fetchTrack().then(() => drawChart());
+    }
   }
   async function fetchTrack() {   // NOT memoized — a mid-day re-push replaces the playbook
     const r = await fetchJSON("/playbook/track", 8000);
     App.pbTrack = r && r.available && (r.points || []).length >= 2 ? r : null;
+    App.pbTrackSig = courseSig(App.courseMap);   // stamped with the course it landed against
   }
   /* the Time to Mark detail's map: the race chart (racechart.js, the one beside the tiles too)
      drawn bigger, over the whole course, with the leg-line offset and the full laylines legend */
@@ -744,7 +758,8 @@
     const nav = same || !App.nav ? App.nav
       : Object.assign({}, App.nav, { next_mark: null, leg: null });   // no line, no laylines
     // a plan or route made for another course is not drawn over this one (Codex round 7)
-    return { course: App.courseMap, nav: nav, plan: same ? App.pbTrack : null, route: same ? chartRoute() : null, wake: App.wake,
+    const planOk = same && App.pbTrack && App.pbTrackSig === courseSig(App.courseMap);
+    return { course: App.courseMap, nav: nav, plan: planOk ? App.pbTrack : null, route: same ? chartRoute() : null, wake: App.wake,
       heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0,
       courseChanged: !same };
   }
@@ -796,7 +811,8 @@
   }
   async function fetchChartData(withTrack) {
     if (App.src !== "live") return;
-    await Promise.all([fetchCourse(), withTrack ? fetchTrack() : null]);
+    await fetchCourse();                 // the course first: the plan is stamped with the course it lands on
+    if (withTrack) await fetchTrack();
     drawChart();
   }
 
@@ -3576,7 +3592,7 @@
       oldTag: oldTag, poll: poll, onWake: onWake, courseMapHtml: courseMapHtml, selectorHtml: selectorHtml,
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
       tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, courseMatches: courseMatches,
-      checkCourse: checkCourse, setChartView: setChartView, fetchReroute: fetchReroute,
+      checkCourse: checkCourse, fetchTrack: fetchTrack, fetchChartData: fetchChartData, courseSig: courseSig, setChartView: setChartView, fetchReroute: fetchReroute,
       provenanceTableHtml: provenanceTableHtml, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,
