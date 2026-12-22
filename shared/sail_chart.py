@@ -192,6 +192,33 @@ def inside(poly, twa, tws, edges=True) -> bool:
     return c
 
 
+def tws_cover(poly, twa) -> list:
+    """The wind ranges the polygon [[twa, tws], ...] covers at this TWA (not folded), exact: the
+    TWS where its edges meet the TWA line, joined where the shape lies between them. Sorted
+    [(lo, hi)]; a shape that only touches the line gives (t, t); [] = none (#590)."""
+    if not poly or len(poly) < 3:
+        return []
+    x = float(twa)
+    ys = set()
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % len(poly)]
+        x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
+        if x == x1:
+            ys.add(y1)                    # a corner on the line (an edge along it: both ends)
+        elif x == x2:
+            ys.add(y2)
+        elif min(x1, x2) < x < max(x1, x2):
+            ys.add(y1 + (y2 - y1) * (x - x1) / (x2 - x1))
+    ys = sorted(ys)
+    out = []
+    for i, y in enumerate(ys):            # every one is on an edge, so covered
+        if out and inside(poly, x, (ys[i - 1] + y) / 2.0):
+            out[-1] = (out[-1][0], y)
+        else:
+            out.append((y, y))
+    return out
+
+
 def sails_at(chart, tws, twa) -> list:
     """The sails the chart allows at this wind, in chart order ([] = none, or no chart). TWA is
     folded to 0-180."""
@@ -405,14 +432,10 @@ def code0_fit(band, tws, twa):
     a, t = fold(twa), max(0.0, float(tws))
     if inside(poly, a, t):
         return "in_range"
-    lo, hi = min(p[1] for p in poly), max(p[1] for p in poly)
-    below = above = False
-    k = lo
-    while k <= hi + 1e-9:
-        if inside(poly, a, k):
-            below = below or k < t
-            above = above or k > t
-        k += _SCAN_STEP
+    # the shape's exact wind ranges at this TWA (#590: a 0.5 kn scan missed a thin part)
+    cover = tws_cover(poly, a)
+    below = any(lo < t for lo, _hi in cover)
+    above = any(hi > t for _lo, hi in cover)
     if below and not above:
         return "overpowered"
     if above and not below:
