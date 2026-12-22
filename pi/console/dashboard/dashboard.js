@@ -543,15 +543,36 @@
     App.courseFirst = (r.available && (r.marks || []).find((m) => validPos(m))) || null;
     // the course changed under a cached plan (a mark moved, added, renamed): the plan goes now
     // and is read again at once, not on its 2 min timer
-    if (App.pbTrack && App.pbTrackSig !== courseSig(App.courseMap)) {
+    if (App.pbTrack && !planOnCourse()) {
       App.pbTrack = null;
       fetchTrack().then(() => drawChart());
     }
   }
   async function fetchTrack() {   // NOT memoized — a mid-day re-push replaces the playbook
     const r = await fetchJSON("/playbook/track", 8000);
-    App.pbTrack = r && r.available && (r.points || []).length >= 2 ? r : null;
+    // a plan the engine says is for another course (course_hash null) is never kept (#595)
+    const other = r && "course_hash" in r && !r.course_hash;
+    App.pbTrack = r && r.available && !other && (r.points || []).length >= 2 ? r : null;
     App.pbTrackSig = courseSig(App.courseMap);   // stamped with the course it landed against
+    // the plan is for a course other than the one we hold: our course read is the old one (the
+    // course changed while it was in flight). Read it again now (at most every 5 s), not in 30 s.
+    const t = App.pbTrack, c = App.courseMap;
+    if (t && c && typeof t.course_hash === "string" && typeof c.course_hash === "string" &&
+        t.course_hash !== c.course_hash && Date.now() - (App.courseAskAt || 0) >= COURSE_RECHECK_MS) {
+      App.courseAskAt = Date.now();
+      fetchCourse().then(() => drawChart());
+    }
+  }
+  /* Is the cached plan for the course loaded now? The engine names the course a plan is for
+     (`course_hash` on /playbook/track) the way /course names the course aboard (#595): equal =
+     the same course, whatever changed while either read was in flight, and an old playbook left
+     aboard after a course change is never drawn. An engine from before that field: the plan is
+     stamped with the course current when its read landed (#552). */
+  function planOnCourse() {
+    const t = App.pbTrack, c = App.courseMap;
+    if (!t || !c) return false;
+    if ("course_hash" in t) return !!t.course_hash && t.course_hash === c.course_hash;
+    return App.pbTrackSig === courseSig(c);
   }
   /* the Time to Mark detail's map: the race chart (racechart.js, the one beside the tiles too)
      drawn bigger, over the whole course, with the leg-line offset and the full laylines legend */
@@ -576,7 +597,7 @@
       const cross = (dx * (q[1] - a[1]) - dy * (q[0] - a[0])) / len;
       foot += " · " + r1(Math.abs(cross)) + " nm " + (cross > 0 ? "right" : "left") + " of the leg line";
     }
-    if (App.pbTrack) foot += (foot ? " · " : "") + "plan = " + esc2(App.pbTrack.variant_label || App.pbTrack.variant);
+    if (planOnCourse()) foot += (foot ? " · " : "") + "plan = " + esc2(App.pbTrack.variant_label || App.pbTrack.variant);
     const lay = same && nav.leg && nav.leg.laylines;
     return '<div class="rc-title" style="margin-top:10px">Course and plan</div>' +
       RC.wrap(b, W, H, "rc-svg rc-big") +
@@ -762,7 +783,7 @@
     const nav = same || !App.nav ? App.nav
       : Object.assign({}, App.nav, { next_mark: null, leg: null });   // no line, no laylines
     // a plan or route made for another course is not drawn over this one (Codex round 7)
-    const planOk = same && App.pbTrack && App.pbTrackSig === courseSig(App.courseMap);
+    const planOk = same && planOnCourse();
     return { course: App.courseMap, nav: nav, plan: planOk ? App.pbTrack : null, route: same ? chartRoute() : null, wake: App.wake,
       heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0,
       padTopW: padTop ? 170 : 0,   // the Leg / Course buttons' width (2 x 64+ px, gaps, padding)
@@ -3654,7 +3675,7 @@
       oldTag: oldTag, poll: poll, onWake: onWake, courseMapHtml: courseMapHtml, selectorHtml: selectorHtml,
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
       tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, courseMatches: courseMatches,
-      checkCourse: checkCourse, fetchTrack: fetchTrack, fetchChartData: fetchChartData, courseSig: courseSig, setChartView: setChartView, fetchReroute: fetchReroute,
+      checkCourse: checkCourse, fetchTrack: fetchTrack, planOnCourse: planOnCourse, fetchChartData: fetchChartData, courseSig: courseSig, setChartView: setChartView, fetchReroute: fetchReroute,
       provenanceTableHtml: provenanceTableHtml, provValue: provValue, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, fetchPower: fetchPower, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,

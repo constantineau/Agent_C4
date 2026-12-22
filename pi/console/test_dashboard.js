@@ -1118,6 +1118,80 @@ test("Codex round 8: a later mark moves (next mark unchanged): the old plan is h
   const inp = T.D.chartInputs("course", 300, 200);
   ok(inp.plan && inp.plan.variant === "new", "the new plan not drawn once read: " + JSON.stringify(inp.plan && inp.plan.variant));
 });
+/* #595: the engine names the course a plan is for (course_hash on /playbook/track, the same
+   identity /course sends); the console draws the plan only while the two are equal */
+function planCase() {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  const pts = (end) => [{ lat: 45, lon: -82 }, { lat: 45.1, lon: -81.9 }, { lat: end, lon: -81.8 }];
+  const S = { course: Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "r", course_hash: "load1:r:aaa" }),
+    plan: { available: true, variant: "old", course_hash: "load1:r:aaa", points: pts(45.2) }, hold: null, release: null, urls: [] };
+  T.ctx.fetchImpl = (url) => {
+    S.urls.push(url);
+    if (url === "/api/course") return json(S.course);
+    if (url === "/api/playbook/track") {
+      if (!S.hold) return json(S.plan);
+      const body = S.hold; S.hold = null;
+      return new Promise((res) => { S.release = () => res({ ok: true, status: 200, json: () => Promise.resolve(body) }); });
+    }
+    return Promise.reject(new Error("down"));
+  };
+  return { T: T, map: map, S: S, pts: pts };
+}
+test("#595 a plan read in flight across a course change is not drawn on the new course; both are read again", async () => {
+  const { T, map, S, pts } = planCase();
+  await T.D.fetchChartData(true);
+  T.D.App.nav = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, S.course);
+  T.tick(1500); T.D.drawChart(true);
+  ok(/rc-plan/.test(map.innerHTML), "plan missing on its own course");
+  // a plan read leaves, answered for the course aboard then (load1)...
+  S.hold = S.plan;
+  const inFlight = T.D.fetchTrack();
+  // ...and before it lands the course is loaded again: same route, same marks (a new rounding
+  // side), so nothing the console can see in the marks changed
+  S.course = Object.assign({}, S.course, { course_hash: "load2:r:aaa" });
+  S.plan = { available: true, variant: "new", course_hash: "load2:r:aaa", points: pts(45.3) };
+  await T.D.fetchChartData(false);
+  T.tick(6000);
+  S.urls.length = 0;
+  S.release(); await inFlight; await flush(); await flush(); await flush();
+  ok(S.urls.indexOf("/api/course") >= 0 && S.urls.indexOf("/api/playbook/track") >= 0, "not read again at once: " + S.urls);
+  const inp = T.D.chartInputs("course", 300, 200);
+  ok(inp.plan && inp.plan.variant === "new", "the new course's plan not drawn: " + JSON.stringify(inp.plan && inp.plan.variant));
+  // the case itself: the old plan landing after the course read must never pass, whatever the order
+  T.D.App.pbTrack = { available: true, variant: "old", course_hash: "load1:r:aaa", points: pts(45.2) };
+  T.D.App.pbTrackSig = T.D.courseSig(T.D.App.courseMap);   // #552's stamp would have let it through
+  ok(!T.D.planOnCourse() && T.D.chartInputs("course", 300, 200).plan === null, "the old plan passed on the new course");
+  T.tick(1500); T.D.drawChart(true);
+  ok(!/rc-plan/.test(map.innerHTML), "the old plan drawn over the new course");
+});
+test("#595 an old playbook left aboard after a course change is not drawn", async () => {
+  const { T, map, S } = planCase();
+  S.plan = Object.assign({}, S.plan, { course_hash: null, course_note: "Gameplan is for another course. Not sent to GPS." });
+  await T.D.fetchChartData(true);
+  T.D.App.nav = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, S.course);
+  ok(T.D.App.pbTrack === null && !T.D.planOnCourse(), "a plan for another course was kept");
+  ok(T.D.chartInputs("course", 300, 200).plan === null, "a plan for another course passed to the chart");
+  T.tick(1500); T.D.drawChart(true);
+  ok(!/rc-plan/.test(map.innerHTML), "the old playbook's plan drawn");
+  ok(!/plan = /.test(T.D.courseMapHtml()), "the detail names a plan that isn't drawn");
+});
+test("#595 hashes differ → hidden; an engine without course_hash keeps #552's check", async () => {
+  const { T, S } = planCase();
+  await T.D.fetchChartData(true);
+  ok(T.D.planOnCourse(), "same hash, not on course");
+  T.D.App.courseMap = Object.assign({}, T.D.App.courseMap, { course_hash: "load9:r:aaa" });
+  ok(!T.D.planOnCourse(), "another course's hash passed");
+  // an older engine: neither answer has the field; the plan is stamped with the course it landed on
+  const oldCourse = Object.assign({}, S.course); delete oldCourse.course_hash;
+  const oldPlan = Object.assign({}, S.plan); delete oldPlan.course_hash;
+  S.course = oldCourse; S.plan = oldPlan;
+  await T.D.fetchChartData(true);
+  ok(T.D.planOnCourse(), "an older engine's plan not drawn on its course");
+  T.D.App.courseMap = JSON.parse(JSON.stringify(oldCourse)); T.D.App.courseMap.marks[2].lat += 0.05;
+  ok(!T.D.planOnCourse(), "an older engine's plan passed on a moved course");
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];
