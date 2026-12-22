@@ -403,3 +403,37 @@ def test_advice_sticky_edge_finds_narrow_shapes():
     assert SC._near(bar, 90, 16.0) and not SC._near(bar, 90, 17.0)
     # far away stays out
     assert SC.advice(thin, 23, 45, ["J4"])["in_range"] is False
+
+
+# ---- #590: the Code 0 fit check reads the shape's exact wind range at the TWA, not a 0.5 kn scan
+def _c0(poly):
+    return SC.code0_band(chart(("C0", poly)), {"sail_inventory": ["C0"]})
+
+
+@pytest.mark.parametrize("poly, twa, tws, want", [
+    # Codex's examples: a sliver of the shape lies between two 0.5 kn steps
+    ([[50, 0], [100, 0.2], [50, 20]], 99.9, 5, "overpowered"),
+    ([[50, 0], [50, 20], [110, 10.2]], 109.5, 15, "overpowered"),
+    ([[50, 0], [110, 10.2], [50, 20]], 109.5, 12, "overpowered"),     # the issue's own
+    ([[50, 20], [110, 10.2], [50, 30]], 109.5, 5, "underpowered"),    # a sliver above the wind
+    ([[50, 0], [110, 10.2], [50, 20]], 110.5, 12, "wrong_angle"),     # past the tip: none
+    ([[50, 0], [110, 10.2], [50, 20]], 110, 10.2, "in_range"),        # the tip itself
+    ([[50, 0], [110, 10.2], [50, 20]], 110, 12, "overpowered"),       # level with the tip
+])
+def test_code0_fit_finds_a_thin_part_of_the_shape(poly, twa, tws, want):
+    assert SC.code0_fit(_c0(poly), tws, twa) == want
+    assert SC.code0_fit(_c0(poly), tws, -twa) == want                 # port or starboard
+
+
+def test_tws_cover_is_the_shapes_exact_wind_range_at_a_twa():
+    tri = [[50, 0], [110, 10.2], [50, 20]]
+    (lo, hi), = SC.tws_cover(tri, 109.5)
+    assert lo == pytest.approx(10.2 * 59.5 / 60) and hi == pytest.approx(20 - 9.8 * 59.5 / 60)
+    assert SC.tws_cover(tri, 110) == [(10.2, 10.2)]                   # touches at one wind
+    assert SC.tws_cover(tri, 111) == []
+    assert SC.tws_cover(sq(60, 90, 4, 18), 60) == [(4.0, 18.0)]       # along a vertical edge
+    # a notch: two separate wind ranges at one TWA
+    u = [[40, 0], [100, 0], [100, 30], [40, 30], [40, 20], [90, 20], [90, 10], [40, 10]]
+    assert SC.tws_cover(u, 60) == [(0.0, 10.0), (20.0, 30.0)]
+    assert SC.tws_cover(u, 95) == [(0.0, 30.0)]
+    assert SC.code0_fit(_c0(u), 15, 60) == "overpowered"            # in the notch: as before

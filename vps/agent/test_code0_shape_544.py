@@ -34,3 +34,13 @@ def test_an_older_band_is_judged_on_its_box():
     assert fit(5, 150, old) == ("wrong_angle", "A3")
     off = dict(BM, code0=dict(BAND, enabled=False))
     assert fit(5, 60, off) == ("no_model", None)
+
+
+def test_a_thin_part_of_the_shape_is_found_590():
+    """#590: the shape's exact wind range at this TWA, not a 0.5 kn scan (Codex's examples)."""
+    for poly, twa, tws in (([[50, 0], [100, 0.2], [50, 20]], 99.9, 5),
+                           ([[50, 0], [50, 20], [110, 10.2]], 109.5, 15)):
+        band = SC.code0_band({"version": 1, "sails": [{"name": "C0", "color": "#336699",
+                                                       "polygon": poly}]},
+                             {"sail_inventory": ["C0"]})
+        assert fit(tws, twa, dict(BM, code0=band)) == ("overpowered", "A3")

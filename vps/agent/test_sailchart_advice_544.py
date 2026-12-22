@@ -318,3 +318,38 @@ def test_no_curves_gap_never_calls_a_sail_out_of_service(aboard, monkeypatch):
     r = sails.get_sail_advice(16, 100, "J1", BOAT)
     assert r["change_to"] != "J2" and "Change to J2" not in r["recommendation"]
     assert r["recommendation"].startswith("Keep J1. J2 is out of service.")
+
+
+# ---- #584: curves aboard, but none has a speed at this angle: the speed guide's sail, said so ----
+def test_no_curve_here_names_the_speed_guide_584(aboard):
+    """12 kn at 20° (no shape, no curve) and 30° (the J1's shape, no curve): the route flies the
+    speed guide's sail there (the optimizer's polar_sail falls back to the crossover table), so
+    the advice keeps that call but never calls it the polar's or 'faster'."""
+    assert all(not SPD(s, 12, a) for s in SPD.sails for a in (20, 30))
+    aboard["put"](None)
+    guide = sails.get_sail_advice(12, 20, None, BOAT)["optimal_sail"]
+    assert guide
+    aboard["put"](GAP)
+    r = sails.get_sail_advice(12, 20, None, BOAT)
+    assert r["optimal_sail"] == guide and r["chart"]["polar_from"] == "speed guide"
+    assert "(speed guide)" in r["recommendation"]
+    up = next(s for s in ("A3", "S1") if s != guide)
+    r = sails.get_sail_advice(12, 20, up, BOAT)
+    assert r["change_to"] == guide and r["fit"] not in (None, "in_range", "no_model")
+    assert "faster" not in r["recommendation"] and "(speed guide)" in r["recommendation"]
+    r = sails.get_sail_advice(12, 30, None, BOAT)                    # charted, no curve
+    assert r["chart"]["unsailable"] is True and r["chart"]["polar_from"] == "speed guide"
+    assert f"Speed guide says {r['optimal_sail']}." in r["chart"]["note"]
+    assert "Polar says" not in r["chart"]["note"]
+    # a curve covers the angle: the polar's own call, no label
+    r = sails.get_sail_advice(12, 100, None, BOAT)
+    assert "polar_from" not in r["chart"] and "speed guide" not in r["recommendation"]
+
+
+def test_fit_on_chart_finds_a_thin_part_of_the_shape_590():
+    """#590 (the same 0.5 kn scan in the advice's out-of-range reason): exact, not sampled."""
+    c = chart_of(("C0", [[50, 0], [100, 0.2], [50, 20]]))
+    assert sails._fit_on_chart(c, "C0", 5, 99.9) == "overpowered"
+    c = chart_of(("C0", [[50, 20], [110, 10.2], [50, 30]]))
+    assert sails._fit_on_chart(c, "C0", 5, 109.5) == "underpowered"
+    assert sails._fit_on_chart(c, "C0", 5, 111) == "wrong_angle"

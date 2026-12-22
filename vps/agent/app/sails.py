@@ -392,8 +392,10 @@ def _fit_on_chart(chart, sail, tws, a_twa):
     from shared import sail_chart as SC
     poly = next((s.get("polygon") for s in chart.get("sails") or []
                  if str(s.get("name")).upper() == str(sail).upper()), None) or []
-    lower = any(SC.inside(poly, a_twa, t / 2.0) for t in range(0, int(tws * 2)))
-    higher = any(SC.inside(poly, a_twa, t / 2.0) for t in range(int(tws * 2) + 1, 121))
+    # the shape's exact wind ranges at this angle, on the chart's 0-60 kn (#590: no 0.5 kn scan)
+    cover = SC.tws_cover(poly, a_twa)
+    lower = any(lo < tws and hi >= 0 for lo, hi in cover)
+    higher = any(hi > tws and lo <= SC.TWS_MAX for lo, hi in cover)
     if lower and not higher:
         return "overpowered"
     if higher and not lower:
@@ -418,14 +420,24 @@ class _ChartCall:
 
     def polar(self, a):
         """The polar's fastest sail here: by the per-sail curves (minus sails out of service), else
-        the speed guide's zone (no curves aboard)."""
-        from shared import chart_route as CR
-        if self.spd and self.curves:
-            best = CR.fastest(self.curves, lambda s: self.speed(s, a))[0]
-            if best is not None:
-                return best
+        the speed guide's zone (no curves aboard, or none of them has a speed here: the router's
+        polar_sail falls back to its crossover table the same way; `by_guide` says which)."""
+        if self.curved(a):
+            from shared import chart_route as CR
+            return CR.fastest(self.curves, lambda s: self.speed(s, a))[0]
         z = next((z for z in self.guide if z["twa_min"] <= a <= z["twa_max"]), None)
         return z["sail"] if z and str(z["sail"]).upper() not in self.gone else None
+
+    def curved(self, a):
+        """Does a per-sail curve (of a sail in service) have a speed at this angle?"""
+        from shared import chart_route as CR
+        return bool(self.spd and self.curves) and \
+            CR.fastest(self.curves, lambda s: self.speed(s, a))[0] is not None
+
+    def by_guide(self, a):
+        """Curves aboard, but none has a speed here: the polar's sail is the speed guide's (#584),
+        and the words must say so (never 'polar says' or 'faster')."""
+        return bool(self.spd and self.curves) and not self.curved(a)
 
     def pick(self, a):
         """(sail, kind, allowed): kind as shared/chart_route.choose ("uncovered" / "unsailable"
@@ -539,9 +551,13 @@ def _with_chart(out, tws, twa, src=None):
     polar = call.polar(a_twa)
     if polar is None and str(out.get("optimal_sail")).upper() not in call.gone:
         polar = out.get("optimal_sail")
+    # #584: curves aboard but none has a speed here: the sail is the speed guide's, said so
+    guide = polar is not None and call.by_guide(a_twa)
     lk = chart.get("locked") or {}
     info = {"version": chart.get("version"), "race": lk.get("race_name") or lk.get("race_id"),
             "allowed": allowed}
+    if guide:
+        info["polar_from"] = "speed guide"
     if kind in ("uncovered", "unsailable"):
         # the route flies the polar's fastest sail here: the call, the change and the words are
         # all about that sail (Codex on #550)
@@ -549,7 +565,8 @@ def _with_chart(out, tws, twa, src=None):
             line = CHART_NONE_HERE
             out["chart"] = dict(info, note=line)
         else:
-            line = CR.unsailable_line(allowed, tws, a_twa, f"Polar says {polar}." if polar else None)
+            says = "Speed guide says" if guide else "Polar says"
+            line = CR.unsailable_line(allowed, tws, a_twa, f"{says} {polar}." if polar else None)
             out["chart"] = dict(info, note=line, unsailable=True)
         out.update(source="chart", tossup_with=[])
         if not polar:
@@ -577,7 +594,8 @@ def _with_chart(out, tws, twa, src=None):
             else:
                 out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
         elif not crew:
-            out["recommendation"] = f"{polar} for {round(a_twa)}° TWA, {round(tws)} kts. {line}"
+            out["recommendation"] = (f"{polar} for {round(a_twa)}° TWA, {round(tws)} kts"
+                                     f"{' (speed guide)' if guide else ''}. {line}")
         elif call.same_curve(crew, polar):
             # one curve (a jib change-down): the guide's jib bands still judge it, as long as
             # its change stays on that curve
@@ -587,6 +605,10 @@ def _with_chart(out, tws, twa, src=None):
                 out["recommendation"] = f"{out.get('recommendation') or ''} {line}".strip()
             else:
                 _keep(out, f"{crew} is right here. {line}")
+        elif guide:
+            # no curve prices either sail here: the route flies the guide's sail (no hold to
+            # judge on curves), and the words never call it faster
+            _change(out, polar, f"Change to {polar} (speed guide). {line}")
         elif call.holds(crew, polar, a_twa, tol):
             _keep(out, f"{crew} is fine. {polar} is a little faster. {line}")
         else:
