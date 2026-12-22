@@ -564,6 +564,31 @@ def _playbook_course_ok(bundle, route=None):
     return PLAN_OLD_COURSE
 
 
+def plan_course(bundle):
+    """Which course the gameplan's track is for, named as GET /course names the course aboard
+    (`course_hash`, orinroute.course_hash), so the iPad draws the plan line only over that course
+    (#595). One read under COURSE_LOCK: the check and the hash see the same course.
+    → {"course_hash": <the course aboard's hash>} when the gameplan was routed on it;
+      {"course_hash": None, "course_note": PLAN_OLD_COURSE} when it was routed on another course
+      (an old playbook still loaded after a course change, a course edited aboard);
+      {} when it can't be told (a bundle frozen before the check): the iPad then keeps its own
+      check, as with an engine from before this field."""
+    with orinroute.COURSE_LOCK:
+        why = _playbook_course_ok(bundle)
+        if why == PLAN_UNCHECKED:
+            return {}
+        if why is None:
+            try:
+                route = NAV.active_route()
+                marks = NAV._marks(route) or []
+                h = orinroute.course_hash(route, marks) if marks else None
+            except Exception:  # noqa: BLE001 — no course read: not this course
+                h = None
+            if h:
+                return {"course_hash": h}
+        return {"course_hash": None, "course_note": PLAN_OLD_COURSE}
+
+
 def _new_route(source, route):
     """The stored re-route to send → (route dict, None) or (None, crew-facing note). Never computes
     one: routes are made only on the crew's Re-route now button (#125). 'orin' is the Orin's last

@@ -392,8 +392,19 @@ def sail_chart_ep():
 
 @app.get("/course")
 def course(route: str | None = None):
-    """The active course: marks + per-leg bearing/distance (for the schematic plot)."""
-    return navigator.get_course(route)
+    """The active course: marks + per-leg bearing/distance (for the schematic plot), and
+    `course_hash`, the course's identity (orinroute.course_hash: the course load, the route and
+    every mark's name and position). /playbook/track names the course its plan is for the same
+    way, so the iPad never draws a plan over another course (#595). Read under the course lock,
+    so the hash is the hash of the marks sent."""
+    with orinroute.COURSE_LOCK:
+        out = navigator.get_course(route)
+        if out.get("available"):
+            try:
+                out = dict(out, course_hash=orinroute.course_hash(out["route"], out["marks"]))
+            except Exception:  # noqa: BLE001 — no hash: the iPad falls back to its own check
+                pass
+    return out
 
 
 @app.get("/navigator")
@@ -792,7 +803,12 @@ def playbook_track(variant: str | None = None):
     """The loaded playbook's optimizer route — the ACTIVE variant's frozen `route.path` points —
     so the console course map can draw the plan line, not just the rhumb legs. Same variant pick
     as the deviation core (requested id → bundle recommended → first). Pre-loaded homework only:
-    legal in-race."""
+    legal in-race.
+
+    `course_hash` (#595): the course the plan is for, as GET /course names it, or null when the
+    playbook was routed on another course than the one aboard (`course_note` says so). The iPad
+    draws the plan only while it equals /course's. Left out for a bundle frozen before the Lab's
+    course hash (#150): then it can't be told."""
     bundle = deviation._load_playbook()
     if not bundle:
         return {"available": False, "note": "no playbook aboard"}
@@ -801,6 +817,7 @@ def playbook_track(variant: str | None = None):
     if not path:
         return {"available": False, "note": "Gameplan option has no track."}
     return {"available": True, "race_id": bundle.get("race_id"),
+            **gpsout.plan_course(bundle),
             "variant": str(v.get("id") or v.get("name") or ""),
             "variant_label": v.get("name") or str(v.get("id") or "the plan"),
             "recommended": bundle.get("recommended"),
