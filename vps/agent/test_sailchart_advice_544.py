@@ -333,6 +333,8 @@ def test_no_curve_here_names_the_speed_guide_584(aboard):
     r = sails.get_sail_advice(12, 20, None, BOAT)
     assert r["optimal_sail"] == guide and r["chart"]["polar_from"] == "speed guide"
     assert "(speed guide)" in r["recommendation"]
+    # never both labels (Codex on #597): an uncovered area says the guide's note, not "Polar advice"
+    assert "Polar advice" not in r["recommendation"] and "Polar advice" not in str(r["chart"].get("note"))
     up = next(s for s in ("A3", "S1") if s != guide)
     r = sails.get_sail_advice(12, 20, up, BOAT)
     assert r["change_to"] == guide and r["fit"] not in (None, "in_range", "no_model")

@@ -332,6 +332,7 @@ def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, b
 # hysteresis), else it is a change call. The zones (the dial, the tile's look-ahead) and the next
 # crossover are the chart's too. No chart aboard: the advice is exactly what it was.
 CHART_NONE_HERE = "Chart has no sail here. Polar advice."
+CHART_NONE_HERE_GUIDE = "Chart has no sail here. Speed guide advice."   # #584
 HOLD_TOL = 0.06          # the router's default (optimizer.PEEL_HOLD_TOL); the boat's peel_hold_tol wins
 ZONE_STEP = 1.0          # deg: the chart's zones are sampled on this TWA grid
 
@@ -564,7 +565,7 @@ def _with_chart(out, tws, twa, src=None):
         # the route flies the polar's fastest sail here: the call, the change and the words are
         # all about that sail (Codex on #550)
         if kind == "uncovered":
-            line = CHART_NONE_HERE
+            line = CHART_NONE_HERE_GUIDE if guide else CHART_NONE_HERE
             out["chart"] = dict(info, note=line)
         else:
             says = "Speed guide says" if guide else "Polar says"
