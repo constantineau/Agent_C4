@@ -148,9 +148,9 @@ test("routeExtras: a GPU route from the boat to the next mark, and a current on 
 });
 
 test("noticeProblems: a notice missing, hidden or cut is a problem", () => {
-  assert.deepEqual(noticeProblems([{ name: "n", found: true, visible: true, clipped: false, text: "No land on this chart." }]), []);
+  assert.deepEqual(noticeProblems([{ name: "n", found: true, visible: true, clipped: false, text: "Shoreline not shown." }]), []);
   assert.deepEqual(noticeProblems([{ name: "n", found: false }]).map((x) => x.what), ["n: missing"]);
   assert.deepEqual(noticeProblems([{ name: "n", found: true, visible: false }]).map((x) => x.what), ["n: not visible"]);
-  assert.equal(noticeProblems([{ name: "n", found: true, visible: true, clipped: true, text: "No land" }])[0].check, "notice");
+  assert.equal(noticeProblems([{ name: "n", found: true, visible: true, clipped: true, text: "Shoreline" }])[0].check, "notice");
   assert.deepEqual(noticeProblems(), []);
 });

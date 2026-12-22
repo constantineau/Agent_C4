@@ -40,7 +40,7 @@ const GRID_CONTROLS = [
 ];
 const GRID_TEXTS = [["commentary line", "#commFocus"], ["chart position age", "#rchAge"]];
 // must be on screen in full on every grid screen, both orientations, day and night (#391)
-const GRID_NOTICES = [["chart no-land notice", "#rchNoLand"]];
+const GRID_NOTICES = [["chart shoreline notice", "#rchNoLand"]];
 const DETAIL_CONTROLS = [
   ["detail back button", "#detBack"],
   ["detail ask box", "#detAsk"],

@@ -251,6 +251,9 @@ body {
 /* the DATA detail's provenance table: fixed columns so value / device / age line up row to row (#95 G14) */
 .prov-tab .t-row { display:grid; grid-template-columns:minmax(64px,1fr) minmax(76px,auto) minmax(90px,1.4fr) 56px; }
 .prov-tab .t-row .rc { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+/* #583: "2 sensors" on its own line under the age, never cut */
+.prov-tab .t-row { grid-template-columns:minmax(64px,1fr) minmax(76px,auto) minmax(90px,1.4fr) 76px; }
+.prov-tab .prov-n { display:block; font-weight:600; color:var(--muted); }
 
 /* wind-angle vector arrow (points the way the wind blows to: N wind = down, E = left) */
 .warr { display:inline-block; vertical-align:-3px; margin-right:3px; }
@@ -471,6 +474,14 @@ body {
    (the playbook detail's out-of-service list) */
 .sailsbar .st-gear { font-size:var(--fs-sm); min-height:44px; min-width:44px; padding:0 10px; margin:0;
   border-radius:9px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+/* #585: MARK BROKEN is kept apart from the hoist chips and looks nothing like them: a wide gap,
+   a dashed amber outline, and a red "J1 broken?" while it waits for the second tap */
+.sb-sep.gear-gap { margin:0 14px; }
+.sb-gearbox { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.sb-tag.gear-tag { color:var(--watch); }
+.sailsbar .st-gear:not(.oos) { background:transparent; color:var(--watch); border:2px dashed var(--watch); opacity:1; }
+.sailsbar .st-gear.ask, .sailsbar .st-gear.oos.ask { background:var(--act); color:var(--bg); border:2px solid var(--act);
+  text-decoration:none; font-weight:800; }
 /* the note never forces a wrap (basis 0) — a longer "flying …" line must not add a bar row */
 .sb-note { font-size:var(--fs-sm); color:var(--muted); flex:1 1 0; min-width:0; text-align:right;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

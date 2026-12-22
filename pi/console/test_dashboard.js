@@ -491,9 +491,9 @@ test("#95 G14/G52 provenance table: lat/lon labels, rounded per unit, kts", () =
     twd: { value: 213.456, unit: "°", device: "Orca" } } } };
   const h = T.D.provenanceTableHtml();
   ok(/>lat</.test(h) && />lon</.test(h), "lat/lon both labelled position");
-  ok(/45\.1235°/.test(h) && /-82\.6543°/.test(h), "position not rounded: " + h);
+  ok(/45° 7\.407′ N/.test(h) && /82° 39\.259′ W/.test(h), "position not in degrees and minutes (#583): " + h);
   ok(/12\.1 kts/.test(h) && !/ kn</.test(h), "speed not in kts: " + h);
-  ok(/12\.68 V/.test(h) && /213°/.test(h), "volts/degrees not rounded: " + h);
+  ok(/12\.68 V/.test(h) && /213°T/.test(h), "volts/degrees not rounded, or TWD not marked true: " + h);
   ok(/prov-tab/.test(h), "no fixed-column class");
 });
 test("#95 G53 the trend chart's 'now' label is anchored at its end", () => {
@@ -587,7 +587,7 @@ test("#247 the provenance table keeps a reading the 5-min health read dropped, w
   T.D.App.cond = { available: true, raw: { sog: { value: 6.1, age_s: 1, state: "ok" },
     depth: { value: 12.4, age_s: 400, state: "dead" } } };
   const h = T.D.provenanceTableHtml();
-  ok(/12.4 m/.test(h) && /age-dead">400s/.test(h), h);
+  ok(/12.4 m/.test(h) && /age-dead">400 s/.test(h), h);
 });
 test("#247 a stale bank: grey, last volts with a red age, no verdict", () => {
   const T = load();
@@ -943,9 +943,9 @@ test("Codex #552: the boat points TRUE: true heading, else COG (a magnetic headi
   T.D.App.cond = { available: false, heading: 22, heading_ref: "true" };
   ok(T.D.chartHeading() === null, "no conditions");
 });
-test("Codex #552: 'No land on this chart.' has its own line, never hidden or cut, in every orientation", () => {
+test("Codex #552: 'Shoreline not shown.' has its own line, never hidden or cut, in every orientation", () => {
   const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
-  ok(/<div class="rch-noland" id="rchNoLand">No land on this chart\.<\/div>/.test(html), "no static notice in the chart");
+  ok(/<div class="rch-noland" id="rchNoLand">Shoreline not shown\.<\/div>/.test(html), "no static notice in the chart");
   const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/([^{}]*rch-noland[^{}]*)\{([^}]*)\}/g)];
   ok(rules.length >= 1, "no rule for the notice");
@@ -1118,6 +1118,80 @@ test("Codex round 8: a later mark moves (next mark unchanged): the old plan is h
   const inp = T.D.chartInputs("course", 300, 200);
   ok(inp.plan && inp.plan.variant === "new", "the new plan not drawn once read: " + JSON.stringify(inp.plan && inp.plan.variant));
 });
+/* #595: the engine names the course a plan is for (course_hash on /playbook/track, the same
+   identity /course sends); the console draws the plan only while the two are equal */
+function planCase() {
+  const T = load();
+  const map = T.ctx.document.getElementById("rchMap");
+  map.clientWidth = 360; map.clientHeight = 280;
+  const pts = (end) => [{ lat: 45, lon: -82 }, { lat: 45.1, lon: -81.9 }, { lat: end, lon: -81.8 }];
+  const S = { course: Object.assign(COURSE(["Start", "Top", "Finish"]), { route: "r", course_hash: "load1:r:aaa" }),
+    plan: { available: true, variant: "old", course_hash: "load1:r:aaa", points: pts(45.2) }, hold: null, release: null, urls: [] };
+  T.ctx.fetchImpl = (url) => {
+    S.urls.push(url);
+    if (url === "/api/course") return json(S.course);
+    if (url === "/api/playbook/track") {
+      if (!S.hold) return json(S.plan);
+      const body = S.hold; S.hold = null;
+      return new Promise((res) => { S.release = () => res({ ok: true, status: 200, json: () => Promise.resolve(body) }); });
+    }
+    return Promise.reject(new Error("down"));
+  };
+  return { T: T, map: map, S: S, pts: pts };
+}
+test("#595 a plan read in flight across a course change is not drawn on the new course; both are read again", async () => {
+  const { T, map, S, pts } = planCase();
+  await T.D.fetchChartData(true);
+  T.D.App.nav = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, S.course);
+  T.tick(1500); T.D.drawChart(true);
+  ok(/rc-plan/.test(map.innerHTML), "plan missing on its own course");
+  // a plan read leaves, answered for the course aboard then (load1)...
+  S.hold = S.plan;
+  const inFlight = T.D.fetchTrack();
+  // ...and before it lands the course is loaded again: same route, same marks (a new rounding
+  // side), so nothing the console can see in the marks changed
+  S.course = Object.assign({}, S.course, { course_hash: "load2:r:aaa" });
+  S.plan = { available: true, variant: "new", course_hash: "load2:r:aaa", points: pts(45.3) };
+  await T.D.fetchChartData(false);
+  T.tick(6000);
+  S.urls.length = 0;
+  S.release(); await inFlight; await flush(); await flush(); await flush();
+  ok(S.urls.indexOf("/api/course") >= 0 && S.urls.indexOf("/api/playbook/track") >= 0, "not read again at once: " + S.urls);
+  const inp = T.D.chartInputs("course", 300, 200);
+  ok(inp.plan && inp.plan.variant === "new", "the new course's plan not drawn: " + JSON.stringify(inp.plan && inp.plan.variant));
+  // the case itself: the old plan landing after the course read must never pass, whatever the order
+  T.D.App.pbTrack = { available: true, variant: "old", course_hash: "load1:r:aaa", points: pts(45.2) };
+  T.D.App.pbTrackSig = T.D.courseSig(T.D.App.courseMap);   // #552's stamp would have let it through
+  ok(!T.D.planOnCourse() && T.D.chartInputs("course", 300, 200).plan === null, "the old plan passed on the new course");
+  T.tick(1500); T.D.drawChart(true);
+  ok(!/rc-plan/.test(map.innerHTML), "the old plan drawn over the new course");
+});
+test("#595 an old playbook left aboard after a course change is not drawn", async () => {
+  const { T, map, S } = planCase();
+  S.plan = Object.assign({}, S.plan, { course_hash: null, course_note: "Gameplan is for another course. Not sent to GPS." });
+  await T.D.fetchChartData(true);
+  T.D.App.nav = aim({ route: "r", marks_total: 3, position: { lat: 45.0, lon: -81.95 }, next_mark: { index: 1, name: "Top" } }, S.course);
+  ok(T.D.App.pbTrack === null && !T.D.planOnCourse(), "a plan for another course was kept");
+  ok(T.D.chartInputs("course", 300, 200).plan === null, "a plan for another course passed to the chart");
+  T.tick(1500); T.D.drawChart(true);
+  ok(!/rc-plan/.test(map.innerHTML), "the old playbook's plan drawn");
+  ok(!/plan = /.test(T.D.courseMapHtml()), "the detail names a plan that isn't drawn");
+});
+test("#595 hashes differ → hidden; an engine without course_hash keeps #552's check", async () => {
+  const { T, S } = planCase();
+  await T.D.fetchChartData(true);
+  ok(T.D.planOnCourse(), "same hash, not on course");
+  T.D.App.courseMap = Object.assign({}, T.D.App.courseMap, { course_hash: "load9:r:aaa" });
+  ok(!T.D.planOnCourse(), "another course's hash passed");
+  // an older engine: neither answer has the field; the plan is stamped with the course it landed on
+  const oldCourse = Object.assign({}, S.course); delete oldCourse.course_hash;
+  const oldPlan = Object.assign({}, S.plan); delete oldPlan.course_hash;
+  S.course = oldCourse; S.plan = oldPlan;
+  await T.D.fetchChartData(true);
+  ok(T.D.planOnCourse(), "an older engine's plan not drawn on its course");
+  T.D.App.courseMap = JSON.parse(JSON.stringify(oldCourse)); T.D.App.courseMap.marks[2].lat += 0.05;
+  ok(!T.D.planOnCourse(), "an older engine's plan passed on a moved course");
+});
 test("#391 a route for an old course is not drawn; the sensor computer's route reads /reoptimize", async () => {
   const T = load();
   const urls = [];
@@ -1146,7 +1220,7 @@ test("#391 the chart panel draws the course, and the page is touched only when t
   T.D.drawChart(true);
   ok(/<svg class="rc-svg" viewBox="0 0 360 280"/.test(map.innerHTML) && /ll-ground/.test(map.innerHTML), "chart: " + String(map.innerHTML).slice(0, 200));
   ok(/With current/.test(T.ctx.document.getElementById("rchKey").innerHTML), "key");
-  ok(!/No land/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "the no-land note is its own line, not in the foot");
+  ok(!/Shoreline not shown/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "the no-land note is its own line, not in the foot");
   map.innerHTML = "untouched";
   T.tick(1500);
   T.D.drawChart(true);
@@ -1213,6 +1287,105 @@ test("#544 no chart aboard: the look-ahead is as before (cert sail vs the guide'
     zones: [{ sail: "J1", twa_min: 0, twa_max: 100 }, { sail: "A3", twa_min: 100, twa_max: 180 }] };
   ok(sailTile(base, 60).value === "J2", "J2 up, J1 zone: the cert equivalent matches, no change");
   ok(sailTile(base, 130).value === "J2 → A3", "A3 zone after the mark");
+});
+
+/* ---------------- 2026-12-22 iPad polish (#583, #585, #593, #594) ---------------- */
+test("#593 PLAYBOOK tile: a selector asked for but never answered is 'no data', not a current age", async () => {
+  const T = load();
+  T.ctx.fetchImpl = () => Promise.reject(new Error("down"));
+  await T.D.fetchSelector();                         // asked, no answer
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();   // the other two answer
+  ok(T.D.tileDataAge("playbook", 0).state === "ok", "just asked: still waiting, " + JSON.stringify(T.D.tileDataAge("playbook", 0)));
+  T.tick(12000);                                     // past the selector's bar (2 x 5 s + 1 s)
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();
+  const a = T.D.tileDataAge("playbook", 0);
+  ok(a.text === "no data", "selector never answered: " + JSON.stringify(a));
+  T.ctx.fetchImpl = (url) => (url === "/api/selector" ? json(SEL) : Promise.reject(new Error("down")));
+  await T.D.fetchSelector();
+  ok(T.D.tileDataAge("playbook", 0).state === "ok", "answered: current again");
+});
+test("#593 a reader never asked for (none running) does not make a tile 'no data'", () => {
+  const T = load();
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();
+  T.tick(60000);
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();
+  ok(T.D.tileDataAge("playbook", 0).state === "ok", JSON.stringify(T.D.tileDataAge("playbook", 0)));
+});
+test("#594 BATTERY chip: /power answering now with a 40 s old reading says 40 s, stale says old and red", async () => {
+  const T = load();
+  pollAnswers(T, {});
+  T.ctx.fetchImpl = (url) => (url === "/api/power" ? json({ available: true, volts: 12.5, status: "ok", age_s: 40, stale: false,
+    thresholds: { floor_v: 11 } }) : Promise.reject(new Error("down")));
+  await T.D.fetchPower();
+  const a = T.D.tileDataAge("bank", 0);
+  ok(a.state === "ok" && a.text === "40 s", "fresh /power, 40 s old reading: " + JSON.stringify(a));
+  T.ctx.fetchImpl = (url) => (url === "/api/power" ? json({ available: true, volts_last: 12.4, stale: true, age_s: 75,
+    thresholds: { floor_v: 11 } }) : Promise.reject(new Error("down")));
+  await T.D.fetchPower();
+  const d = T.D.tileDataAge("bank", 0);
+  ok(d.state === "dead" && d.text === "1 min old", "stale reading: " + JSON.stringify(d));
+});
+test("#585 MARK BROKEN takes two taps on the same chip; one stray tap posts nothing", async () => {
+  const T = load();
+  const posts = [];
+  T.ctx.fetchImpl = (url, o) => {
+    if (o && o.method === "POST") { posts.push(JSON.parse(o.body)); return json({ flying: [], out_of_service: posts[posts.length - 1].out_of_service }); }
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.sailState = { flying: ["J1"], out_of_service: [] };
+  T.D.gearTap("J3");
+  await flush();
+  ok(posts.length === 0, "one tap marked a sail broken");
+  T.tick(6000);                                      // the ask lapses
+  T.D.gearTap("J3");
+  await flush();
+  ok(posts.length === 0, "a tap after the ask lapsed counted as the second");
+  T.D.gearTap("J1");                                 // a different chip only re-arms
+  await flush();
+  ok(posts.length === 0, "a tap on another chip confirmed");
+  T.tick(1000);
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 1 && posts[0].out_of_service.join() === "J1", "second tap did not mark J1: " + JSON.stringify(posts));
+});
+test("Codex #596: another iPad marks J1 broken between the two taps: the confirm sends nothing, never puts it back", async () => {
+  const T = load();
+  const posts = [];
+  T.ctx.fetchImpl = (url, o) => {
+    if (o && o.method === "POST") { posts.push(JSON.parse(o.body)); return json({ flying: [], out_of_service: posts[posts.length - 1].out_of_service }); }
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.sailState = { flying: ["J1"], out_of_service: [] };
+  T.D.gearTap("J1");                                 // asks "J1 broken?"
+  T.D.App.sailState = { flying: ["J1"], out_of_service: ["J1"] };   // someone else did it meanwhile
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 0, "the confirm toggled J1 back into service: " + JSON.stringify(posts));
+  // and the other way: "J1 OK?" asked, J3 broken elsewhere meanwhile: J1 back, J3 kept out
+  T.tick(6000);
+  T.D.gearTap("J1");                                 // asks "J1 OK?"
+  T.D.App.sailState = { flying: [], out_of_service: ["J1", "J3"] };
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 1 && posts[0].out_of_service.join() === "J3", "explicit set: " + JSON.stringify(posts));
+});
+test("#585 MARK BROKEN sits apart from the hoist chips and looks different", () => {
+  const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
+  ok(/sb-sep gear-gap[\s\S]*MARK BROKEN[\s\S]*id="sbGear"/.test(html), "no wide gap before MARK BROKEN");
+  const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
+  ok(/\.sailsbar \.st-gear:not\(\.oos\)\s*\{[^}]*dashed/.test(css), "broken chips are not dashed");
+  ok(/\.sailsbar \.st-gear\.ask/.test(css), "no look for the waiting second tap");
+});
+test("#583 the table marks true and magnetic, and the AGE column is words", () => {
+  const T = load();
+  T.D.App.health = { available: true, provenance: { channels: {
+    cog: { value: 16.2, unit: "°", device: "GPS", age_s: 2 }, heading_true: { value: 283, unit: "°", device: "Orca", age_s: 1 },
+    heading_mag: { value: 290, unit: "°", device: "Orca", age_s: 1 }, tws: { value: 12, unit: "kn", device: "Orca", age_s: 15, sources: 2 } } } };
+  const h = T.D.provenanceTableHtml();
+  ok(/16°T/.test(h) && /283°T/.test(h) && /290°M/.test(h), "T/M: " + h);
+  ok(/15 s<span class="prov-n">2 sensors<\/span>/.test(h) && !/ \/2/.test(h), "age column: " + h);
+  ok(T.D.provValue("lat", -33.5, "°") === "33° 30.000′ S" && T.D.provValue("lon", 151.25, "°") === "151° 15.000′ E", "S and E");
+  ok(T.D.provValue("lat", 43.99999999, "°") === "44° 0.000′ N", "minutes round up to a whole degree");
 });
 
 (async () => {

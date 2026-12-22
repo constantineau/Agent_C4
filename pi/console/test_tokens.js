@@ -79,6 +79,20 @@ test("red only means act: the accent, links and focus are not red (night is all 
   assert.ok(!/#ed1c24/i.test(LAB), "the Lab's old red accent is gone");
 });
 
+function lum(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [n >> 16 & 255, n >> 8 & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+test("#583 grey (muted) text is 3:1 or better on every panel, in every theme; night's stays red", () => {
+  for (const [t, b] of Object.entries(THEMES)) {
+    for (const bg of ["--bg", "--panel", "--panel2"])
+      assert.ok(contrast(b["--muted"], b[bg]) >= 3, t + " --muted " + b["--muted"] + " on " + bg + " " + b[bg] + ": " + contrast(b["--muted"], b[bg]).toFixed(2));
+  }
+  assert.ok(reddish(THEMES.night["--muted"]), "night --muted is red");
+});
+
 test("the console loads tokens.css before dashboard.css", () => {
   const html = read("pi/console/dashboard/index.html");
   const t = html.search(/href="tokens\.css/), d = html.search(/href="dashboard\.css/);
