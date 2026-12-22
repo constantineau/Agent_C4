@@ -46,7 +46,7 @@
         if (!num(g[k])) return;
         const e = end(m, g[k], len);
         out += '<line class="ll-ground" x1="' + f1(m[0]) + '" y1="' + f1(m[1]) + '" x2="' + f1(e[0]) + '" y2="' +
-          f1(e[1]) + '" style="stroke:var(--act);stroke-width:2.2" />';
+          f1(e[1]) + '" style="stroke:var(--chart-current);stroke-width:2.6" />';   // not red: red means act (U1)
       });
     }
     return out;
