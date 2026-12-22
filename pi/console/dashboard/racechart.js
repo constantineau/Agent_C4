@@ -51,9 +51,9 @@
   /* Mark labels that never pile up or run off the chart (#583). Each label is tried right of its
      mark, then left, then nudged up or down a line at a time; it takes the first spot that is on
      the canvas and clear of every label already placed and of `keep` (the marks themselves, the
-     north arrow, the scale bar). The next mark goes first and always gets a spot (clamped onto the
-     canvas if it must); another mark whose name finds no room is left unnamed rather than drawn
-     over one. A mark off the canvas (Leg view) gets no label. Boxes are estimated from the text
+     north arrow, the scale bar, the buttons over the map). The next mark goes first and searches
+     the whole height; a mark whose name finds no clear spot is left unnamed (its ring stays)
+     rather than drawn over something. A mark off the canvas (Leg view) gets no label. Boxes are estimated from the text
      length: ~0.62 em per character at `fs` px, a little generous for the bold UI font.
        items: [{x, y, text, first}]  → [{x, y, anchor, text, first}] for the labels drawn */
   function placeLabels(items, W, H, keep, fs) {
@@ -64,8 +64,11 @@
       if (it.x < 0 || it.x > W || it.y < 0 || it.y > H) continue;
       const w = Math.ceil(it.text.length * fs * 0.62) + 2;
       const prefer = it.x > W - 120 ? ["end", "start"] : ["start", "end"];
+      // the next mark searches the whole height for a clear spot; the others a couple of lines
+      const steps = it.first ? Math.ceil(H / lh) : 2, dys = [0];
+      for (let k = 1; k <= steps; k++) dys.push(-k * lh, k * lh);
       let got = null;
-      for (const dy of [0, -lh, lh, -2 * lh, 2 * lh]) {
+      for (const dy of dys) {
         for (const anchor of prefer) {
           const x = it.x + (anchor === "start" ? 15 : -15), y = it.y + 5 + dy;   // y: the text's baseline
           const box = { x0: anchor === "start" ? x : x - w, x1: anchor === "start" ? x + w : x, y0: y - fs, y1: y + 4 };
@@ -76,13 +79,7 @@
         }
         if (got) break;
       }
-      if (!got && it.first) {
-        const anchor = prefer[0];
-        let x = it.x + (anchor === "start" ? 15 : -15);
-        x = anchor === "start" ? Math.min(x, W - 2 - w) : Math.max(x, w + 2);
-        const y = Math.min(Math.max(it.y + 5, fs + 2), H - 6);
-        got = { x: x, y: y, anchor: anchor, box: { x0: anchor === "start" ? x : x - w, x1: anchor === "start" ? x + w : x, y0: y - fs, y1: y + 4 } };
-      }
+      // no clear spot anywhere: no name (the mark and its ring stay), never one drawn over another
       if (!got) continue;
       placed.push(got.box);
       out.push({ x: got.x, y: got.y, anchor: got.anchor, text: it.text, first: !!it.first });

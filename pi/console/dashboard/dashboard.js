@@ -2104,10 +2104,10 @@
     // a sail blows regardless of which playbook generation is aboard. #585: they look nothing
     // like the hoist chips (dashed amber outline) and take two taps: the first asks "J1 broken?", the second
     // within GEAR_CONFIRM_MS does it. A stray tap reaching for the hoist chips changes nothing.
-    const armed = gearArmed();
+    const ga = gearArmed(), armed = ga ? ga.sail : null;
     document.getElementById("sbGear").replaceChildren(...inv.map((s) => sailButton(
       "st-gear" + (out.has(s) ? " oos" : "") + (armed === s ? " ask" : ""),
-      armed === s ? s + (out.has(s) ? " OK?" : " broken?") : s,
+      armed === s ? s + (ga.broken ? " broken?" : " OK?") : s,
       armed === s ? "Tap again to confirm"
         : "Tap twice = mark the " + s + " " + (out.has(s) ? "back in use" : "broken (blown or damaged)"),
       () => gearTap(s))));
@@ -2121,20 +2121,36 @@
     if (cb) cb.hidden = !chart;
     renderSailChart(scv);
   }
-  /* #585: marking a sail broken (or back in use) takes two taps on the same chip */
+  /* #585: marking a sail broken (or back in use) takes two taps on the same chip. The first tap
+     records what it asks for (broken, or back in use); the second sets exactly that. If another
+     iPad already set it in between, nothing is sent (Codex on #596: a toggle would undo theirs). */
   const GEAR_CONFIRM_MS = 5000;
-  let gearArm = { sail: null, until: 0 };
-  function gearArmed() { return Date.now() < gearArm.until ? gearArm.sail : null; }
+  let gearArm = { sail: null, broken: false, until: 0 };
+  function gearArmed() { return Date.now() < gearArm.until ? gearArm : null; }
+  function gearOut() {
+    const st = App.sailState || ((currentPlays() || {}).sail_state) || {};
+    return new Set(st.out_of_service || []);
+  }
   function gearTap(sail) {
-    if (gearArmed() === sail) {
-      gearArm = { sail: null, until: 0 };
+    const a = gearArmed();
+    if (a && a.sail === sail) {
+      gearArm = { sail: null, broken: false, until: 0 };
       renderSailsBar();
-      return window.toggleGear(sail);
+      if (gearOut().has(sail) === a.broken) return null;   // already so: nothing to send
+      return setGear(sail, a.broken);
     }
-    gearArm = { sail: sail, until: Date.now() + GEAR_CONFIRM_MS };
+    gearArm = { sail: sail, broken: !gearOut().has(sail), until: Date.now() + GEAR_CONFIRM_MS };
     renderSailsBar();
     setTimeout(renderSailsBar, GEAR_CONFIRM_MS + 200);   // goes back by itself if untouched
     return null;
+  }
+  /* set one sail broken or back in use, whatever the state is when the post goes */
+  function setGear(sail, broken) {
+    return sailPost((st) => {
+      const out = new Set((st || {}).out_of_service || []);
+      if (broken) out.add(sail); else out.delete(sail);
+      return { out_of_service: [...out] };
+    });
   }
   window.toggleGear = function (sail) {
     return sailPost(() => {

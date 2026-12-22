@@ -182,5 +182,18 @@ test("#583 no mark name goes under the Leg / Course buttons over the map's top-r
   }
 });
 
+test("Codex #596: the next mark's label never goes under the reserved corners; no clear spot = no name", () => {
+  const btn = { x0: 400 - 170, x1: 400, y0: 0, y1: 56 };
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const ls = RC.placeLabels([{ x: 350, y: 28, text: "Cove Island", first: true }], 400, 160, [btn], 14);
+  ok(ls.length === 1, "a clear spot below the buttons exists: " + JSON.stringify(ls));
+  const w = Math.ceil(11 * 14 * 0.62) + 2, l = ls[0];
+  const box = { x0: l.anchor === "start" ? l.x : l.x - w, x1: l.anchor === "start" ? l.x + w : l.x, y0: l.y - 14, y1: l.y + 4 };
+  ok(!hit(box, btn), "label under the buttons: " + JSON.stringify(l));
+  // the whole canvas reserved: no label at all, not one clamped over the buttons
+  const none = RC.placeLabels([{ x: 350, y: 28, text: "Cove Island", first: true }], 400, 160, [{ x0: 0, x1: 400, y0: 0, y1: 160 }], 14);
+  ok(none.length === 0, "a label was forced over a reserved area: " + JSON.stringify(none));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

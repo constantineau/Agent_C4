@@ -1274,6 +1274,27 @@ test("#585 MARK BROKEN takes two taps on the same chip; one stray tap posts noth
   for (let i = 0; i < 5; i++) await flush();
   ok(posts.length === 1 && posts[0].out_of_service.join() === "J1", "second tap did not mark J1: " + JSON.stringify(posts));
 });
+test("Codex #596: another iPad marks J1 broken between the two taps: the confirm sends nothing, never puts it back", async () => {
+  const T = load();
+  const posts = [];
+  T.ctx.fetchImpl = (url, o) => {
+    if (o && o.method === "POST") { posts.push(JSON.parse(o.body)); return json({ flying: [], out_of_service: posts[posts.length - 1].out_of_service }); }
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.sailState = { flying: ["J1"], out_of_service: [] };
+  T.D.gearTap("J1");                                 // asks "J1 broken?"
+  T.D.App.sailState = { flying: ["J1"], out_of_service: ["J1"] };   // someone else did it meanwhile
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 0, "the confirm toggled J1 back into service: " + JSON.stringify(posts));
+  // and the other way: "J1 OK?" asked, J3 broken elsewhere meanwhile: J1 back, J3 kept out
+  T.tick(6000);
+  T.D.gearTap("J1");                                 // asks "J1 OK?"
+  T.D.App.sailState = { flying: [], out_of_service: ["J1", "J3"] };
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 1 && posts[0].out_of_service.join() === "J3", "explicit set: " + JSON.stringify(posts));
+});
 test("#585 MARK BROKEN sits apart from the hoist chips and looks different", () => {
   const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
   ok(/sb-sep gear-gap[\s\S]*MARK BROKEN[\s\S]*id="sbGear"/.test(html), "no wide gap before MARK BROKEN");
