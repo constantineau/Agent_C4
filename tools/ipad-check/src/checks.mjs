@@ -198,7 +198,7 @@ export function routeExtras(frame) {
 }
 
 /**
- * Notices that must be on screen in full (#391: the chart's "No land on this chart."):
+ * Notices that must be on screen in full (#391: the chart's "Shoreline not shown."):
  * `notices`: [{ name, found, visible, clipped, text }]. Missing, hidden, off screen or cut = a problem.
  */
 export function noticeProblems(notices = []) {

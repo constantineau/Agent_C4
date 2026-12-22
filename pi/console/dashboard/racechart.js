@@ -9,7 +9,8 @@
      the dashed line from us to the next mark, the marks, and our boat (pointing our heading).
    North up, equal nm scales on both axes (so a bearing draws as itself, which the laylines need),
    every point on one longitude axis round the course centre (lonaxis.js: 180° safe).
-   No land and no map tiles: nothing on the console has a coastline offline, so the chart says so.
+   No land and no map tiles: nothing on the console has a coastline offline, so the chart says so
+   ("Shoreline not shown.").
 
    Views: "course" fits every mark and us; "leg" fits us and the next mark (the laylines read).
 
@@ -47,6 +48,48 @@
     return best;
   }
 
+  /* Mark labels that never pile up or run off the chart (#583). Each label is tried right of its
+     mark, then left, then nudged up or down a line at a time; it takes the first spot that is on
+     the canvas and clear of every label already placed and of `keep` (the marks themselves, the
+     north arrow, the scale bar). The next mark goes first and always gets a spot (clamped onto the
+     canvas if it must); another mark whose name finds no room is left unnamed rather than drawn
+     over one. A mark off the canvas (Leg view) gets no label. Boxes are estimated from the text
+     length: ~0.62 em per character at `fs` px, a little generous for the bold UI font.
+       items: [{x, y, text, first}]  → [{x, y, anchor, text, first}] for the labels drawn */
+  function placeLabels(items, W, H, keep, fs) {
+    const lh = fs + 4, placed = (keep || []).slice(), out = [];
+    const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    const order = items.filter((it) => it.first).concat(items.filter((it) => !it.first));
+    for (const it of order) {
+      if (it.x < 0 || it.x > W || it.y < 0 || it.y > H) continue;
+      const w = Math.ceil(it.text.length * fs * 0.62) + 2;
+      const prefer = it.x > W - 120 ? ["end", "start"] : ["start", "end"];
+      let got = null;
+      for (const dy of [0, -lh, lh, -2 * lh, 2 * lh]) {
+        for (const anchor of prefer) {
+          const x = it.x + (anchor === "start" ? 15 : -15), y = it.y + 5 + dy;   // y: the text's baseline
+          const box = { x0: anchor === "start" ? x : x - w, x1: anchor === "start" ? x + w : x, y0: y - fs, y1: y + 4 };
+          if (box.x0 < 2 || box.x1 > W - 2 || box.y0 < 2 || box.y1 > H - 2) continue;
+          if (placed.some((b) => hit(b, box))) continue;
+          got = { x: x, y: y, anchor: anchor, box: box };
+          break;
+        }
+        if (got) break;
+      }
+      if (!got && it.first) {
+        const anchor = prefer[0];
+        let x = it.x + (anchor === "start" ? 15 : -15);
+        x = anchor === "start" ? Math.min(x, W - 2 - w) : Math.max(x, w + 2);
+        const y = Math.min(Math.max(it.y + 5, fs + 2), H - 6);
+        got = { x: x, y: y, anchor: anchor, box: { x0: anchor === "start" ? x : x - w, x1: anchor === "start" ? x + w : x, y0: y - fs, y1: y + 4 } };
+      }
+      if (!got) continue;
+      placed.push(got.box);
+      out.push({ x: got.x, y: got.y, anchor: got.anchor, text: it.text, first: !!it.first });
+    }
+    return out;
+  }
+
   /* The next mark's index into the course, or -1. The navigator and /course can disagree for a
      moment after a course change: an index past this course's marks draws no leg (#184-5). */
   function nextIndex(nav, marks) {
@@ -74,6 +117,7 @@
        o.posOld  true: the position is old — the boat draws grey
        o.view    "leg" | "course";  o.W, o.H  the size in SVG units;  o.labels  false: no mark names
        o.padTop  room to keep clear at the top (px), for buttons over the map
+       o.padTopW how wide those buttons are from the right edge (px): no mark name goes under them
      `empty` is a plain reason when there is nothing to draw (no course, no position). */
   function build(o) {
     const c = o.course, nav = o.nav;
@@ -150,18 +194,27 @@
       svg += '<line class="rc-tomark" x1="' + f1(bp[0]) + '" y1="' + f1(bp[1]) + '" x2="' + f1(t[0]) +
         '" y2="' + f1(t[1]) + '" style="stroke:var(--text);stroke-width:1.5;stroke-dasharray:5 4;opacity:.7" />';
     }
+    const lblItems = [], keep = [];
     marks.forEach((m, i) => {
       const p = P(m.lat, m.lon);
       const next = i === ni;
       svg += (next ? '<circle class="rc-next" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="11" style="fill:none;stroke:var(--text);stroke-width:2" />' : "") +
         '<circle class="rc-mark" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="5" style="fill:var(--panel);stroke:var(--text);stroke-width:2" />';
-      if (o.labels === false) return;
+      const r = next ? 11 : 6;
+      keep.push({ x0: p[0] - r, x1: p[0] + r, y0: p[1] - r, y1: p[1] + r });
       const name = String(m.name || "").length > 16 ? String(m.name).slice(0, 15) + "…" : String(m.name || "");
-      const left = p[0] > W - 120;                                   // keep labels on the canvas
-      svg += '<text class="rc-lbl" x="' + f1(p[0] + (left ? -15 : 15)) + '" y="' + f1(p[1] + 5) + '" text-anchor="' +
-        (left ? "end" : "start") + '" style="fill:var(--text);font:' + (next ? "700 " : "600 ") +
-        FS + 'px var(--font-ui, system-ui)">' + esc(name) + "</text>";
+      if (name) lblItems.push({ x: p[0], y: p[1], text: name, first: next });
     });
+    if (o.labels !== false) {
+      // the north arrow (top left) and the scale bar (bottom left) are never written over
+      keep.push({ x0: 0, x1: 48, y0: 0, y1: FS + 12 }, { x0: 0, x1: W / 3 + 70, y0: H - FS - 10, y1: H });
+      // the buttons over the map's top-right corner (o.padTop tall, o.padTopW wide)
+      if (o.padTop > 0 && o.padTopW > 0) keep.push({ x0: W - o.padTopW, x1: W, y0: 0, y1: o.padTop });
+      for (const l of placeLabels(lblItems, W, H, keep, FS)) {
+        svg += '<text class="rc-lbl" x="' + f1(l.x) + '" y="' + f1(l.y) + '" text-anchor="' + l.anchor +
+          '" style="fill:var(--text);font:' + (l.first ? "700 " : "600 ") + FS + 'px var(--font-ui, system-ui)">' + esc(l.text) + "</text>";
+      }
+    }
     // our boat: a hull shape along the heading (a dot with none), grey while the fix is old
     const fill = o.posOld ? "var(--na)" : "var(--own)";
     if (num(o.heading)) {
@@ -207,7 +260,7 @@
     return (key || []).map((x) => '<span class="rc-key-i"><i class="rc-sw rc-sw-' + x.k + '"></i>' + esc(x.t) + "</span>").join("");
   }
 
-  const api = { build: build, wrap: wrap, keyHtml: keyHtml, thin: thin, niceNm: niceNm, MAX_LINE_PTS: MAX_LINE_PTS };
+  const api = { build: build, wrap: wrap, keyHtml: keyHtml, thin: thin, placeLabels: placeLabels, niceNm: niceNm, MAX_LINE_PTS: MAX_LINE_PTS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.C4RaceChart = api;
 })(typeof window !== "undefined" ? window : this);
