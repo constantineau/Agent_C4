@@ -15,11 +15,14 @@ version from `package.json`), so the host needs no WebKit libraries. The first r
 `node_modules/` (gitignored), and reinstalls it whenever its playwright is not the pinned version. The repo and the timeline are mounted read only; the page may not
 send anything but GET. Each run takes about 4 minutes.
 
-**What it walks:** 4 iPad profiles (Pro 11 and Air 10.9", portrait and landscape, touch) ×
-3 race moments (3 %, 50 % and 97 % through the timeline) × 5 screens (the tile grid, the
+**What it walks:** 5 iPad profiles (Pro 11 and Air 10.9", portrait and landscape; Pro 13" landscape at 1366; touch) ×
+3 race moments (3 %, 50 % and 97 % through the timeline) × 7 screens (the tile grid, the
 detail slide-over of WIND, DATA and ETA, and the sail chart opened from the sails bar's CHART
-button) = 60 screenshots. The timeline has no sail chart, so the check adds a made-up locked one
-(`SAIL_CHART` in `src/cli.mjs`) to the frame for that screen only.
+button, then the race chart beside the tiles with a route, in day and in night) = 105 screenshots.
+The timeline has no sail chart, so the check adds a made-up locked one (`SAIL_CHART` in
+`src/cli.mjs`) to the frame for that screen only. It has no Re-route now result and no measured
+current either, so the two chart screens add a made-up GPU route and current (`routeExtras` in
+`src/checks.mjs`) and take them off again after.
 
 **What fails a shot:**
 
@@ -30,7 +33,11 @@ button) = 60 screenshots. The timeline has no sail chart, so the check adds a ma
 - a key control missing, off screen, covered, or under 44 px (LOG, theme, alert, Brief me,
   every tile, Re-route now; in the detail: back, ask box, send)
 - tile text cut off or spilling out of its tile (name, value, status, sub line, route lines)
-- a "Reconnecting" / "No live data" line or a held-value age on a tile while frames flow
+- a "Reconnecting" / "No live data" line, or a tile age the LINK held (`.t-age[data-why="link"]`),
+  while frames flow (a sensor the engine calls late is the timeline's truth and is not failed)
+- the chart's Leg / Course buttons or the chart itself missing, covered or under 44 px
+- the chart's "No land on this chart." notice missing, hidden, off screen or cut off (every grid
+  screen: portrait and landscape, day and night)
 
 **Output:** `<out>/<time>/index.html` (shots with their problems), `index.md`, `results.json`,
 `shots/*.png`. Exit 0 = pass, 1 = problems, 2 = the check broke (including an empty or broken

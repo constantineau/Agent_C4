@@ -165,3 +165,51 @@ export function pickMoments(times, fractions = { start: 0.03, "mid-race": 0.5, "
     return { id, index, t: times[index] };
   });
 }
+
+/**
+ * The race chart's screens (#391): the timeline has no Re-route now result and no measured
+ * current, so the check adds a made-up GPU route (two tacks from the boat to the next mark) and
+ * a current on the laylines to that frame, the way it adds a sail chart. `frame`: a replay frame
+ * ({ data: { "/navigator", "/course" } }). Returns the extra endpoint answers, or null when the
+ * frame has no position or next mark to draw a route between.
+ */
+export function routeExtras(frame) {
+  const d = (frame && frame.data) || {};
+  const nav = d["/navigator"], course = d["/course"];
+  const pos = nav && nav.position;
+  const i = nav && nav.next_mark ? nav.next_mark.index : null;
+  const mark = course && Array.isArray(course.marks) && typeof i === "number" ? course.marks[i] : null;
+  if (!pos || typeof pos.lat !== "number" || !mark) return null;
+  // a dog-leg: out to one side a third of the way, back across, then into the mark
+  const at = (f, side) => ({ lat: pos.lat + (mark.lat - pos.lat) * f, lon: pos.lon + (mark.lon - pos.lon) * f + side });
+  const span = Math.max(Math.abs(mark.lat - pos.lat), Math.abs(mark.lon - pos.lon)) * 0.12;
+  const points = [pos, at(0.33, span), at(0.66, -span * 0.5), { lat: mark.lat, lon: mark.lon }];
+  const lay = nav.leg && nav.leg.laylines;
+  const navOut = lay && typeof lay.starboard_from_mark === "number"
+    ? { ...nav, leg: { ...nav.leg, laylines: { ...lay,
+      current: { set_deg: 90, drift_kn: 0.8, stw_kn: 6, window_min: 5, source: "boat" },
+      ground: { starboard_from_mark: (lay.starboard_from_mark + 6) % 360, port_from_mark: (lay.port_from_mark + 6) % 360 } } } }
+    : nav;
+  // every safety check passed (#405), so the tile reads as an ordinary finished route
+  const checks = ["land", "depth", "zones", "marks", "chart"].map((id) => ({ id, state: "checked" }));
+  const result = { job_id: "ipad-check", finished_at: null, age_s: 240, old_course: false, available: true,
+    chart: { land: true }, checks, points };
+  return { "/navigator": navOut, "/reroute": { orin: { reachable: true }, state: "done", pi: {}, latest: "orin", result } };
+}
+
+/**
+ * Notices that must be on screen in full (#391: the chart's "No land on this chart."):
+ * `notices`: [{ name, found, visible, clipped, text }]. Missing, hidden, off screen or cut = a problem.
+ */
+export function noticeProblems(notices = []) {
+  const out = [];
+  for (const n of notices) {
+    if (!n.found) out.push({ check: "notice", what: `${n.name}: missing` });
+    else if (!n.visible) out.push({ check: "notice", what: `${n.name}: not visible` });
+    else if (n.clipped) out.push({ check: "notice", what: `${n.name}: cut off ("${short(n.text)}")` });
+  }
+  return out;
+}
+
+/** What to push to take the made-up route off again (the console keeps its last good read). */
+export const NO_ROUTE = { "/reroute": { orin: { reachable: true }, state: "idle", pi: {}, latest: null, result: null } };
