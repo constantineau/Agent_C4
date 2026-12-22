@@ -353,3 +353,17 @@ def test_fit_on_chart_finds_a_thin_part_of_the_shape_590():
     c = chart_of(("C0", [[50, 20], [110, 10.2], [50, 30]]))
     assert sails._fit_on_chart(c, "C0", 5, 109.5) == "underpowered"
     assert sails._fit_on_chart(c, "C0", 5, 111) == "wrong_angle"
+
+
+def test_every_curved_sail_out_of_service_names_the_speed_guide_584(aboard, monkeypatch):
+    """Codex on #597: the curves aboard are all out of service and the guide names a sail still
+    in service (no curve of its own): the guide's call, labelled as the guide's."""
+    def spd(s, tws, twa):
+        return SPD(s, tws, twa) if s.upper() in ("A3", "S1") else None
+    spd.sails = ["A3", "S1"]
+    monkeypatch.setattr(sails, "_chart_speeds", lambda src=None: spd)
+    aboard["oos"] = {"A3", "S1"}
+    aboard["put"](GAP)
+    r = sails.get_sail_advice(12, 20, None, BOAT)
+    assert r["optimal_sail"] == "J1" and r["chart"]["polar_from"] == "speed guide"
+    assert "(speed guide)" in r["recommendation"]

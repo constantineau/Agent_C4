@@ -408,7 +408,8 @@ class _ChartCall:
 
     def __init__(self, chart, tws, spd, gone, guide_zones):
         self.chart, self.tws, self.spd, self.gone = chart, float(tws), spd, gone
-        self.curves = [c for c in (getattr(spd, "sails", None) or []) if c.upper() not in gone]
+        self.rated = list(getattr(spd, "sails", None) or []) if spd else []
+        self.curves = [c for c in self.rated if c.upper() not in gone]
         self.guide = guide_zones or []
 
     def allowed(self, a):
@@ -435,9 +436,10 @@ class _ChartCall:
             CR.fastest(self.curves, lambda s: self.speed(s, a))[0] is not None
 
     def by_guide(self, a):
-        """Curves aboard, but none has a speed here: the polar's sail is the speed guide's (#584),
-        and the words must say so (never 'polar says' or 'faster')."""
-        return bool(self.spd and self.curves) and not self.curved(a)
+        """Curves aboard, but none (in service) has a speed here, or every sail with a curve is
+        out of service: the polar's sail is the speed guide's (#584), and the words must say so
+        (never 'polar says' or 'faster')."""
+        return bool(self.spd and self.rated) and not self.curved(a)
 
     def pick(self, a):
         """(sail, kind, allowed): kind as shared/chart_route.choose ("uncovered" / "unsailable"
