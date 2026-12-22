@@ -38,7 +38,7 @@ test("before the first block never goes ACT, even at T-1", () => {
 test("far from the first block is OK with a clock time on the face", () => {
   const w = preStart(366.5);
   assert.equal(CW.status(w), "ok");
-  assert.equal(CW.consider(w, "Port", false), FRESH + " Watches start 6.1h out.");
+  assert.equal(CW.consider(w, "Port", false), FRESH + " Watches start 6h 7m out.");
   assert.match(CW.subTxt(w), /^watches start \d\d:\d\d$/);
   assert.equal(CW.clears(w, false), "—");
 });
@@ -87,6 +87,15 @@ test("no plan, an ended plan and a missing read are all OK and quiet", () => {
 });
 
 let failed = 0;
+test("#583 plain countdowns: '2h 36m', never '2.6h'; 'Stbd on deck · Port in 2h 36m'", () => {
+  assert.equal(CW.fmtMins(4), "4m");
+  assert.equal(CW.fmtMins(60), "1h");
+  assert.equal(CW.fmtMins(156), "2h 36m");
+  const w = Object.assign(onWatch(156), { next_on_label: "Port" });
+  assert.equal(CW.nextTxt(w), "Port in 2h 36m");
+  assert.equal(CW.subTxt(w), "Stbd on deck · Port in 2h 36m");
+});
+
 for (const [name, fn] of cases) {
   try { fn(); console.log("ok   " + name); }
   catch (e) { failed++; console.log("FAIL " + name + "\n     " + e.message); }

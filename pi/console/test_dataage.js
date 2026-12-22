@@ -129,5 +129,22 @@ test("a polar ETA also stands on TWS and TWD: late wind makes Time to Mark old o
   ok(at("made-good").state === "ok", "made-good judged on the wind: " + JSON.stringify(at("made-good")));
 });
 
+test("#593 a slow source that never answered: no data once asked for past its bar, not skipped", () => {
+  ok(DA.pollAge(9000, 1000, 10000, 11000) === 1000, "answered: age since the answer");
+  ok(DA.pollAge(null, null, 10000, 11000) === undefined, "never asked: not judged");
+  ok(DA.pollAge(null, 5000, 10000, 11000) === undefined, "asked 5 s ago, bar 11 s: still waiting");
+  ok(DA.pollAge(null, 1000, 20000, 11000) === Infinity, "asked 19 s ago and never answered: gone");
+  ok(DA.of(DA.pollAge(null, 1000, 20000, 11000), false, []).text === "no data", "the chip says no data");
+});
+
+test("#594 the battery chip uses /power's own reading age and its stale flag", () => {
+  ok(DA.powerSensors(null, 0).length === 0 && DA.powerSensors({ available: false }, 0).length === 0, "nothing to judge");
+  ok(DA.powerSensors({ available: true, volts: 12.6 }, 0).length === 0, "an engine without age_s: not judged");
+  const fresh = DA.of(1000, false, DA.powerSensors({ available: true, age_s: 45, stale: false }, 1000));
+  ok(fresh.state === "ok" && fresh.text === "46 s", "a 45 s old reading under a 1 s old answer: " + JSON.stringify(fresh));
+  const dead = DA.of(1000, false, DA.powerSensors({ available: true, age_s: 75, stale: true }, 1000));
+  ok(dead.state === "dead" && dead.why === "sensor" && dead.text === "1 min old", "stale: " + JSON.stringify(dead));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

@@ -64,7 +64,7 @@
 :root[data-theme="night"] {
   color-scheme: dark;
   --bg: #000000; --panel: #0c0000; --panel2: #150000; --line: #3a0000;
-  --text: #ff6a6a; --muted: #8a2a2a;
+  --text: #ff6a6a; --muted: #b83a3a;   /* #583: 3:1 or better on the night panels */
   --accent: #ff7a3a; --on-accent: #1a0000; --link: #ff9a6a; --focus: #ff9a6a;
   --ok: #9e4040; --watch: #ff9a3a; --act: #ffe7dd; --na: #5a2a2a;
   --ok-fill: rgba(158,64,64,.18); --watch-fill: rgba(255,154,58,.22); --act-fill: rgba(255,231,221,.16);

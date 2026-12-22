@@ -236,7 +236,7 @@
         sail:    { status: "ok", value: "J1", sub: "in range · no change ahead", why: "You set J1. Right for 12 kts upwind.", consider: "No change.", clears: "TWS > 16 kts", based: ["you set J1", "best sail J1"], conf: "high" },
         eta:     { status: "ok", value: "16 min", sub: "Cove Island", why: "~16 min to Cove Island at current speed.", consider: "On schedule for the mark.", clears: "—", based: ["ETA 16 min"], conf: "high" },
         ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m, est.", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
-        charge:  { status: "ok", value: '72<div class="t-val2">Stbd on</div>', energy: 72, level: "fresh", sub: "change 1.8h → Port · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1.8 h.", consider: "Driver fresh — no rotation needed. Next watch change 1.8h out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
+        charge:  { status: "ok", value: '72<div class="t-val2">Stbd on deck</div>', energy: 72, level: "fresh", sub: "Port in 1h 48m · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1h 48m.", consider: "Driver fresh — no rotation needed. Next watch change 1h 48m out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
         data:    { status: "ok", value: "5", sub: "5 sources live · 2 on backup", why: "5 sensor groups reporting. All sensor checks pass.", consider: "Instruments agree. Safe to use.", clears: "—", based: ["5 sources", "checks: all pass"], conf: "high" },
         bank:    { status: "ok", value: "12.68 V", sub: "-0.04 V/h", why: "Battery 12.68 V, -0.04 V/h. Reaches 11.0 V in about 42 h.", consider: "Battery healthy.", clears: "—", based: ["12.68 V, -0.04 V/h"], conf: "high" },
       },
@@ -324,7 +324,7 @@
         sail:    { status: "act",   value: "J1 → A3", sub: "in range · at Cove Island (bear away, ~4 min)", why: "You set J1. Next leg is 135° TWA, an A3 leg.", consider: "Get the A3 ready. Peel in ~4 min.", clears: "A3 hoisted", based: ["you set J1", "best sail A3 at TWA 135°"], conf: "high" },
         eta:     { status: "watch", value: "4 min", sub: "Cove Island", why: "~4 min to Cove Island at current speed.", consider: "Mark in ~4 min. Prep the rounding.", clears: "after the rounding", based: ["ETA 4 min"], conf: "high" },
         ais:     { status: "watch", value: "2nd of 4 (div)", sub: "▲ Defiance 1:20 · ▽ Windquest 2:10", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. ◆ Defiance", cols: ["2.9 nm", "▲ 1:20 ahead"] }, { label: "2. ◆ C4 (us)", emph: true, cols: ["3.0 nm", "—"] }, { label: "3. ◆ Windquest", cols: ["4.0 nm", "▽ 2:10 back"] }, { label: "4. Il Mostro ⌛31m, est.", cols: ["1.2 nm", "▽ 0:55 back"] }], why: "Estimated corrected standings, 4 boats. 2 on AIS, 1 from the tracker (delayed, estimated forward). ◆ = our division (B).", consider: "Close with Defiance on corrected. Cover at the crossings.", clears: "—", based: ["4 of 4 boats ranked", "AIS 2 · tracker 1 · estimated 1"], conf: "high" },
-        charge:  { status: "act",   value: '28<div class="t-val2">Stbd on</div>', energy: 28, level: "rotate soon", sub: "change 4m → Port · rotate soon", why: "Crew energy 28% (rotate soon). Steering getting ragged, speed dropping. Port up in 4 min.", consider: "Watch change in 4m — wake Port (Grant, Elise); rotate the helm at the change.", clears: "energy back above 65%", based: ["helm steering: energy 28%", "watch plan: change in 4m → Port"], conf: "med", components: { heading: 0.7, reversals: 0.8, heel: 0.4, "spd-def": 0.5 } },
+        charge:  { status: "act",   value: '28<div class="t-val2">Stbd on deck</div>', energy: 28, level: "rotate soon", sub: "Port in 4m · rotate soon", why: "Crew energy 28% (rotate soon). Steering getting ragged, speed dropping. Port up in 4 min.", consider: "Watch change in 4m — wake Port (Grant, Elise); rotate the helm at the change.", clears: "energy back above 65%", based: ["helm steering: energy 28%", "watch plan: change in 4m → Port"], conf: "med", components: { heading: 0.7, reversals: 0.8, heel: 0.4, "spd-def": 0.5 } },
         data:    { status: "watch", value: "4", sub: "⚑ aws", why: "4 sensor groups reporting, one stale. Check failed: masthead wind silent 78 s, using Orca Core.", consider: "Don't trust the flagged reading. Check another instrument first.", clears: "the check passes again", based: ["4 sources", "checks: masthead wind silent 78 s"], conf: "med" },
         /* The Jul 18 bank, rehearsed: 11.58 V and falling 0.22 V/h with ~2.6 h to the 11.0 V
            floor. This is the state nobody could see during the real race, three hours before the
@@ -591,7 +591,7 @@
      (plain and with current) and our boat, with the position's age in its head. Tap it for the
      Time to Mark detail. Smooth on the iPad: it is rebuilt at most once a second, the page is only
      touched when the drawing changed, and nothing is drawn while the page is hidden. */
-  const NO_LAND = "No land on this chart.";
+  const NO_LAND = "Shoreline not shown.";
   const CHART_MIN_MS = 1000;
   const COURSE_EVERY = 30000;     // the course and the plan route: re-read so a mid-day push shows
   const TRACK_EVERY = 120000;
@@ -606,7 +606,8 @@
   }
   /* how old one poll source is NOW (ms); Infinity = dropped; undefined = never asked */
   function liveAge(src, now) {
-    if (SRC_EVERY[src]) return App.at[src] ? now - App.at[src] : undefined;
+    // #593: a slow source asked for but never answered is gone past its bar, not skipped
+    if (SRC_EVERY[src]) return DA.pollAge(App.at[src], App.asked[src], now, staleBar(src));
     if (App.ages[src] === Infinity) return Infinity;
     return App.fresh[src] ? now - App.fresh[src].t : undefined;
   }
@@ -633,7 +634,10 @@
       : null;
     // Time to Mark on a made-good ETA also stands on SOG and COG; the chart's position age doesn't
     const extra = key === "eta" && !positionOnly ? DA.etaExtra(App.nav) : [];
-    return DA.of(worst, !!staleMs, DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs, extra), condLink);
+    // #594: the battery reading's own age from /power, not just how old the /power answer is
+    const sensors = key === "bank" ? DA.powerSensors(App.power, worst)
+      : DA.sensorsFor(key, App.cond, condMs === Infinity ? undefined : condMs, extra);
+    return DA.of(worst, !!staleMs, sensors, condLink);
   }
   /* the age chip on a tile face: quiet while current, "40 s old" once not. `data-why` says which
      clock made it old (the link, or the engine calling a sensor late or dead). */
@@ -761,6 +765,7 @@
     const planOk = same && App.pbTrack && App.pbTrackSig === courseSig(App.courseMap);
     return { course: App.courseMap, nav: nav, plan: planOk ? App.pbTrack : null, route: same ? chartRoute() : null, wake: App.wake,
       heading: chartHeading(), posOld: !!pa && pa.state !== "ok", view: view, W: W, H: H, padTop: padTop || 0,
+      padTopW: padTop ? 170 : 0,   // the Leg / Course buttons' width (2 x 64+ px, gaps, padding)
       courseChanged: !same };
   }
   function setHtml(el, html, cacheKey) {
@@ -787,7 +792,7 @@
       else {
         map = RC.wrap(b, W, H);
         key = RC.keyHtml(b.key);
-        foot = b.foot;   // "No land on this chart." has its own line (#rchNoLand), never cut
+        foot = b.foot;   // "Shoreline not shown." has its own line (#rchNoLand), never cut
         if (!courseMatches(App.courseMap, App.nav)) foot = "Course changed. Reading it…";
       }
       const pa = positionAge();
@@ -1263,11 +1268,10 @@
       const consider = CW.consider(w, wake, rotate);
       // face: the C4 energy score leads (as the old C4 Energy tile), the on-watch team rides
       // just under it at value weight; countdown + level go to the sub line
-      const teamLine = wSet && w.active ? (w.all_hands ? "ALL HANDS" : (w.on_label || w.on) + " on") : null;
+      // #583: "Port on deck" and "Stbd in 2h 36m", not "Port on" and "change 2.6h → Stbd"
+      const teamLine = wSet && w.active ? (w.all_hands ? "ALL HANDS" : (w.on_label || w.on) + " on deck") : null;
       const countdown = wSet
-        ? (w.active && w.mins_to_change != null
-            ? "change " + fmtMins(w.mins_to_change) + (w.next_on_label ? " → " + w.next_on_label : "")
-            : watchSubTxt(w))
+        ? (w.active && w.mins_to_change != null ? CW.nextTxt(w) : watchSubTxt(w))
         : null;
       const o = { status: st,
         energy: chg, level: lvl,      // the detail's CREW ENERGY section reads these explicitly
@@ -1563,6 +1567,7 @@
     if (App.src !== "live") return;
     const askedAt = Date.now();
     const r = await fetchJSON("/deviation", 8000);
+    App.asked.deviation = App.asked.deviation || askedAt;   // #593: first asked
     if (r) { App.deviation = r; App.at.deviation = answeredAt(askedAt, 8000); }
     else if (!App.deviation) App.deviation = { available: false, status: "na", value: "—",
       why: "Can't reach the boat. No track check." };
@@ -1639,6 +1644,7 @@
     if (App.src !== "live") return;
     const askedAt = Date.now();
     const r = await fetchJSON("/drift", 9000);
+    App.asked.drift = App.asked.drift || askedAt;   // #593: first asked
     if (r) { App.forecastDrift = r; App.at.drift = answeredAt(askedAt, 9000); }
     if (App.src === "live") render();
   }
@@ -1651,6 +1657,7 @@
     if (App.src !== "live") return;
     const askedAt = Date.now();
     const r = await fetchJSON("/plangap", 9000);
+    App.asked.plangap = App.asked.plangap || askedAt;   // #593: first asked
     if (r) { App.plangap = r; App.at.plangap = answeredAt(askedAt, 9000); }
     if (App.src === "live") render();
   }
@@ -1663,6 +1670,7 @@
     if (App.src !== "live") return;
     const askedAt = Date.now();
     const r = await fetchJSON("/trend", 9000);
+    App.asked.trend = App.asked.trend || askedAt;   // #593: first asked
     if (r) { App.trend = r; App.at.trend = answeredAt(askedAt, 9000); }
   }
   /* ---- HOUSE BANK + INSTRUMENT HEALTH (engine /power, /health/sensors) ----
@@ -1763,6 +1771,7 @@
     if (App.src !== "live") return;
     const askedAt = Date.now();
     const r = await fetchJSON("/plays", 9000);
+    App.asked.plays = App.asked.plays || askedAt;   // #593: first asked
     if (r) { App.plays = r; App.at.plays = answeredAt(askedAt, 9000); }
     if (App.src === "live") render();
   }
@@ -2092,11 +2101,16 @@
       `<button class="sb-chip reef${st.reef ? " on" : ""}" onclick="toggleReef()" ` +
       `title="${st.reef ? "Shake out reef 1" : "Tuck in reef 1"}">R1${st.reef ? " ▽" : ""}</button>`;
     // gear OUT✕ toggles live HERE (always visible in live mode), not in the plays block —
-    // a sail blows regardless of which playbook generation is aboard
+    // a sail blows regardless of which playbook generation is aboard. #585: they look nothing
+    // like the hoist chips (dashed amber outline) and take two taps: the first asks "J1 broken?", the second
+    // within GEAR_CONFIRM_MS does it. A stray tap reaching for the hoist chips changes nothing.
+    const ga = gearArmed(), armed = ga ? ga.sail : null;
     document.getElementById("sbGear").replaceChildren(...inv.map((s) => sailButton(
-      "st-gear" + (out.has(s) ? " oos" : ""), s,
-      "Tap = mark the " + s + " " + (out.has(s) ? "back in use" : "broken (blown or damaged)"),
-      () => window.toggleGear(s))));
+      "st-gear" + (out.has(s) ? " oos" : "") + (armed === s ? " ask" : ""),
+      armed === s ? s + (ga.broken ? " broken?" : " OK?") : s,
+      armed === s ? "Tap again to confirm"
+        : "Tap twice = mark the " + s + " " + (out.has(s) ? "back in use" : "broken (blown or damaged)"),
+      () => gearTap(s))));
     const note = document.getElementById("sbNote");   // may be cut short on a narrow bar
     const adv = chart ? SC.advice(scv) : null;
     note.textContent = note.title = adv && adv.text ? adv.text : fly.size
@@ -2106,6 +2120,37 @@
     const cb = document.getElementById("sbChart");
     if (cb) cb.hidden = !chart;
     renderSailChart(scv);
+  }
+  /* #585: marking a sail broken (or back in use) takes two taps on the same chip. The first tap
+     records what it asks for (broken, or back in use); the second sets exactly that. If another
+     iPad already set it in between, nothing is sent (Codex on #596: a toggle would undo theirs). */
+  const GEAR_CONFIRM_MS = 5000;
+  let gearArm = { sail: null, broken: false, until: 0 };
+  function gearArmed() { return Date.now() < gearArm.until ? gearArm : null; }
+  function gearOut() {
+    const st = App.sailState || ((currentPlays() || {}).sail_state) || {};
+    return new Set(st.out_of_service || []);
+  }
+  function gearTap(sail) {
+    const a = gearArmed();
+    if (a && a.sail === sail) {
+      gearArm = { sail: null, broken: false, until: 0 };
+      renderSailsBar();
+      if (gearOut().has(sail) === a.broken) return null;   // already so: nothing to send
+      return setGear(sail, a.broken);
+    }
+    gearArm = { sail: sail, broken: !gearOut().has(sail), until: Date.now() + GEAR_CONFIRM_MS };
+    renderSailsBar();
+    setTimeout(renderSailsBar, GEAR_CONFIRM_MS + 200);   // goes back by itself if untouched
+    return null;
+  }
+  /* set one sail broken or back in use, whatever the state is when the post goes */
+  function setGear(sail, broken) {
+    return sailPost((st) => {
+      const out = new Set((st || {}).out_of_service || []);
+      if (broken) out.add(sail); else out.delete(sail);
+      return { out_of_service: [...out] };
+    });
   }
   window.toggleGear = function (sail) {
     return sailPost(() => {
@@ -2121,6 +2166,7 @@
     if (App.src !== "live") return;
     const askedAt = Date.now();
     const r = await fetchJSON("/selector", 9000);
+    App.asked.selector = App.asked.selector || askedAt;   // #593: first asked
     if (r) { App.selector = r; App.at.selector = answeredAt(askedAt, 9000); }
     if (App.src === "live") render();
   }
@@ -2312,6 +2358,7 @@
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({}) }, 15000);
     if (!r) r = await fetchJSON("/strategy", 12000);  // 2) engine deterministic digest (Tier-1 fallback)
+    App.asked.synthesis = App.asked.synthesis || askedAt;   // #593: first asked
     if (r) { App.synthesis = r; App.synAt = Date.now(); App.at.synthesis = answeredAt(askedAt, 27000); }
     if (App.src === "live") render();
   }
@@ -2678,7 +2725,7 @@
     plangap: null, trend: null, briefBusy: {}, gps: null, gpsBusy: false, gpsNote: "",
     checklist: null, chkTimer: null,
     plume: null, plumeAt: 0, plumeWait: "", plumeTimer: null, plumeView: { field: "tws", only: null },
-    detailStreamKey: null, detailAbort: null, pollGen: 0, at: {}, sailQ: null, sailSeq: 0, sailLost: false,
+    detailStreamKey: null, detailAbort: null, pollGen: 0, at: {}, asked: {}, sailQ: null, sailSeq: 0, sailLost: false,
     sc: null, scAt: 0, scLast: null,
     lastOkAt: 0, lastPollOk: false, graceUntil: 0, startedAt: Date.now(),
   };
@@ -3004,11 +3051,27 @@
      had written last, unlabelled. */
   /* one provenance value as the crew reads it (#95 G14, G52): rounded for its unit, kts not kn */
   const PROV_LABEL = { lat: "lat", lon: "lon" };   // the face's "position" line merges them; the table can't
+  /* #583: true or magnetic on every direction in the table (TWD, COG and heading are true) */
+  const DIR_REF = { twd: "T", cog: "T", heading_true: "T", heading_mag: "M" };
+  /* #583: a position as a chart reads it, degrees and decimal minutes: 43° 43.380′ N */
+  function fmtLatLon(k, v) {
+    const hemi = k === "lat" ? (v < 0 ? "S" : "N") : (v < 0 ? "W" : "E");
+    const a = Math.abs(v);
+    let d = Math.floor(a), m = Math.round((a - d) * 60 * 1000) / 1000;
+    if (m >= 60) { d += 1; m = 0; }
+    return d + "° " + m.toFixed(3) + "′ " + hemi;
+  }
   function provValue(k, v, unit) {
     if (v == null || typeof v !== "number" || !isFinite(v)) return v == null ? "—" : esc2(v);
+    if (k === "lat" || k === "lon") return fmtLatLon(k, v);
     const u = unit === "kn" ? "kts" : (unit || "");
-    const dp = k === "lat" || k === "lon" ? 4 : u === "V" ? 2 : u === "°" ? 0 : 1;
-    return v.toFixed(dp) + (u ? (u.charAt(0) === "°" ? "" : " ") + esc2(u) : "");
+    const dp = u === "V" ? 2 : u === "°" ? 0 : 1;
+    return v.toFixed(dp) + (u ? (u.charAt(0) === "°" ? "" : " ") + esc2(u) : "") + (u === "°" && DIR_REF[k] ? DIR_REF[k] : "");
+  }
+  /* #583: the AGE column in words: "15 s", and "15 s · 2 sensors" when more than one is sending */
+  function provAge(e) {
+    const a = e.age_s == null ? "—" : Math.max(0, Math.round(e.age_s)) + " s";
+    return a + (e.sources > 1 ? '<span class="prov-n">' + e.sources + " sensors</span>" : "");
   }
   /* display unit per channel, for rows the health read no longer has (#247) */
   const RAW_UNIT = { tws: "kn", aws: "kn", stw: "kn", sog: "kn", twd: "°", twa: "°", awa: "°",
@@ -3043,11 +3106,10 @@
         '<span class="rc">' + esc2(e.device || e.source || "?") +
         (e.rank ? " #" + e.rank : "") + marks + '</span>' +
         '<span class="rc' + (rawDead(App.cond, [k]) != null ? " age-dead" : "") + '">' +
-        (e.age_s == null ? "—" : Math.max(0, Math.round(e.age_s)) + "s") +
-        (e.sources > 1 ? " /" + e.sources : "") + '</span></div>';
+        provAge(e) + '</span></div>';
     }
     out += '</div><div class="dc-legend">⚑ backup sensor · ƒ worked out · ≠ sensors disagree · ' +
-      '#1 main, #2 backup · /n sensors sending</div>';
+      '#1 main, #2 backup · T true, M magnetic</div>';
     return out;
   }
   /* the BANK detail: the number, the trend, and the projection, plus the unconfirmed-threshold
@@ -3593,12 +3655,12 @@
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
       tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, courseMatches: courseMatches,
       checkCourse: checkCourse, fetchTrack: fetchTrack, fetchChartData: fetchChartData, courseSig: courseSig, setChartView: setChartView, fetchReroute: fetchReroute,
-      provenanceTableHtml: provenanceTableHtml, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
-      fetchCourse: fetchCourse, fetchSelector: fetchSelector, navControlsHtml: navControlsHtml,
+      provenanceTableHtml: provenanceTableHtml, provValue: provValue, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
+      fetchCourse: fetchCourse, fetchSelector: fetchSelector, fetchPower: fetchPower, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,
       rerouteView: rerouteView, resolveTheme: resolveTheme, sunElevation: sunElevation,
       deviationHtml: deviationHtml, currentData: currentData, rawDead: rawDead, sailsInv: sailsInv,
-      sailButton: sailButton, playsHtml: playsHtml, fetchSailChart: fetchSailChart,
+      sailButton: sailButton, gearTap: gearTap, playsHtml: playsHtml, fetchSailChart: fetchSailChart,
       renderSailsBar: renderSailsBar, sailChartView: sailChartView, openSailChart: openSailChart });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

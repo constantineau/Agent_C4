@@ -6,8 +6,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>C4 Crew Dashboard</title>
-  <link rel="stylesheet" href="tokens.css?v=u4b">
-  <link rel="stylesheet" href="dashboard.css?v=u4b">
+  <link rel="stylesheet" href="tokens.css?v=ip1222b">
+  <link rel="stylesheet" href="dashboard.css?v=ip1222b">
 </head>
 <body>
   <!-- ===== top bar ===== -->
@@ -50,9 +50,12 @@
     <span class="sb-sep"></span>
     <span class="sb-tag" title="Tuck in or shake out reef 1">MAIN</span>
     <span id="sbReef"></span>
-    <span class="sb-sep"></span>
-    <span class="sb-tag" title="Mark a blown or damaged sail.">MARK BROKEN</span>
-    <span id="sbGear"></span>
+    <!-- #585: a wide gap and a different look from the hoist chips; two taps to mark -->
+    <span class="sb-sep gear-gap"></span>
+    <span class="sb-gearbox">
+      <span class="sb-tag gear-tag" title="Mark a blown or damaged sail. Tap twice.">MARK BROKEN</span>
+      <span id="sbGear"></span>
+    </span>
     <span class="sb-note" id="sbNote"></span>
   </section>
 
@@ -85,7 +88,7 @@
       <div class="rch-key" id="rchKey"></div>
       <div class="rch-foot" id="rchFoot"></div>
       <!-- always shown, both orientations: nothing on the console has a coastline offline -->
-      <div class="rch-noland" id="rchNoLand">No land on this chart.</div>
+      <div class="rch-noland" id="rchNoLand">Shoreline not shown.</div>
     </section>
 
     <aside class="commentary" id="commentary" aria-label="Boat Agent commentary">
@@ -170,19 +173,19 @@
   </section>
 
   <script src="/sun.js"></script>
-  <script src="crewwatch.js?v=cw1102z"></script>
+  <script src="crewwatch.js?v=ip1222b"></script>
   <script src="collisionwatch.js?v=jg1217a"></script>
   <script src="briefguard.js?v=bg1103a"></script>
   <script src="plume.js?v=jg1217a"></script>
   <script src="shed.js?v=jg1217a"></script>
   <script src="lonaxis.js?v=la1204a"></script>
   <script src="laylines.js?v=ll1217a"></script>
-  <script src="racechart.js?v=rc1218a"></script>
-  <script src="dataage.js?v=da1221d"></script>
+  <script src="racechart.js?v=ip1222b"></script>
+  <script src="dataage.js?v=ip1222b"></script>
   <script src="reroute.js?v=jg1217a"></script>
   <script src="coursedit.js?v=jg1217a"></script>
   <script src="reclog.js?v=jg1217a"></script>
   <script src="sailchart.js?v=sc1211b"></script>
-  <script src="dashboard.js?v=u4h1222"></script>
+  <script src="dashboard.js?v=ip1222b"></script>
 </body>
 </html>

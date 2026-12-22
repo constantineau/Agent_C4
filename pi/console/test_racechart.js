@@ -150,5 +150,50 @@ test("the scale bar is a round number that fits", () => {
   ok(RC.niceNm(1, 120) === 100, "100 nm at 1 px/nm");
 });
 
+test("#583 mark labels: never on top of each other, never off the top edge, none for a mark off the chart", () => {
+  const boxes = (ls) => ls.map((l) => { const w = Math.ceil(l.text.length * 14 * 0.62) + 2;
+    return { x0: l.anchor === "start" ? l.x : l.x - w, x1: l.anchor === "start" ? l.x + w : l.x, y0: l.y - 14, y1: l.y + 4 }; });
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  // three marks a few px apart: each name gets its own line
+  const ls = RC.placeLabels([{ x: 100, y: 150, text: "Gate W" }, { x: 104, y: 153, text: "Gate E", first: true },
+    { x: 98, y: 147, text: "Pin" }], 360, 300, [], 14);
+  ok(ls.length === 3 && ls[0].text === "Gate E", "all three named, the next mark first: " + JSON.stringify(ls));
+  const b = boxes(ls);
+  for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) ok(!hit(b[i], b[j]), "labels overlap: " + JSON.stringify(ls));
+  // a mark at the very top: its label sits inside the frame, clear of the north arrow
+  const top = RC.placeLabels([{ x: 20, y: 3, text: "Finish" }], 360, 300, [{ x0: 0, x1: 48, y0: 0, y1: 26 }], 14);
+  ok(top.length === 1 && boxes(top)[0].y0 >= 2 && !hit(boxes(top)[0], { x0: 0, x1: 48, y0: 0, y1: 26 }), "top label: " + JSON.stringify(top));
+  // a mark off the chart (Leg view): no label at all
+  ok(RC.placeLabels([{ x: 200, y: -40, text: "Finish" }], 360, 300, [], 14).length === 0, "off-chart mark labelled");
+  // in the drawing: a Leg view never writes a label outside the frame
+  const leg = RC.build(base({ view: "leg", W: 300, H: 200 }));
+  for (const m of leg.svg.matchAll(/class="rc-lbl" x="([-0-9.]+)" y="([-0-9.]+)"/g))
+    ok(+m[2] - 14 >= 0 && +m[2] <= 200 && +m[1] >= 0 && +m[1] <= 300, "label off the frame: " + m[0]);
+});
+
+test("#583 no mark name goes under the Leg / Course buttons over the map's top-right corner", () => {
+  const C = { marks: [{ name: "Start", lat: 45.0, lon: -82.0 }, { name: "Cove", lat: 45.1, lon: -81.9 }] };
+  const N = { position: { lat: 45.0, lon: -82.0 }, next_mark: { index: 1, name: "Cove", distance_nm: 6, bearing_deg: 30 } };
+  const b = RC.build({ course: C, nav: N, W: 400, H: 260, view: "course", padTop: 56, padTopW: 170 });
+  for (const m of b.svg.matchAll(/class="rc-lbl" x="([-0-9.]+)" y="([-0-9.]+)" text-anchor="(\w+)"[^>]*>([^<]*)</g)) {
+    const w = Math.ceil(m[4].length * 14 * 0.62) + 2, x = +m[1], y = +m[2];
+    const x1 = m[3] === "start" ? x + w : x;
+    ok(!(x1 > 400 - 170 && y - 14 < 56), "label under the buttons: " + m[0]);
+  }
+});
+
+test("Codex #596: the next mark's label never goes under the reserved corners; no clear spot = no name", () => {
+  const btn = { x0: 400 - 170, x1: 400, y0: 0, y1: 56 };
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const ls = RC.placeLabels([{ x: 350, y: 28, text: "Cove Island", first: true }], 400, 160, [btn], 14);
+  ok(ls.length === 1, "a clear spot below the buttons exists: " + JSON.stringify(ls));
+  const w = Math.ceil(11 * 14 * 0.62) + 2, l = ls[0];
+  const box = { x0: l.anchor === "start" ? l.x : l.x - w, x1: l.anchor === "start" ? l.x + w : l.x, y0: l.y - 14, y1: l.y + 4 };
+  ok(!hit(box, btn), "label under the buttons: " + JSON.stringify(l));
+  // the whole canvas reserved: no label at all, not one clamped over the buttons
+  const none = RC.placeLabels([{ x: 350, y: 28, text: "Cove Island", first: true }], 400, 160, [{ x0: 0, x1: 400, y0: 0, y1: 160 }], 14);
+  ok(none.length === 0, "a label was forced over a reserved area: " + JSON.stringify(none));
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("all passed");

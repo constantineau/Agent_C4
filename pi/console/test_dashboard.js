@@ -491,9 +491,9 @@ test("#95 G14/G52 provenance table: lat/lon labels, rounded per unit, kts", () =
     twd: { value: 213.456, unit: "°", device: "Orca" } } } };
   const h = T.D.provenanceTableHtml();
   ok(/>lat</.test(h) && />lon</.test(h), "lat/lon both labelled position");
-  ok(/45\.1235°/.test(h) && /-82\.6543°/.test(h), "position not rounded: " + h);
+  ok(/45° 7\.407′ N/.test(h) && /82° 39\.259′ W/.test(h), "position not in degrees and minutes (#583): " + h);
   ok(/12\.1 kts/.test(h) && !/ kn</.test(h), "speed not in kts: " + h);
-  ok(/12\.68 V/.test(h) && /213°/.test(h), "volts/degrees not rounded: " + h);
+  ok(/12\.68 V/.test(h) && /213°T/.test(h), "volts/degrees not rounded, or TWD not marked true: " + h);
   ok(/prov-tab/.test(h), "no fixed-column class");
 });
 test("#95 G53 the trend chart's 'now' label is anchored at its end", () => {
@@ -587,7 +587,7 @@ test("#247 the provenance table keeps a reading the 5-min health read dropped, w
   T.D.App.cond = { available: true, raw: { sog: { value: 6.1, age_s: 1, state: "ok" },
     depth: { value: 12.4, age_s: 400, state: "dead" } } };
   const h = T.D.provenanceTableHtml();
-  ok(/12.4 m/.test(h) && /age-dead">400s/.test(h), h);
+  ok(/12.4 m/.test(h) && /age-dead">400 s/.test(h), h);
 });
 test("#247 a stale bank: grey, last volts with a red age, no verdict", () => {
   const T = load();
@@ -943,9 +943,9 @@ test("Codex #552: the boat points TRUE: true heading, else COG (a magnetic headi
   T.D.App.cond = { available: false, heading: 22, heading_ref: "true" };
   ok(T.D.chartHeading() === null, "no conditions");
 });
-test("Codex #552: 'No land on this chart.' has its own line, never hidden or cut, in every orientation", () => {
+test("Codex #552: 'Shoreline not shown.' has its own line, never hidden or cut, in every orientation", () => {
   const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
-  ok(/<div class="rch-noland" id="rchNoLand">No land on this chart\.<\/div>/.test(html), "no static notice in the chart");
+  ok(/<div class="rch-noland" id="rchNoLand">Shoreline not shown\.<\/div>/.test(html), "no static notice in the chart");
   const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/([^{}]*rch-noland[^{}]*)\{([^}]*)\}/g)];
   ok(rules.length >= 1, "no rule for the notice");
@@ -1146,7 +1146,7 @@ test("#391 the chart panel draws the course, and the page is touched only when t
   T.D.drawChart(true);
   ok(/<svg class="rc-svg" viewBox="0 0 360 280"/.test(map.innerHTML) && /ll-ground/.test(map.innerHTML), "chart: " + String(map.innerHTML).slice(0, 200));
   ok(/With current/.test(T.ctx.document.getElementById("rchKey").innerHTML), "key");
-  ok(!/No land/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "the no-land note is its own line, not in the foot");
+  ok(!/Shoreline not shown/.test(T.ctx.document.getElementById("rchFoot").innerHTML), "the no-land note is its own line, not in the foot");
   map.innerHTML = "untouched";
   T.tick(1500);
   T.D.drawChart(true);
@@ -1213,6 +1213,105 @@ test("#544 no chart aboard: the look-ahead is as before (cert sail vs the guide'
     zones: [{ sail: "J1", twa_min: 0, twa_max: 100 }, { sail: "A3", twa_min: 100, twa_max: 180 }] };
   ok(sailTile(base, 60).value === "J2", "J2 up, J1 zone: the cert equivalent matches, no change");
   ok(sailTile(base, 130).value === "J2 → A3", "A3 zone after the mark");
+});
+
+/* ---------------- 2026-12-22 iPad polish (#583, #585, #593, #594) ---------------- */
+test("#593 PLAYBOOK tile: a selector asked for but never answered is 'no data', not a current age", async () => {
+  const T = load();
+  T.ctx.fetchImpl = () => Promise.reject(new Error("down"));
+  await T.D.fetchSelector();                         // asked, no answer
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();   // the other two answer
+  ok(T.D.tileDataAge("playbook", 0).state === "ok", "just asked: still waiting, " + JSON.stringify(T.D.tileDataAge("playbook", 0)));
+  T.tick(12000);                                     // past the selector's bar (2 x 5 s + 1 s)
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();
+  const a = T.D.tileDataAge("playbook", 0);
+  ok(a.text === "no data", "selector never answered: " + JSON.stringify(a));
+  T.ctx.fetchImpl = (url) => (url === "/api/selector" ? json(SEL) : Promise.reject(new Error("down")));
+  await T.D.fetchSelector();
+  ok(T.D.tileDataAge("playbook", 0).state === "ok", "answered: current again");
+});
+test("#593 a reader never asked for (none running) does not make a tile 'no data'", () => {
+  const T = load();
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();
+  T.tick(60000);
+  T.D.App.at.synthesis = T.now(); T.D.App.at.plays = T.now();
+  ok(T.D.tileDataAge("playbook", 0).state === "ok", JSON.stringify(T.D.tileDataAge("playbook", 0)));
+});
+test("#594 BATTERY chip: /power answering now with a 40 s old reading says 40 s, stale says old and red", async () => {
+  const T = load();
+  pollAnswers(T, {});
+  T.ctx.fetchImpl = (url) => (url === "/api/power" ? json({ available: true, volts: 12.5, status: "ok", age_s: 40, stale: false,
+    thresholds: { floor_v: 11 } }) : Promise.reject(new Error("down")));
+  await T.D.fetchPower();
+  const a = T.D.tileDataAge("bank", 0);
+  ok(a.state === "ok" && a.text === "40 s", "fresh /power, 40 s old reading: " + JSON.stringify(a));
+  T.ctx.fetchImpl = (url) => (url === "/api/power" ? json({ available: true, volts_last: 12.4, stale: true, age_s: 75,
+    thresholds: { floor_v: 11 } }) : Promise.reject(new Error("down")));
+  await T.D.fetchPower();
+  const d = T.D.tileDataAge("bank", 0);
+  ok(d.state === "dead" && d.text === "1 min old", "stale reading: " + JSON.stringify(d));
+});
+test("#585 MARK BROKEN takes two taps on the same chip; one stray tap posts nothing", async () => {
+  const T = load();
+  const posts = [];
+  T.ctx.fetchImpl = (url, o) => {
+    if (o && o.method === "POST") { posts.push(JSON.parse(o.body)); return json({ flying: [], out_of_service: posts[posts.length - 1].out_of_service }); }
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.sailState = { flying: ["J1"], out_of_service: [] };
+  T.D.gearTap("J3");
+  await flush();
+  ok(posts.length === 0, "one tap marked a sail broken");
+  T.tick(6000);                                      // the ask lapses
+  T.D.gearTap("J3");
+  await flush();
+  ok(posts.length === 0, "a tap after the ask lapsed counted as the second");
+  T.D.gearTap("J1");                                 // a different chip only re-arms
+  await flush();
+  ok(posts.length === 0, "a tap on another chip confirmed");
+  T.tick(1000);
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 1 && posts[0].out_of_service.join() === "J1", "second tap did not mark J1: " + JSON.stringify(posts));
+});
+test("Codex #596: another iPad marks J1 broken between the two taps: the confirm sends nothing, never puts it back", async () => {
+  const T = load();
+  const posts = [];
+  T.ctx.fetchImpl = (url, o) => {
+    if (o && o.method === "POST") { posts.push(JSON.parse(o.body)); return json({ flying: [], out_of_service: posts[posts.length - 1].out_of_service }); }
+    return Promise.reject(new Error("down"));
+  };
+  T.D.App.sailState = { flying: ["J1"], out_of_service: [] };
+  T.D.gearTap("J1");                                 // asks "J1 broken?"
+  T.D.App.sailState = { flying: ["J1"], out_of_service: ["J1"] };   // someone else did it meanwhile
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 0, "the confirm toggled J1 back into service: " + JSON.stringify(posts));
+  // and the other way: "J1 OK?" asked, J3 broken elsewhere meanwhile: J1 back, J3 kept out
+  T.tick(6000);
+  T.D.gearTap("J1");                                 // asks "J1 OK?"
+  T.D.App.sailState = { flying: [], out_of_service: ["J1", "J3"] };
+  T.D.gearTap("J1");
+  for (let i = 0; i < 5; i++) await flush();
+  ok(posts.length === 1 && posts[0].out_of_service.join() === "J3", "explicit set: " + JSON.stringify(posts));
+});
+test("#585 MARK BROKEN sits apart from the hoist chips and looks different", () => {
+  const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
+  ok(/sb-sep gear-gap[\s\S]*MARK BROKEN[\s\S]*id="sbGear"/.test(html), "no wide gap before MARK BROKEN");
+  const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
+  ok(/\.sailsbar \.st-gear:not\(\.oos\)\s*\{[^}]*dashed/.test(css), "broken chips are not dashed");
+  ok(/\.sailsbar \.st-gear\.ask/.test(css), "no look for the waiting second tap");
+});
+test("#583 the table marks true and magnetic, and the AGE column is words", () => {
+  const T = load();
+  T.D.App.health = { available: true, provenance: { channels: {
+    cog: { value: 16.2, unit: "°", device: "GPS", age_s: 2 }, heading_true: { value: 283, unit: "°", device: "Orca", age_s: 1 },
+    heading_mag: { value: 290, unit: "°", device: "Orca", age_s: 1 }, tws: { value: 12, unit: "kn", device: "Orca", age_s: 15, sources: 2 } } } };
+  const h = T.D.provenanceTableHtml();
+  ok(/16°T/.test(h) && /283°T/.test(h) && /290°M/.test(h), "T/M: " + h);
+  ok(/15 s<span class="prov-n">2 sensors<\/span>/.test(h) && !/ \/2/.test(h), "age column: " + h);
+  ok(T.D.provValue("lat", -33.5, "°") === "33° 30.000′ S" && T.D.provValue("lon", 151.25, "°") === "151° 15.000′ E", "S and E");
+  ok(T.D.provValue("lat", 43.99999999, "°") === "44° 0.000′ N", "minutes round up to a whole degree");
 });
 
 (async () => {

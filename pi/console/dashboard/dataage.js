@@ -58,6 +58,26 @@
       : { ch: ch, missing: true });
   }
 
+  /* How old one slow poll source is NOW (ms) (#593). `at` = when it last answered, `asked` = when it
+     was first asked for, `bar` = how long it may take before it counts as late. A source that has
+     never answered is not skipped: once it has been asked for longer than its bar it is gone
+     (Infinity, "no data"), so a tile built on it never shows a current age. Never asked (that
+     reader is off, e.g. no playbook aboard): undefined, the tile isn't judged on it. */
+  function pollAge(at, asked, now, bar) {
+    if (num(at)) return Math.max(0, now - at);
+    if (!num(asked)) return undefined;
+    return now - asked >= bar ? Infinity : undefined;
+  }
+
+  /* The battery tile's sensor clock (#594): /power's own age of the newest voltage reading
+     (`age_s`, from when it answered) plus the time since that answer. `stale` = the engine has
+     withdrawn the verdict (past 60 s, #247): the reading is dead. No age_s: not judged. */
+  function powerSensors(power, pollMs) {
+    if (!power || power.available === false || !num(power.age_s)) return [];
+    const since = num(pollMs) ? Math.max(0, pollMs) : 0;
+    return [{ ch: "bank_voltage", ms: Math.max(0, power.age_s) * 1000 + since, state: power.stale ? "dead" : "ok" }];
+  }
+
   /* One tile's age.
        pollMs     ms since its oldest input was answered (Infinity: never / dropped; null: unknown)
        pollOld    true when the poll held the value past its bar (dashboard.js sets staleMs)
@@ -93,7 +113,7 @@
       say: (state === "dead" ? "Sensor not sending. " : why === "sensor" ? "Sensor late. " : "No update. ") + t + " old." };
   }
 
-  const api = { of: of, sensorsFor: sensorsFor, etaExtra: etaExtra, short: short, TILE_CHANNELS: TILE_CHANNELS };
+  const api = { of: of, sensorsFor: sensorsFor, pollAge: pollAge, powerSensors: powerSensors, etaExtra: etaExtra, short: short, TILE_CHANNELS: TILE_CHANNELS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.C4DataAge = api;
 })(typeof window !== "undefined" ? window : this);
