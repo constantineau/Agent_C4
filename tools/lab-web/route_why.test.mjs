@@ -253,7 +253,7 @@ test("one held or edge point fails coverage, even when its share rounds to 0", (
   assert.deepEqual([cov.state, cov.text], ["act", "Past the forecast's end for 1% of the route: the last hour is held."]);
   r.held = { start: 0, end: 0, start_n: 1, end_n: 0 };
   assert.equal(RW.checks(r).find((x) => x.id === "coverage").state, "act");
-  assert.deepEqual(EDGES.held, { start: 0, end: 0.18, start_n: 0, end_n: 4 });
+  assert.deepEqual(EDGES.held, { start: 0, end: 0.13, start_n: 0, end_n: 4 });   // by time (#586): 0.18 by points
 });
 
 // ---- Codex round 4 on #549 ---------------------------------------------------------------------
@@ -280,4 +280,55 @@ test("real runs carry the count: 0 where the forecast reaches everywhere, more w
   assert.ok(NOWIND.wind_uncovered > 0);
   assert.match(RW.checks(NOWIND).find((x) => x.id === "coverage").text,
     new RegExp(`\\(${NOWIND.wind_uncovered} points without a forecast\\)`));
+});
+
+// ---- #586: one model hides a forecast gap; a split hides behind one model or a gap ----------------
+test("one model, part of a leg on fallback wind: the gap is still said", () => {
+  const r = JSON.parse(JSON.stringify(NOWIND));
+  r.windfield.models = r.windfield.models.slice(0, 1);
+  r.legs.forEach((l, i) => { if (i !== 1) l.wind.no_wind = 0; });
+  const c = RW.confidence(r);
+  assert.equal(c.word, "One model");
+  assert.equal(c.text, "One model only. Nothing to check it against.");
+  assert.equal(c.more, "No forecast for part of the first run (to M2).");
+  // no gap: nothing more to say
+  r.legs[1].wind.no_wind = 0;
+  assert.equal(RW.confidence(r).more, "");
+});
+
+test("a leg split on one part and on one model for the rest says both", () => {
+  const r = clone();
+  r.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
+  r.legs[1].wind.models = 1; r.legs[1].wind.conf_min = 0.3;    // split while both ran, then one model
+  let c = RW.confidence(r);
+  assert.equal(c.word, "Split");
+  assert.equal(c.text, "Models split on the first run (to M2).");
+  assert.equal(c.more, "Only one model on part of the first run (to M2). Nothing to check it against.");
+  // the same behind a forecast gap
+  r.legs[1].wind.models = 2; r.legs[1].wind.no_wind = 4;
+  c = RW.confidence(r);
+  assert.equal(c.text, "Models split on the first run (to M2).");
+  assert.equal(c.more, "No forecast for part of the first run (to M2). Agreement there is unknown.");
+  // partly agreeing behind one model: "Partly", not "One model"
+  r.legs[1].wind.no_wind = 0; r.legs[1].wind.models = 1; r.legs[1].wind.conf_min = 0.5;
+  c = RW.confidence(r);
+  assert.equal(c.word, "Partly");
+  assert.equal(c.text, "Models partly agree on the first run (to M2).");
+});
+
+// ---- #587: one forecast has nothing to agree with: the legs table says so -------------------------
+test("legs table agreement: a dash with one model, on the route or on the leg", () => {
+  assert.deepEqual(RW.legAgreement(REAL, REAL.legs[0]), { word: "high", cls: "ok", title: "" });
+  assert.deepEqual(RW.legAgreement(REAL, REAL.legs[2]), { word: "low", cls: "bad", title: "" });
+  // the lowest agreement along the leg, as the pane reads it (the midpoint says 0.72)
+  assert.equal(RW.legAgreement(REAL, REAL.legs[1]).word, "low");
+  const one = clone();
+  one.windfield.models = one.windfield.models.slice(0, 1);
+  for (const l of one.legs) {
+    assert.deepEqual(RW.legAgreement(one, l), { word: "—", cls: "", title: "One model. No agreement check." });
+  }
+  // GAPS: the last legs on one model only
+  assert.equal(RW.legAgreement(GAPS, GAPS.legs[3]).word, "—");
+  assert.equal(RW.legAgreement(GAPS, GAPS.legs[0]).word, "high");
+  assert.equal(RW.legAgreement(REAL, { wind: null }).word, "—");
 });

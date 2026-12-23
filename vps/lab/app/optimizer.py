@@ -2213,19 +2213,31 @@ def _held_share(wf, full_path):
     """{"start", "end": share, "start_n", "end_n": points} of the route sailed on a forecast's edge
     frame standing in for a time no model's frames reach: before any forecast starts, or past where
     every model ends, held (`held`) or within one frame step of the edge (`edge_side`) (U3a).
-    `wind_coverage` counts those as covered; this says how much of it wasn't. A share never rounds
-    to 0 while a point is there (one point in 500 is 0.01), and the counts are exact."""
-    n = len(full_path or [])
+    `wind_coverage` counts those as covered; this says how much of it wasn't. The share is of the
+    route's TIME (#586): each point stands for half the time to each neighbour, so a few widely
+    spaced held points weigh what they sailed, not their count. A route with no elapsed time falls
+    back to the point count. A share never rounds to 0 while a point is there (0.01), and the
+    counts are exact."""
+    pts = list(full_path or [])
+    n = len(pts)
+    ts = [float(p["t"]) for p in pts]
+    span = (ts[-1] - ts[0]) if n > 1 else 0.0
     cnt = {"start": 0, "end": 0}
-    for p in full_path or []:
+    wt = {"start": 0.0, "end": 0.0}
+    for i, p in enumerate(pts):
         d = wf.detail_at(p["lat"], p["lon"], p["t"])
         if not d:
             q = _nearby_point(wf, p["lat"], p["lon"], p["t"])
             d = wf.detail_at(*q, p["t"]) if q else None
         side = (d.get("held_side") or "end") if d and d.get("held") else (d or {}).get("edge_side")
         if side:      # held, or an edge frame used within one frame step past its time (U3a)
-            cnt["start" if side == "start" else "end"] += 1
-    out = {k: (max(0.01, round(v / n, 2)) if v else 0.0) for k, v in cnt.items()}
+            k = "start" if side == "start" else "end"
+            cnt[k] += 1
+            if span > 0:
+                lo, hi = ts[max(0, i - 1)], ts[min(n - 1, i + 1)]
+                wt[k] += max(0.0, hi - lo) / 2.0
+    share = {k: (wt[k] / span if span > 0 else cnt[k] / n if n else 0.0) for k in cnt}
+    out = {k: (max(0.01, round(min(1.0, share[k]), 2)) if cnt[k] else 0.0) for k in cnt}
     out.update(start_n=cnt["start"], end_n=cnt["end"])
     return out
 
@@ -3317,6 +3329,16 @@ def estimate_hours(definition: dict, course_id=None, polar=None, models=None, ma
 
 
 # --- briefing ----------------------------------------------------------------
+def _models_used(result: dict):
+    """How many forecast models gave wind to this route: a "not here" row, a skipped one or one
+    with no frames did not (the Lab's RouteWhy.usedModels). None when the result doesn't list them."""
+    ms = (result.get("windfield") or {}).get("models")
+    if ms is None:
+        return None
+    return sum(1 for m in ms if m and m.get("model") and not m.get("note") and not m.get("skipped")
+               and (m.get("frames") is None or m.get("frames") > 0))
+
+
 def briefing(result: dict, race_name: str = "") -> str:
     """An Opus-written pre-race routing briefing from the optimizer result. Falls back to a
     deterministic template when no API key is set, so the optimizer always returns a briefing."""
@@ -3325,6 +3347,9 @@ def briefing(result: dict, race_name: str = "") -> str:
     legs = result["legs"]
     warnings = result.get("warnings") or []
     roundings = result.get("roundings") or []
+    # one forecast has nothing to agree with (#587): no agreement figure then, as in the Lab
+    n_models = _models_used(result)
+    one_model = None if n_models is None else n_models < 2
 
     def _round_phrase(r):
         if r.get("side") == "gate":
@@ -3367,7 +3392,10 @@ def briefing(result: dict, race_name: str = "") -> str:
         "total_sailed_nm": result["total_sailed_nm"], "total_tacks": result["total_tacks"],
         "total_peels": result.get("total_peels"),
         "sail_plan": sail_plan_seq,            # the sails actually flown, in order (2g — real, not post-hoc)
-        "route_confidence": result["route_confidence"], "min_confidence": result["min_confidence"],
+        "route_confidence": None if one_model else result["route_confidence"],
+        "min_confidence": None if one_model else result["min_confidence"],
+        # one model: its confidence of 1.0 isn't agreement, there was nothing to check it against
+        **({"agreement": "one model only, no agreement check"} if one_model else {}),
         "wind_coverage": result.get("wind_coverage"),
         "degraded": result.get("degraded", False), "warnings": warnings,
         "models": [m["model"] for m in result["windfield"]["models"]],
@@ -3376,7 +3404,8 @@ def briefing(result: dict, race_name: str = "") -> str:
         "roundings": roundings,
         "legs": [{"to": l["to"], "minutes": l["leg_minutes"], "point_of_sail": l["point_of_sail"],
                   "tacks": l["tacks"], "sail": l.get("sail"), "peels": l.get("peels"),
-                  "wind": l["wind"]} for l in legs],
+                  "wind": ({k: v for k, v in (l["wind"] or {}).items() if k not in ("confidence", "conf_min")}
+                           if one_model else l["wind"])} for l in legs],
     }
     if API_KEY:
         try:
@@ -3412,9 +3441,10 @@ def briefing(result: dict, race_name: str = "") -> str:
     lines += [f"Optimal route: {result['total_sailed_nm']} nm sailed, "
               f"~{result['total_hours']} h, {result['total_tacks']} tacks/gybes"
               f"{f', {_peels} sail peel(s)' if _peels else ''}.",
-              f"Model agreement (confidence): {result['route_confidence']} "
-              f"(lowest leg {result['min_confidence']}); wind coverage "
-              f"{int((result.get('wind_coverage') or 0) * 100)}% of the route.", ""]
+              ("One model. No agreement check. Wind coverage " if one_model
+               else f"Model agreement (confidence): {result['route_confidence']} "
+                    f"(lowest leg {result['min_confidence']}); wind coverage ")
+              + f"{int((result.get('wind_coverage') or 0) * 100)}% of the route.", ""]
     if sail_plan_seq:
         lines.append(f"Sail plan: {' → '.join(sail_plan_seq)}.")
         lines.append("")
@@ -3430,8 +3460,9 @@ def briefing(result: dict, race_name: str = "") -> str:
     for l in legs:
         w = l["wind"] or {}
         lines.append(f"• To {l['to']}: {l['leg_minutes']} min, {l['point_of_sail'] or '?'}, "
-                     f"{l['tacks']} tacks; wind {w.get('tws','?')} kts @ {w.get('twd','?')}° "
-                     f"(forecasts agree: {agree_word(w.get('confidence'))}).")
+                     f"{l['tacks']} tacks; wind {w.get('tws','?')} kts @ {w.get('twd','?')}°"
+                     + ("." if one_model or w.get("models") == 1
+                        else f" (forecasts agree: {agree_word(w.get('confidence'))})."))
     if result.get("skipped_marks"):
         lines.append("")
         lines.append("Marks skipped (no coordinates — review): " + ", ".join(result["skipped_marks"]))

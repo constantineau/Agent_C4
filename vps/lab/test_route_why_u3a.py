@@ -153,11 +153,46 @@ check("the other runs have no fallback points", all(lg["wind"]["no_wind"] == 0 f
 # one held point in a long route: a real wind field (edges: frames end at 2 h), 300 points
 wfe2 = RF.field_edges()
 end_t = max(fr.valid_time for frs in wfe2.series.values() for fr in frs)
-route = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3600 + k * 10} for k in range(300)]
-route.append({"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 600})
+# (a second apart: the last point sails half a second of the route's 50 min)
+route = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3000 + k} for k in range(3001)]
+route.append({"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 1})
 hs = RF.O._held_share(wfe2, route)
-check("one edge point in 301 keeps a nonzero share and an exact count",
+check("one edge point in 3002 keeps a nonzero share and an exact count",
       hs["end"] == 0.01 and hs["end_n"] == 1 and hs["start"] == 0.0 and hs["start_n"] == 0)
+# #586: the share is of the route's time, not its points. 300 points 10 s apart before the end,
+# then 3 points an hour apart past it: 3 of 303 points (1%), but 3 of the route's 3.8 h held.
+uneven = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3600 + k * 10} for k in range(300)]
+uneven += [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 600 + k * 3600} for k in range(3)]
+hu = RF.O._held_share(wfe2, uneven)
+span = uneven[-1]["t"] - uneven[0]["t"]
+want = ((uneven[-2]["t"] - uneven[-4]["t"]) / 2 + 3600 + 3600 / 2) / span    # half each side
+print(f"     uneven: end {hu['end']} of the route's time (want {want:.2f}), {hu['end_n']} points")
+check("held by time: 3 widely spaced points weigh what they sailed, not 1%",
+      hu["end_n"] == 3 and abs(hu["end"] - round(want, 2)) < 1e-9 and hu["end"] > 0.5)
+# the reverse: many held points close together at the end of a long route are a small share
+dense = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 9 * 3600 + k * 3600} for k in range(10)]
+dense += [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 1 + k * 5} for k in range(10)]
+hd = RF.O._held_share(wfe2, dense)
+check("held by time: 10 of 20 points, but under a minute of 9 h is the smallest share",
+      hd["end_n"] == 10 and hd["end"] == 0.01)
+check("held share: an empty route is no share", RF.O._held_share(wfe2, []) ==
+      {"start": 0.0, "end": 0.0, "start_n": 0, "end_n": 0})
+
+# #587: one model has nothing to agree with: the plain briefing doesn't give an agreement figure
+_key = RF.O.API_KEY
+RF.O.API_KEY = None
+try:
+    full = RF.build()
+    two = RF.O.briefing(full, "Test race")
+    one_r = json.loads(json.dumps(full))
+    one_r["windfield"]["models"] = one_r["windfield"]["models"][:1]
+    one = RF.O.briefing(one_r, "Test race")
+finally:
+    RF.O.API_KEY = _key
+check("two models: the briefing gives the agreement", "Model agreement" in two and "forecasts agree:" in two)
+check("one model: 'One model. No agreement check.', no agreement figure",
+      "One model. No agreement check." in one and "Model agreement" not in one and "forecasts agree" not in one)
+print("     one-model briefing:", next(ln for ln in one.splitlines() if "One model" in ln))
 
 print("3. the page:")
 app = read("app.js")

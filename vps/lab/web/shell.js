@@ -177,34 +177,45 @@ const Shell = (function () {
     const fin = ((c.finish || {}).points || []).some((p) => p && p.lat != null);
     return !!((c.start && c.start.lat != null) || (c.marks || []).some((m) => m.lat != null) || fin);
   }
+  // Where a bare chart looks (#577): any position the race already has, as [lat, lon] pairs. Its
+  // other courses' marks, its own waypoints, then its picked weather stations; [] when none.
+  function barePoints(d) {
+    const ll = (p) => (p && p.lat != null && p.lon != null && isFinite(p.lat) && isFinite(p.lon) ? [+p.lat, +p.lon] : null);
+    const pts = [];
+    for (const c of (d && d.courses) || []) {
+      pts.push(ll(c.start));
+      for (const m of c.marks || []) { pts.push(ll(m)); pts.push(m && m.lat2 != null ? ll({ lat: m.lat2, lon: m.lon2 }) : null); }
+      for (const f of ((c.finish || {}).points || [])) pts.push(ll(f));
+    }
+    for (const w of (d && Array.isArray(d.waypoints) ? d.waypoints : [])) pts.push(ll(w));
+    let out = pts.filter(Boolean);
+    if (!out.length) out = ((d && d.stations && Array.isArray(d.stations.picked)) ? d.stations.picked : []).map(ll).filter(Boolean);
+    return out;
+  }
   async function drawBase() {
     const gen = S.baseGen = (S.baseGen || 0) + 1;            // only the newest request may draw
     const id = typeof Lab !== "undefined" ? Lab.sel : null;
-    const empty = $("chartEmpty");
     const d = id ? await raceDef(id) : null;
     if (gen !== S.baseGen || S.show !== "baseMap" || (typeof Lab !== "undefined" && Lab.sel !== id)) return;   // moved on meanwhile
     const cs = (d && d.courses) || [];
     const want = typeof Opt !== "undefined" && Opt.def && Opt.def.race_id === id ? Opt.courseId : null;
     const c = cs.find((x) => x.id === want) || cs[0] || null;
     const ok = !!(c && hasPositions(c));
-    // no marks placed, but a study was put on the chart: a bare chart to draw it on (#388)
-    const bare = !ok && !!d && typeof ChartTools !== "undefined" && ChartTools.wantsChart();
+    // no marks placed: a bare chart anyway, so waypoints can be added and a study drawn (#388,
+    // #577), around what the race already has (barePoints), else the whole world
+    const bare = !ok && !!d;
     const el = $("baseMap");
     if (el) el.classList.toggle("on", ok || bare);
     S.baseRace = ok || bare ? id : null;
     // Course & Marks: the chart shows this course, so its own map in the card steps aside
     const onCourse = S.sec === "course";
     hideCardMap(ok && onCourse ? cs.indexOf(c) : -1);
-    if (!ok && !bare) {
-      if (empty && d) paintEmpty('No marks placed yet. <a href="#course">Place them in Course &amp; Marks</a>.');
-      paintScale(); pointer(null);
-      return;
-    }
+    if (!ok && !bare) { paintScale(); pointer(null); return; }    // the race couldn't be read
     const st = onCourse && typeof stationPicks === "function" ? stationPicks(d) || [] : [];
     const key = id + "|" + (ok ? JSON.stringify(c) : "bare") + "|" + JSON.stringify(st);
     if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) { paintScale(); pointer(null); return; }
     S.baseKey = key;
-    drawCourseMap("baseMap", ok ? c : {}, st, false, bare);  // app.js: the Course & Marks drawing
+    drawCourseMap("baseMap", ok ? c : {}, st, false, bare, ok ? null : barePoints(d));  // app.js: the Course & Marks drawing
     bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
     if (typeof ChartTools !== "undefined") ChartTools.baseDrawn(Lab._courseMaps && Lab._courseMaps.baseMap, { raceId: id, ci: ok ? cs.indexOf(c) : -1, course: ok ? c : null });
     pointer(null);
@@ -502,7 +513,7 @@ const Shell = (function () {
     document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
   }
 
-  return { syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
+  return { barePoints, syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
     onSection, syncChart, toggleWide, activeMap, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
     boatsChanged, pickBoatTop, newRace, leaveCancelled, boatSwitched };
 })();

@@ -1470,7 +1470,8 @@ async function saveCourse() {
 // stations (optional): weather stations as small purple dots, labelled by id; `on: false` = hollow,
 // label on hover only. fitStations: frame them too (the stations card), else just the course.
 // quiet: no "No positions yet" note on an empty course (the chart drawing a study on it, #388).
-function drawCourseMap(id, course, stations, fitStations, quiet) {
+// around: [[lat, lon]] to look at when the course has no positions (a bare chart, #577)
+function drawCourseMap(id, course, stations, fitStations, quiet, around) {
   const el = document.getElementById(id);
   if (!el || !window.L) return;
   Lab._courseMaps = Lab._courseMaps || {};
@@ -1542,6 +1543,7 @@ function drawCourseMap(id, course, stations, fitStations, quiet) {
   };
   map.on("zoomend moveend resize", declutter);
   if (pts.length) map.fitBounds(pts, { paddingTopLeft: [42, 42], paddingBottomRight: [120, 42], maxZoom: 12 });   // labels sit right
+  else if (around && around.length) map.fitBounds(around, { padding: [42, 42], maxZoom: 11 });
   else { map.setView([20, 0], 2); if (!quiet) L.popup().setLatLng([20, 0]).setContent("No positions yet. Fill in the marks below.").openOn(map); }   // no venue default (#312)
   setTimeout(() => { try { map.invalidateSize(); declutter(); } catch (e) {} }, 80);   // settle tiles after the innerHTML layout
 }
@@ -2365,7 +2367,7 @@ function renderOptResult(r) {
           <button class="mini" onclick="exportLegsCsv()" title="Leg table as a spreadsheet file.">⬇ CSV</button></div>
         ${optSailPlan(r)}
         <table class="legs"><thead><tr><th>To</th><th>Min</th><th>Point of sail</th><th>Sail</th><th>Tacks</th><th title="True wind speed">TWS</th><th title="True wind direction (where it blows from)">TWD</th><th title="How well the forecasts agree on this leg">Forecasts agree</th></tr></thead>
-        <tbody>${r.legs.map((l, i) => optLegRow(l, i)).join("")}</tbody></table></details>
+        <tbody>${r.legs.map((l, i) => optLegRow(l, i, r)).join("")}</tbody></table></details>
       ${typeof rsSection === "function" ? rsSection(r) : ""}
       <details class="rail-sec" open><summary>Briefing</summary><pre class="briefing">${esc(r.briefing || "")}</pre></details>
       <details class="rail-sec"><summary>Weather data &amp; land</summary>
@@ -2382,14 +2384,17 @@ function renderOptResult(r) {
   MapView.render("optMap", r, { stations: stationPicks(stDef) || [] });   // #optMap is on the chart (shell.js)
   if (typeof Shell !== "undefined") Shell.syncChart();
 }
-function optLegRow(l, i) {
+function optLegRow(l, i, r) {
   const w = l.wind || {};
-  const c = w.confidence, cc = c == null ? "" : c >= 0.6 ? "ok" : c >= 0.4 ? "warn" : "bad";
+  // one forecast has nothing to agree with: a dash, the same rule as Why this route (#587)
+  const c = w.confidence;
+  const ag = typeof RouteWhy !== "undefined" ? RouteWhy.legAgreement(r, l)
+    : { word: agreeWord(c), cls: c == null ? "" : c >= 0.6 ? "ok" : c >= 0.4 ? "warn" : "bad", title: "" };
   return `<tr class="legrow" onclick="MapView.focusLeg(${i})" title="Show this leg on the map">
     <td>${esc(l.to)}</td><td>${l.leg_minutes}</td><td>${esc(l.point_of_sail || "—")}</td>
     <td>${l.sail ? `<span class="sail sail-${esc(l.sail)}">${esc(l.sail)}</span>` : "—"}${l.reef ? ` <span class="peelbadge" title="Main: ${esc(l.reef)}. ${esc(l.reef_why || "")}">▽${esc(l.reef)}</span>` : ""}${l.peels > 0 ? ` <span class="peelbadge" title="${l.peels} sail change(s) on this leg">⛵${l.peels}</span>` : ""}</td>
     <td>${l.tacks > 0 ? `<span class="tackbadge" title="${l.tacks} tack(s) or gybe(s) on this leg">⇄ ${l.tacks}</span>` : "0"}</td><td>${w.tws ?? "—"}</td><td>${w.twd ?? "—"}°</td>
-    <td><span class="conf ${cc}">${agreeWord(c)}</span></td></tr>`;
+    <td><span class="conf ${ag.cls}"${ag.title ? ` title="${esc(ag.title)}"` : ""}>${esc(ag.word)}</span></td></tr>`;
 }
 
 // CSV export of the leg table — Expedition's "email the crew" pattern, fully client-side.
@@ -2642,6 +2647,16 @@ async function synthPlaybook() {
   Pb.running = false; jobWebVersion(false); renderGameplan();
 }
 
+// The race plan's agreement pill (#587): the share of forecasts whose route takes the top option.
+// Only two or more forecast routes can agree; one has nothing to check against.
+function pbAgreeText(b) {
+  // the forecasts that gave a route: the plan's count, else the variants' backers added up
+  const backers = ((b && b.variants) || []).reduce((s, v) => s + ((v && v.supported_by) || []).length, 0);
+  const n = (b && b.provenance && b.provenance.n_scenarios) ?? (b && b.n_scenarios) ?? (backers || null);
+  if (n != null && n < 2) return "One model. No agreement check.";
+  if (!b || b.agreement == null || n == null) return "Agreement not known";
+  return Math.round(b.agreement * 100) + "% of forecasts agree";
+}
 function renderPbResult(b) {
   const out = document.getElementById("pbOut"); if (!out) return;
   if (b.available === false || !b.variants) {
@@ -2650,7 +2665,6 @@ function renderPbResult(b) {
     return;
   }
   const safe = !!(b.safety && b.safety.ok);
-  const agree = b.agreement == null ? "—" : Math.round(b.agreement * 100) + "%";
   const rec = (b.variants.find((v) => v.id === b.recommended) || {}).name || b.recommended || "—";
   const sig = b.signature;
   out.innerHTML = `<div class="pb">
@@ -2659,7 +2673,7 @@ function renderPbResult(b) {
       <div class="pb-headline">${esc(b.headline || "")}</div>
       <div class="pb-meta">
         <span class="pill ok">Start: ${esc(rec)}</span>
-        <span class="pill">${agree} of forecasts agree</span>
+        <span class="pill">${esc(pbAgreeText(b))}</span>
         <span class="pill ${(b.decision_spread_min || 0) >= 15 ? "warn" : ""}">worth ~${Math.round(b.decision_spread_min || 0)} min</span>
         <span class="pill">${b.variants.length} options from ${(b.provenance || {}).n_scenarios || "?"} forecasts</span>
       </div>
@@ -2711,7 +2725,8 @@ function pbSigned(v, op, unit, pos, neg, posS, negS) {
   const a = Math.abs(v), up = op === ">=" || op === ">", strict = op === ">" || op === "<";
   if (op === "==") return `exactly ${a}${unit} ${v >= 0 ? pos : neg}`;
   if (v === 0) return `${strict ? "" : "level or "}${up ? pos : neg}`;   // >= 0: level or that side
-  if (up === v > 0) return `${a}${unit}${strict ? " or more" : "+"} ${v > 0 ? pos : neg}`;
+  // `> 30` doesn't fire at 30: "over 30 min", never "30 min or more" (#588)
+  if (up === v > 0) return strict ? `over ${a}${unit} ${v > 0 ? pos : neg}` : `${a}${unit}+ ${v > 0 ? pos : neg}`;
   // the threshold is on the far side: everything on the near side matches too
   return `${strict ? "under" : "at most"} ${a}${unit} ${v > 0 ? pos : neg}, or ${v > 0 ? negS : posS}`;
 }

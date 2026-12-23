@@ -18,7 +18,7 @@
  "finish_epoch": 1800008395,
  "forecast_end": null,
  "held": {
-  "end": 0.18,
+  "end": 0.13,
   "end_n": 4,
   "start": 0.0,
   "start_n": 0

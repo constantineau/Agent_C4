@@ -9,7 +9,7 @@
    Small optimizer fields feed it: legs[].wind.models (the fewest models giving wind on the leg),
    legs[].wind.conf_min (the lowest agreement on it), legs[].wind.no_wind (points with no
    forecast: that leg's agreement is unknown) and held ({start, end}: the share of the
-   route sailed on a forecast's edge frame, held or within one frame step past it).
+   route's time sailed on a forecast's edge frame, held or within one frame step past it).
    Plain functions, no DOM: node tests load this file (tools/lab-web/route_why.test.mjs).
    app.js's renderOptResult puts RouteWhy.paneHtml(r, now) in the Route rail. */
 "use strict";
@@ -54,18 +54,24 @@ const RouteWhy = (function () {
   // disagree with, so its 1.0 is never "agree". A leg with no figure is said, never skipped.
   function confidence(r) {
     const legs = (r && r.legs) || [];
-    if (usedModels(r).length === 1) {
-      return { level: "watch", word: "One model", text: "One model only. Nothing to check it against.", more: "" };
-    }
     const names = legNames(legs);
+    // part of a leg on fallback wind (#586: said with one model too, never hidden by it)
+    const gaps = legs.map((l, i) => (l && l.wind && l.wind.no_wind > 0 ? names[i] : null)).filter(Boolean);
+    if (usedModels(r).length === 1) {
+      return { level: "watch", word: "One model", text: "One model only. Nothing to check it against.",
+        more: gaps.length ? "No forecast for part of " + joinAnd(gaps) + "." : "" };
+    }
     const legacy = !legs.some((l) => l && l.wind && l.wind.models != null);   // a result from before U3a
-    const one = [], unknown = [], gaps = [], scored = [];
+    const one = [], unknown = [], scored = [];
     legs.forEach((l, i) => {
       // the lowest agreement anywhere on the leg (conf_min, U3a), not just at its midpoint
       const w = l && l.wind, c = w ? (w.conf_min != null ? w.conf_min : w.confidence) : null;
-      if (w && w.no_wind > 0) gaps.push(names[i]);           // part of the leg on fallback wind
-      else if (w && w.models === 1) one.push(names[i]);
-      else if (c == null || !isFinite(c) || (w.models != null && w.models < 1)) unknown.push(names[i]);
+      const gap = !!(w && w.no_wind > 0), solo = !!(w && w.models === 1);
+      // a leg on one model or a gap for part of it can still split where two models ran: say both
+      if (gap || solo) {
+        if (solo && !gap) one.push(i);
+        if (c != null && isFinite(c) && c < AGREE) scored.push({ i, c });
+      } else if (c == null || !isFinite(c) || (w.models != null && w.models < 1)) unknown.push(names[i]);
       else scored.push({ i, c });
     });
     if (!scored.length && !one.length && !gaps.length) {
@@ -73,9 +79,13 @@ const RouteWhy = (function () {
     }
     const split = scored.filter((x) => x.c < SPLIT).map((x) => names[x.i]);
     const part = scored.filter((x) => x.c >= SPLIT && x.c < AGREE).map((x) => names[x.i]);
+    const low = new Set(scored.filter((x) => x.c < AGREE).map((x) => x.i));
     const extra = [];
     if (gaps.length) extra.push("No forecast for part of " + joinAnd(gaps) + ". Agreement there is unknown.");
-    if (one.length) extra.push("Only one model on " + joinAnd(one) + ". Nothing to check it against.");
+    if (one.length) {
+      extra.push("Only one model on " + joinAnd(one.map((i) => (low.has(i) ? "part of " : "") + names[i]))
+        + ". Nothing to check it against.");
+    }
     if (unknown.length) extra.push("No agreement figure for " + joinAnd(unknown) + ".");
     if (split.length) {
       if (part.length) extra.unshift("They partly agree on " + joinAnd(part) + ".");
@@ -106,6 +116,19 @@ const RouteWhy = (function () {
         more: "This route doesn't say how many models cover each leg. Run it again to check." };
     }
     return { level: "ok", word: "Agree", text: "Models agree on every leg.", more: "" };
+  }
+
+  // The legs table's agreement cell (#587): the leg's lowest agreement as high / some / low, or a
+  // dash when one model fed the route or the leg (one forecast has nothing to agree with).
+  function legAgreement(r, l) {
+    const w = l && l.wind;
+    if (usedModels(r).length === 1 || (w && w.models === 1)) {
+      return { word: "—", cls: "", title: "One model. No agreement check." };
+    }
+    const c = w ? (w.conf_min != null ? w.conf_min : w.confidence) : null;
+    if (c == null || c === "" || !isFinite(c)) return { word: "—", cls: "", title: "" };
+    return c >= AGREE ? { word: "high", cls: "ok", title: "" }
+      : c >= SPLIT ? { word: "some", cls: "warn", title: "" } : { word: "low", cls: "bad", title: "" };
   }
 
   // one word for the stats tile, and its colour class (the same verdict: never a green "Split")
@@ -233,7 +256,7 @@ const RouteWhy = (function () {
     </details>`;
   }
 
-  return { AGREE, SPLIT, legNames, usedModels, confidence, confidenceWord, confidenceClass, cycleEpoch, models,
+  return { AGREE, SPLIT, legNames, usedModels, confidence, legAgreement, confidenceWord, confidenceClass, cycleEpoch, models,
     checks, checksSummary, paneHtml };
 })();
 

@@ -510,3 +510,27 @@ test("stale data: a pick from the top bar gives tabs the fresh race list first (
   assert.ok(ctx.Lab.races.some((r) => r.race_id === "b"), "an unknown race changes nothing");
   assert.match(read("shell.js"), /async function pickRace\(id\) \{[\s\S]*?if \(!id \|\| id === Lab\.sel\) return;\s*\n\s*syncTabLists\(id\);/);
 });
+
+// ---- #577: a race with no placed marks still gets a chart, so waypoints can be added ----------
+test("a bare chart for a race with no marks, around what the race already has", () => {
+  const S = shell();
+  const shellSrc = read("shell.js");
+  assert.match(shellSrc, /const bare = !ok && !!d;/, "no study needed for a bare chart");
+  assert.match(shellSrc, /drawCourseMap\("baseMap", ok \? c : \{\}, st, false, bare, ok \? null : barePoints\(d\)\)/);
+  assert.match(app, /function drawCourseMap\(id, course, stations, fitStations, quiet, around\)/);
+  assert.match(app, /else if \(around && around\.length\) map\.fitBounds\(around/);
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  // nothing anywhere: no points (the chart shows the whole world)
+  assert.deepEqual(plain(S.barePoints({ courses: [{ id: "a", marks: [{ name: "M1" }] }] })), []);
+  assert.deepEqual(plain(S.barePoints(null)), []);
+  // another course's marks, a gate's far end and finish points, and the race's waypoints
+  const d = { courses: [{ id: "a", marks: [{ name: "M1" }] },
+    { id: "b", start: { lat: 44, lon: -82 }, marks: [{ type: "gate", lat: 44.1, lon: -82.1, lat2: 44.2, lon2: -82.2 }],
+      finish: { points: [{ lat: 44.3, lon: -82.3 }, { lat: null, lon: 1 }] } }],
+    waypoints: [{ name: "W1", lat: 45, lon: -83 }],
+    stations: { picked: [{ id: "S1", lat: 46, lon: -84 }] } };
+  assert.deepEqual(plain(S.barePoints(d)), [[44, -82], [44.1, -82.1], [44.2, -82.2], [44.3, -82.3], [45, -83]]);
+  // only weather stations picked: look there
+  assert.deepEqual(plain(S.barePoints({ courses: [{ id: "a" }], stations: { picked: [{ id: "S1", lat: 46, lon: -84 }] } })),
+    [[46, -84]]);
+});
