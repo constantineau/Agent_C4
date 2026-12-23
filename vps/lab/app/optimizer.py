@@ -2189,8 +2189,9 @@ def _leg_wind(wf, path):
     model running out partway (one model has nothing to disagree with and reads 1.0), shows only
     here. A point with no wind (the router's fallback or borrowed wind) is counted, not skipped:
     the Lab says that leg's agreement is unknown. Models None when the field never says which
-    models it used (a fixed test wind)."""
-    n_min = c_min = None
+    models it used (a fixed test wind). Runs (#602): the fewest forecast runs giving wind (each
+    ensemble member one run, `n_samples`), so one ensemble's members still count as many."""
+    n_min = c_min = r_min = None
     missing = 0
     for p in path or []:
         if p.get("t") is None:
@@ -2206,7 +2207,10 @@ def _leg_wind(wf, path):
         if ms is not None:
             n = len(set(ms))
             n_min = n if n_min is None or n < n_min else n_min
-    return n_min, c_min, missing
+        ns = d.get("n_samples")
+        if ns is not None:
+            r_min = ns if r_min is None or ns < r_min else r_min
+    return n_min, c_min, missing, r_min
 
 
 def _held_share(wf, full_path):
@@ -2665,7 +2669,7 @@ def _optimize_course(definition: dict, course_id, start_epoch, wf, time_budget_s
             "wind": ({"tws": det["tws"], "twd": det["twd"], "confidence": det["confidence"],
                       # U3a: the fewest models giving wind anywhere on the leg (one = nothing to
                       # agree with, whatever the confidence says); None = the field doesn't say
-                      **dict(zip(("models", "conf_min", "no_wind"), _leg_wind(wf, leg["path"])))}
+                      **dict(zip(("models", "conf_min", "no_wind", "runs"), _leg_wind(wf, leg["path"])))}
                      if det else None),
             "reached": leg.get("reached", True),
             "wind_filled": leg.get("wind_filled", 0),    # nodes on borrowed nearby wind (#203)
@@ -3329,22 +3333,28 @@ def estimate_hours(definition: dict, course_id=None, polar=None, models=None, ma
 
 
 # --- briefing ----------------------------------------------------------------
-def _models_used(result: dict):
-    """How many forecast models gave wind to this route: a "not here" row, a skipped one or one
-    with no frames did not (the Lab's RouteWhy.usedModels). None when the result doesn't list them."""
+def _route_ctx(result: dict):
+    """What fed the route (#602 review 3), as RouteWhy.routeCtx: {"runs", "one_route", "ens"}. Runs
+    are the forecasts that gave wind, one per ensemble member (`members`, a deterministic model 1);
+    a "not here" row, a skipped one or one with no frames gave none. One run has nothing to check
+    it against; one ensemble's members can split. None when the result doesn't list its models."""
     ms = (result.get("windfield") or {}).get("models")
     if ms is None:
         return None
-    return sum(1 for m in ms if m and m.get("model") and not m.get("note") and not m.get("skipped")
-               and (m.get("frames") is None or m.get("frames") > 0))
+    used = [m for m in ms if m and m.get("model") and not m.get("note") and not m.get("skipped")
+            and (m.get("frames") is None or m.get("frames") > 0)]
+    runs = sum(max(1, int(m.get("members") or 0)) for m in used)
+    return {"runs": runs, "one_route": runs < 2, "ens": len(used) == 1 and runs >= 2}
 
 
-def _leg_agreement(wind, one_route: bool):
+def _leg_agreement(wind, ctx):
     """(word, notes): one leg's agreement and its caveats, each on its own (#587, #602). The Lab's
     RouteWhy.legState is the same rule (shared cases: tools/lab-web/fixtures/leg_agreement_cases.json).
     The word is the leg's lowest agreement (conf_min, else the midpoint) as high / some / low, or "—"
     when one model fed the route, or the leg is partly on one model and the two agreed where both ran.
     Notes: "no forecast on part", and "one model on part" (beside a split) or "only one model"."""
+    ctx = ctx or {"one_route": False, "ens": False}
+    one_route, ens = ctx["one_route"], ctx["ens"]
     w = wind or {}
     c = w.get("conf_min") if w.get("conf_min") is not None else w.get("confidence")
     try:
@@ -3353,19 +3363,22 @@ def _leg_agreement(wind, one_route: bool):
         c = None
     known = c is not None and math.isfinite(c) and not (w.get("models") is not None and w["models"] < 1)
     gap = (w.get("no_wind") or 0) > 0
-    solo = w.get("models") == 1
+    # one run on part of the leg: its own run count, else (older result) one model name, except on a
+    # one-ensemble route, where one name is many runs
+    solo = w["runs"] == 1 if w.get("runs") is not None else (w.get("models") == 1 and not ens)
+    unit = "run" if ens else "model"
     shown = known and not one_route and (not solo or c < 0.6)
     notes = []
     if gap:
         notes.append("no forecast on part")
     if solo and not one_route:
-        notes.append("one model on part" if shown else "only one model")
+        notes.append(f"one {unit} on part" if shown else f"only one {unit}")
     return (agree_word(c) if shown else "—"), notes
 
 
-def _leg_agreement_text(wind, one_route: bool) -> str:
+def _leg_agreement_text(wind, ctx) -> str:
     """The briefing's tail for one leg: " (forecasts agree: low; one model on part)." or "."."""
-    word, notes = _leg_agreement(wind, one_route)
+    word, notes = _leg_agreement(wind, ctx)
     if word != "—":
         return f" (forecasts agree: {word}{'; ' + ', '.join(notes) if notes else ''})."
     return f" ({', '.join(notes)})." if notes else "."
@@ -3380,8 +3393,8 @@ def briefing(result: dict, race_name: str = "") -> str:
     warnings = result.get("warnings") or []
     roundings = result.get("roundings") or []
     # one forecast has nothing to agree with (#587): no agreement figure then, as in the Lab
-    n_models = _models_used(result)
-    one_model = None if n_models is None else n_models < 2
+    ctx = _route_ctx(result)
+    one_model = None if ctx is None else ctx["one_route"]      # one forecast run, not one model name
 
     def _round_phrase(r):
         if r.get("side") == "gate":
@@ -3493,7 +3506,7 @@ def briefing(result: dict, race_name: str = "") -> str:
         w = l["wind"] or {}
         lines.append(f"• To {l['to']}: {l['leg_minutes']} min, {l['point_of_sail'] or '?'}, "
                      f"{l['tacks']} tacks; wind {w.get('tws','?')} kts @ {w.get('twd','?')}°"
-                     + _leg_agreement_text(l["wind"], bool(one_model)))
+                     + _leg_agreement_text(l["wind"], ctx))
     if result.get("skipped_marks"):
         lines.append("")
         lines.append("Marks skipped (no coordinates — review): " + ", ".join(result["skipped_marks"]))

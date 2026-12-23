@@ -7,6 +7,7 @@
       limits (limits, #474) and how much of the route the forecast covers (wind_coverage,
       held, forecast_end, complete).
    Small optimizer fields feed it: legs[].wind.models (the fewest models giving wind on the leg),
+   legs[].wind.runs (the fewest forecast runs, each ensemble member one run: #602),
    legs[].wind.conf_min (the lowest agreement on it), legs[].wind.no_wind (points with no
    forecast: that leg's agreement is unknown) and held ({start, end}: the share of the
    route's time sailed on a forecast's edge frame, held or within one frame step past it).
@@ -49,6 +50,16 @@ const RouteWhy = (function () {
       m && m.model && !m.note && !m.skipped && (m.frames == null || m.frames > 0));
   }
 
+  // What fed the route (#602 review 3): runs = the forecasts that gave wind, each ensemble member
+  // one run (windfield.models[].members; a deterministic model is 1). Agreement needs two runs: one
+  // deterministic model has nothing to check it against, but one ensemble's members can split.
+  // ens: one model name only (an ensemble), so its legs' agreement is between its runs.
+  function routeCtx(r) {
+    const ms = usedModels(r);
+    const runs = ms.reduce((s, m) => s + Math.max(1, Number(m.members) || 0), 0);
+    return { runs, oneRoute: runs < 2, ens: ms.length === 1 && runs >= 2, name: ms.length === 1 ? String(ms[0].model).toUpperCase() : "" };
+  }
+
   // {level: ok|watch|na, word, text, more}: the confidence in words. A leg's agreement counts only
   // where two or more models gave wind all along it (wind.models, U3a): one model has nothing to
   // disagree with, so its 1.0 is never "agree". A leg with no figure is said, never skipped.
@@ -57,7 +68,11 @@ const RouteWhy = (function () {
     const names = legNames(legs);
     // part of a leg on fallback wind (#586: said with one model too, never hidden by it)
     const gaps = legs.map((l, i) => (l && l.wind && l.wind.no_wind > 0 ? names[i] : null)).filter(Boolean);
-    if (usedModels(r).length === 1) {
+    const ctx = routeCtx(r);
+    // who agrees: the models, or one ensemble's runs ("GEFS runs split on the second beat")
+    const who = ctx.ens ? ctx.name + " runs" : "Models";
+    const unit = ctx.ens ? "run" : "model";
+    if (ctx.oneRoute) {
       return { level: "watch", word: "One model", text: "One model only. Nothing to check it against.",
         more: gaps.length ? "No forecast for part of " + joinAnd(gaps) + "." : "" };
     }
@@ -65,7 +80,7 @@ const RouteWhy = (function () {
     const one = [], unknown = [], scored = [];
     legs.forEach((l, i) => {
       // each caveat on its own (legState): a gap, one model on part, a split where both ran
-      const st = legState(false, l);
+      const st = legState(ctx, l);
       if (st.solo) one.push(i);
       if (st.shown) { if (!st.gap || st.c < AGREE) scored.push({ i, c: st.c }); }
       else if (!st.gap && !st.solo) unknown.push(names[i]);
@@ -79,21 +94,21 @@ const RouteWhy = (function () {
     const extra = [];
     if (gaps.length) extra.push("No forecast for part of " + joinAnd(gaps) + ". Agreement there is unknown.");
     if (one.length) {
-      extra.push("Only one model on " + joinAnd(one.map((i) => (low.has(i) ? "part of " : "") + names[i]))
+      extra.push("Only one " + unit + " on " + joinAnd(one.map((i) => (low.has(i) ? "part of " : "") + names[i]))
         + ". Nothing to check it against.");
     }
     if (unknown.length) extra.push("No agreement figure for " + joinAnd(unknown) + ".");
     if (split.length) {
       if (part.length) extra.unshift("They partly agree on " + joinAnd(part) + ".");
-      return { level: "watch", word: "Split", text: "Models split on " + joinAnd(split) + ".", more: extra.join(" ") };
+      return { level: "watch", word: "Split", text: who + " split on " + joinAnd(split) + ".", more: extra.join(" ") };
     }
     if (part.length) {
-      return { level: "watch", word: "Partly", text: "Models partly agree on " + joinAnd(part) + ".", more: extra.join(" ") };
+      return { level: "watch", word: "Partly", text: who + " partly agree on " + joinAnd(part) + ".", more: extra.join(" ") };
     }
     // the legs that do agree: "the other legs" when the headline names all the rest
     const agreeOn = () => !scored.length ? ""
-      : !extra.length ? "Models agree on the other legs."
-      : "Models agree on " + joinAnd(scored.map((x) => names[x.i])) + ".";
+      : !extra.length ? who + " agree on the other legs."
+      : who + " agree on " + joinAnd(scored.map((x) => names[x.i])) + ".";
     if (gaps.length) {
       const text = extra.shift();
       return { level: "watch", word: "Unknown", text,
@@ -101,17 +116,17 @@ const RouteWhy = (function () {
     }
     if (one.length) {
       const text = extra.shift();
-      return { level: "watch", word: "One model", text,
+      return { level: "watch", word: ctx.ens ? "One run" : "One model", text,
         more: [agreeOn()].concat(extra).filter(Boolean).join(" ") };
     }
     if (unknown.length) {
-      return { level: "watch", word: "Partly", text: "Models agree where there is a figure.", more: extra.join(" ") };
+      return { level: "watch", word: "Partly", text: who + " agree where there is a figure.", more: extra.join(" ") };
     }
     if (legacy) {
       return { level: "watch", word: "Agree", text: "Models agree.",
         more: "This route doesn't say how many models cover each leg. Run it again to check." };
     }
-    return { level: "ok", word: "Agree", text: "Models agree on every leg.", more: "" };
+    return { level: "ok", word: "Agree", text: who + " agree on every leg.", more: "" };
   }
 
   // One leg's agreement and its caveats, each said on its own (#587, #602): the leg's lowest
@@ -120,25 +135,30 @@ const RouteWhy = (function () {
   // (else a dash). Caveats: part of the leg had no forecast; part (or all) had one model.
   // Why this route, the legs table and the plain briefing (optimizer._leg_agreement, same cases in
   // tools/lab-web/fixtures/leg_agreement_cases.json) all read this rule.
-  function legState(oneRoute, l) {
+  // ctx: routeCtx(r). A leg's own run count (wind.runs, the fewest runs giving wind anywhere on it)
+  // says whether part of it had one run; an older result without it falls back to wind.models,
+  // except on a one-ensemble route, where one model name is still many runs.
+  function legState(ctx, l) {
     const w = (l && l.wind) || null;
     const c = w ? (w.conf_min != null ? w.conf_min : w.confidence) : null;
     const known = c != null && c !== "" && isFinite(c) && !(w.models != null && w.models < 1);
-    const gap = !!(w && w.no_wind > 0), solo = !!(w && w.models === 1);
-    const shown = known && !oneRoute && (!solo || c < AGREE);
+    const gap = !!(w && w.no_wind > 0);
+    const solo = !!(w && (w.runs != null ? w.runs === 1 : w.models === 1 && !ctx.ens));
+    const shown = known && !ctx.oneRoute && (!solo || c < AGREE);
+    const unit = ctx.ens ? "run" : "model";
     const notes = [];
     if (gap) notes.push("no forecast on part");
-    if (solo && !oneRoute) notes.push(shown ? "one model on part" : "only one model");
+    if (solo && !ctx.oneRoute) notes.push(shown ? `one ${unit} on part` : `only one ${unit}`);
     return { c: known ? +c : null, known, gap, solo, shown, notes,
       word: !shown ? "—" : c >= AGREE ? "high" : c >= SPLIT ? "some" : "low" };
   }
 
   // The legs table's cell: {word, cls, notes, title}. A caveat never leaves a green "high".
   function legAgreement(r, l) {
-    const oneRoute = usedModels(r).length === 1;
-    const st = legState(oneRoute, l);
+    const ctx = routeCtx(r);
+    const st = legState(ctx, l);
     const cls = !st.shown ? "" : st.word === "low" ? "bad" : st.word === "some" || st.notes.length ? "warn" : "ok";
-    const title = oneRoute ? "One model. No agreement check."
+    const title = ctx.oneRoute ? "One model. No agreement check."
       : st.notes.length ? st.notes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ") + "." : "";
     return { word: st.word, cls, notes: st.notes, title };
   }
@@ -268,7 +288,7 @@ const RouteWhy = (function () {
     </details>`;
   }
 
-  return { AGREE, SPLIT, legNames, usedModels, confidence, legState, legAgreement, confidenceWord, confidenceClass, cycleEpoch, models,
+  return { AGREE, SPLIT, legNames, usedModels, confidence, routeCtx, legState, legAgreement, confidenceWord, confidenceClass, cycleEpoch, models,
     checks, checksSummary, paneHtml };
 })();
 

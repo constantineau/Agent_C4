@@ -143,7 +143,7 @@ test("real run, HRRR stops partway: legs on GFS alone are 'one model', never 'ag
 
 test("a one-model leg beside a split one is said too; a leg with no figure is said", () => {
   const r = clone();
-  r.legs[0].wind.models = 1;
+  r.legs[0].wind.models = r.legs[0].wind.runs = 1;
   const c = RW.confidence(r);
   assert.equal(c.text, "Models split on the first run (to M2), the second beat (to M3) and the second run (to Finish).");
   assert.equal(c.more, "Only one model on the first beat (to M1). Nothing to check it against.");
@@ -299,18 +299,18 @@ test("one model, part of a leg on fallback wind: the gap is still said", () => {
 test("a leg split on one part and on one model for the rest says both", () => {
   const r = clone();
   r.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
-  r.legs[1].wind.models = 1; r.legs[1].wind.conf_min = 0.3;    // split while both ran, then one model
+  r.legs[1].wind.models = r.legs[1].wind.runs = 1; r.legs[1].wind.conf_min = 0.3;    // split while both ran, then one model
   let c = RW.confidence(r);
   assert.equal(c.word, "Split");
   assert.equal(c.text, "Models split on the first run (to M2).");
   assert.equal(c.more, "Only one model on part of the first run (to M2). Nothing to check it against.");
   // the same behind a forecast gap
-  r.legs[1].wind.models = 2; r.legs[1].wind.no_wind = 4;
+  r.legs[1].wind.models = r.legs[1].wind.runs = 2; r.legs[1].wind.no_wind = 4;
   c = RW.confidence(r);
   assert.equal(c.text, "Models split on the first run (to M2).");
   assert.equal(c.more, "No forecast for part of the first run (to M2). Agreement there is unknown.");
   // partly agreeing behind one model: "Partly", not "One model"
-  r.legs[1].wind.no_wind = 0; r.legs[1].wind.models = 1; r.legs[1].wind.conf_min = 0.5;
+  r.legs[1].wind.no_wind = 0; r.legs[1].wind.models = r.legs[1].wind.runs = 1; r.legs[1].wind.conf_min = 0.5;
   c = RW.confidence(r);
   assert.equal(c.word, "Partly");
   assert.equal(c.text, "Models partly agree on the first run (to M2).");
@@ -335,13 +335,13 @@ test("legs table agreement: a dash with one model, on the route or on the leg", 
 
 // ---- #602 review 2: every caveat on its own, the same rule for the table, pane and briefing ------
 const CASES = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "leg_agreement_cases.json"), "utf8")).cases;
-const routeOf = (n) => ({ windfield: { models: [{ model: "gfs", frames: 10 }, { model: "hrrr", frames: 10 }].slice(0, n) } });
+const routeOf = (ms) => ({ windfield: { models: ms.map(([model, members]) => ({ model, members, frames: 10 })) } });
 
 test("legs table: each leg's agreement and caveats (shared cases)", () => {
   for (const k of CASES) {
-    const a = RW.legAgreement(routeOf(k.route_models), { wind: k.wind });
+    const a = RW.legAgreement(routeOf(k.route), { wind: k.wind });
     assert.deepEqual([a.word, a.cls, a.notes], [k.word, k.cls, k.notes], k.name);
-    if (k.notes.length && k.route_models > 1) assert.ok(a.title, k.name + ": the caveat is in the title");
+    if (k.notes.length) assert.ok(a.title, k.name + ": the caveat is in the title");
   }
 });
 
@@ -355,7 +355,7 @@ test("a gap beside agreeing models is never a plain green 'high'", () => {
 test("the pane: a leg with a gap AND one model says both", () => {
   const r = clone();
   r.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
-  r.legs[1].wind.models = 1; r.legs[1].wind.no_wind = 2; r.legs[1].wind.conf_min = 1;
+  r.legs[1].wind.models = r.legs[1].wind.runs = 1; r.legs[1].wind.no_wind = 2; r.legs[1].wind.conf_min = 1;
   const c = RW.confidence(r);
   assert.equal(c.text, "No forecast for part of the first run (to M2). Agreement there is unknown.");
   assert.equal(c.more, "Models agree on the first beat (to M1), the second beat (to M3) and the second run (to Finish). "
@@ -368,3 +368,23 @@ test("the pane: a leg with a gap AND one model says both", () => {
     + "Only one model on part of the first run (to M2). Nothing to check it against.");
 });
 
+
+// ---- #602 review 3: one ensemble's runs can disagree; only a single run has nothing to check -------
+test("one ensemble: its runs' agreement is said, never 'One model'", () => {
+  const r = clone();
+  r.windfield.models = [{ model: "gefs", members: 10, frames: 40, cycle: "2027-01-15 00Z" }];
+  r.legs.forEach((l) => { l.wind.models = 1; l.wind.runs = 10; l.wind.confidence = l.wind.conf_min = 0.9; });
+  assert.deepEqual(RW.confidence(r), { level: "ok", word: "Agree", text: "GEFS runs agree on every leg.", more: "" });
+  r.legs[2].wind.conf_min = 0.2;
+  const c = RW.confidence(r);
+  assert.deepEqual([c.word, c.text], ["Split", "GEFS runs split on the second beat (to M3)."]);
+  assert.equal(RW.confidenceClass(r), "warn");
+  assert.deepEqual([RW.legAgreement(r, r.legs[2]).word, RW.legAgreement(r, r.legs[2]).title], ["low", ""]);
+  // one deterministic run: the dash and "One model" as before
+  r.windfield.models = [{ model: "gfs", members: 1, frames: 40 }];
+  assert.equal(RW.confidence(r).text, "One model only. Nothing to check it against.");
+  assert.equal(RW.legAgreement(r, r.legs[2]).word, "—");
+  // an older result without member counts: a model is one run
+  r.windfield.models = [{ model: "gfs", frames: 40 }];
+  assert.equal(RW.confidenceWord(r), "One model");
+});

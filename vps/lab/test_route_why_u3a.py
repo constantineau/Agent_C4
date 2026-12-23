@@ -197,17 +197,26 @@ print("     one-model briefing:", next(ln for ln in one.splitlines() if "One mod
 # #602 review 2: each leg's caveats on their own, the same cases as the Lab's legs table
 CASES = json.load(open(os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures",
                                     "leg_agreement_cases.json")))["cases"]
+def _ctx(route):
+    return RF.O._route_ctx({"windfield": {"models": [{"model": n, "members": m, "frames": 10} for n, m in route]}})
+
+
 for k in CASES:
-    got = RF.O._leg_agreement(k["wind"], k["route_models"] == 1)
+    got = RF.O._leg_agreement(k["wind"], _ctx(k["route"]))
     check(f"leg agreement, {k['name']}: {k['word']} {k['notes']}", got == (k["word"], k["notes"]))
 check("briefing tail: a split before one model ran out says both",
-      RF.O._leg_agreement_text({"models": 1, "conf_min": 0.3}, False)
+      RF.O._leg_agreement_text({"models": 1, "conf_min": 0.3}, _ctx([["gfs", 1], ["hrrr", 1]]))
       == " (forecasts agree: low; one model on part).")
 check("briefing tail: agreeing with a gap says the gap",
-      RF.O._leg_agreement_text({"models": 2, "conf_min": 0.9, "no_wind": 3}, False)
+      RF.O._leg_agreement_text({"models": 2, "conf_min": 0.9, "no_wind": 3}, _ctx([["gfs", 1], ["hrrr", 1]]))
       == " (forecasts agree: high; no forecast on part).")
 check("briefing tail: one model for the route, nothing more to say",
-      RF.O._leg_agreement_text({"models": 1, "conf_min": 1.0}, True) == ".")
+      RF.O._leg_agreement_text({"models": 1, "conf_min": 1.0}, _ctx([["gfs", 1]])) == ".")
+# #602 review 3: one ensemble's members can disagree; only one deterministic run has nothing to check
+check("route runs: a deterministic model is one run, an ensemble one per member",
+      _ctx([["gfs", 1]]) == {"runs": 1, "one_route": True, "ens": False}
+      and _ctx([["gefs", 10]]) == {"runs": 10, "one_route": False, "ens": True}
+      and _ctx([["gfs", 0]])["runs"] == 1)
 # a real run: the gaps fixture's later legs are on GFS alone, agreeing where both ran
 _key = RF.O.API_KEY
 RF.O.API_KEY = None
@@ -218,11 +227,28 @@ try:
     gtxt, stxt = RF.O.briefing(gfull, "Test race"), RF.O.briefing(gsplit, "Test race")
 finally:
     RF.O.API_KEY = _key
+ens_r = json.loads(json.dumps(gsplit))
+ens_r["windfield"]["models"] = [{"model": "gefs", "members": 10, "frames": 40, "cycle": "2027-01-15 00Z"}]
+for lg in ens_r["legs"]:
+    lg["wind"].update(models=1, runs=10)
+ens_r["legs"][1]["wind"]["conf_min"] = 0.2
+RF.O.API_KEY = None
+try:
+    etxt = RF.O.briefing(ens_r, "Test race")
+finally:
+    RF.O.API_KEY = _key
 leg_lines = lambda t: [ln for ln in t.splitlines() if ln.startswith("• To")]  # noqa: E731
 check("real run with HRRR stopping: the one-model legs say so, no agreement",
       leg_lines(gtxt)[3].endswith("(only one model).") and "forecasts agree: high)" in leg_lines(gtxt)[0])
 check("the same leg split before one model ran out: the split and the caveat",
       leg_lines(stxt)[2].endswith("(forecasts agree: low; one model on part)."))
+
+check("one ensemble whose runs split: the agreement and the split are in the briefing",
+      "Model agreement" in etxt and "One model" not in etxt
+      and leg_lines(etxt)[1].endswith("(forecasts agree: low).")
+      and leg_lines(etxt)[0].endswith("(forecasts agree: high)."))
+check("real runs: each leg records its fewest runs (two deterministic models: 2)",
+      all(lg["wind"].get("runs") == 2 for lg in fresh["legs"]))
 
 print("3. the page:")
 app = read("app.js")
