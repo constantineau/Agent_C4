@@ -427,6 +427,61 @@ def test_too_little_data():
     assert res["available"] is False
 
 
+# ---- "No tacks or gybes found" says why (#582) -------------------------------------------------
+def _dense_then_sparse(plan, split_s, every):
+    """Port-side sailing at 2 s fixes, then from `split_s` on only every `every`-th fix — the
+    shape of a boat log whose full-rate record stops partway and carries on about once a minute."""
+    fixes, _ = sail(plan, dt=2.0, start_side=-1)
+    dense = [f for f in fixes if f["t"] < T0 + split_s]
+    sparse = [f for f in fixes if f["t"] >= T0 + split_s][::every]
+    return dense + sparse
+
+
+def test_one_side_the_whole_time_says_so():
+    """Hours on one tack with no turn: the card says which side, not just 'none found'."""
+    fixes, _ = sail([(3000, "tack")], dt=2.0, start_side=-1)
+    fixes = [f for f in fixes if f["t"] < T0 + 2900]          # never reaches the tack
+    res = analyze(fixes)
+    assert res["maneuvers"] == []
+    assert "No tacks or gybes found." in res["note"]
+    assert "port the whole time" in res["note"]
+    assert res["sparse_s"] == 0
+
+
+def test_turns_where_fixes_are_a_minute_apart_are_said_not_silently_missed():
+    """#582: 2 s fixes on port for the first part, then fixes a minute apart with a tack and back
+    in them. The median spacing is 2 s, so the track isn't refused — but a minute apart is too
+    sparse to see a turn, so none is found. The note must say both: the boat stayed on port
+    where it could tell, and how long the fixes were too far apart."""
+    fixes = _dense_then_sparse([(3000, "tack"), (3400, "tack")], split_s=2000, every=30)
+    res = analyze(fixes)
+    assert res["available"] is True
+    assert res["maneuvers"] == []
+    note = res["note"]
+    assert "No tacks or gybes found." in note
+    assert "port" in note
+    assert "over 30 s apart" in note
+    assert "27 min" in note                                    # 2000 s .. 3640 s, ~1620 s
+    assert res["sparse_s"] == pytest.approx(1620, abs=70)
+
+
+def test_turns_found_but_part_of_the_track_too_sparse_says_turns_there_are_missed():
+    fixes, _ = sail([(300, "tack"), (600, "tack"), (2500, "tack")], dt=2.0, start_side=-1)
+    fixes = [f for f in fixes if f["t"] < T0 + 1200] + \
+            [f for f in fixes if f["t"] >= T0 + 1200][::30]
+    res = analyze(fixes)
+    assert [m["type"] for m in res["maneuvers"]] == ["tack", "tack"]
+    assert "over 30 s apart" in res["note"]
+    assert "missed" in res["note"]
+
+
+def test_a_single_short_gap_is_not_reported_as_sparse():
+    fixes, _ = sail([(300, "tack"), (600, "tack")])
+    holed = [f for f in fixes if not (T0 + 100 <= f["t"] <= T0 + 140)]
+    res = analyze(holed)
+    assert "apart" not in (res["note"] or "")
+
+
 def test_shape_is_json_clean():
     import json
     fixes, _ = sail([(300, "tack")])

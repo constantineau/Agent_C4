@@ -52,6 +52,7 @@ BASE_MIN_S = 15.0                # shorter than this is no baseline
 TURN_TOL_DEG = 10.0              # within this of the steady course = turn not started / finished
 RECOVER_FRAC = 0.9               # "back up to speed" = 90% of the steady speed before the turn
 MAX_FIX_INTERVAL_S = 30.0        # sparser than this (a tracker) can't show a tack
+SPARSE_NOTE_S = 600.0            # this much of the track that sparse is worth saying (#582)
 MIN_VMG_KN = 0.6                 # below this steady VMG (a reach, a drift) loss means nothing
 TWD_HALF_S = 120.0               # measured wind direction smoothed over ±this
 TWD_FILL_S = 900.0               # a wind-direction hole is filled from measurements this close
@@ -518,15 +519,36 @@ def analyze(fixes, sail_log=None, trust=None, twd_hint=None):
         notes.append(gps_note + " Tack and gybe losses are rough.")
     if basis == "none":
         notes.append(gps_note or "No wind direction, so no tacks or gybes.")
+    # Stretches with fixes further apart than a turn takes: the median spacing can be fine while
+    # hours of the track are a fix a minute (a boat log whose full-rate record stopped), and the
+    # detector sees nothing there. Say so rather than let "none found" read as "none sailed" (#582).
+    sparse_s = sum(b - a for a, b in zip(tr.t, tr.t[1:]) if b - a > MAX_FIX_INTERVAL_S)
+    sparse = sparse_s >= SPARSE_NOTE_S
+    sparse_txt = (f"For {_dur(sparse_s)} of this track the positions are over "
+                  f"{round(MAX_FIX_INTERVAL_S)} s apart, too far apart to see a turn")
     if not out and basis != "none":
         notes.append("No tacks or gybes found.")
+        sides = {r[0] for r in _sides(tr, twa)}
+        if len(sides) == 1:
+            side = _side_name(sides.pop())
+            notes.append(f"The boat was on {side} wherever the positions were close enough to tell."
+                         if sparse else f"The boat was on {side} the whole time.")
+        if sparse:
+            notes.append(sparse_txt + ".")
+    elif out and sparse:
+        notes.append(sparse_txt + ", so any there are missed.")
     if any("instruments not checked" in m["flags"] for m in out):
         notes.append("The instrument check didn't run on this track, so turns read off the "
                      "wind instruments aren't in the averages.")
     return {"available": True, "version": VERSION, "basis": basis, "confidence": confidence,
             "note": " ".join(notes) or None, "fix_interval_s": _r(tr.dt, 1),
-            "trust_checked": _trust_ran(trust),
+            "sparse_s": round(sparse_s), "trust_checked": _trust_ran(trust),
             "maneuvers": out, "summary": summarize(out)}
+
+
+def _dur(s):
+    """A plain span: '27 min' under an hour, else '3.8 h'."""
+    return f"{round(s / 60)} min" if s < 3600 else f"{s / 3600:.1f} h"
 
 
 def _empty(note, fix_interval_s=None):
