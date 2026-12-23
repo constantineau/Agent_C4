@@ -1,0 +1,18 @@
+{
+  "_about": "One leg's agreement and its caveats (#602 review 2). Read by tools/lab-web/route_why.test.mjs (RouteWhy.legAgreement) and vps/lab/test_route_why_u3a.py (optimizer._leg_agreement), so the Lab's legs table and the plain briefing say the same. route_models: how many models fed the route.",
+  "cases": [
+    {"name": "agree", "route_models": 2, "wind": {"models": 2, "conf_min": 0.9, "no_wind": 0}, "word": "high", "cls": "ok", "notes": []},
+    {"name": "partly", "route_models": 2, "wind": {"models": 2, "conf_min": 0.5, "no_wind": 0}, "word": "some", "cls": "warn", "notes": []},
+    {"name": "split", "route_models": 2, "wind": {"models": 2, "conf_min": 0.3, "no_wind": 0}, "word": "low", "cls": "bad", "notes": []},
+    {"name": "midpoint only (older result)", "route_models": 2, "wind": {"confidence": 0.9}, "word": "high", "cls": "ok", "notes": []},
+    {"name": "agree, but no forecast on part", "route_models": 2, "wind": {"models": 2, "conf_min": 0.9, "no_wind": 3}, "word": "high", "cls": "warn", "notes": ["no forecast on part"]},
+    {"name": "split, then one model", "route_models": 2, "wind": {"models": 1, "conf_min": 0.3, "no_wind": 0}, "word": "low", "cls": "bad", "notes": ["one model on part"]},
+    {"name": "partly, then one model", "route_models": 2, "wind": {"models": 1, "conf_min": 0.5, "no_wind": 0}, "word": "some", "cls": "warn", "notes": ["one model on part"]},
+    {"name": "one model, agreeing where both ran", "route_models": 2, "wind": {"models": 1, "conf_min": 0.93, "no_wind": 0}, "word": "—", "cls": "", "notes": ["only one model"]},
+    {"name": "one model and a gap", "route_models": 2, "wind": {"models": 1, "conf_min": 1.0, "no_wind": 2}, "word": "—", "cls": "", "notes": ["no forecast on part", "only one model"]},
+    {"name": "split, a gap and one model", "route_models": 2, "wind": {"models": 1, "conf_min": 0.3, "no_wind": 2}, "word": "low", "cls": "bad", "notes": ["no forecast on part", "one model on part"]},
+    {"name": "one model for the route", "route_models": 1, "wind": {"models": 1, "conf_min": 1.0, "no_wind": 0}, "word": "—", "cls": "", "notes": []},
+    {"name": "one model for the route, with a gap", "route_models": 1, "wind": {"models": 1, "conf_min": 1.0, "no_wind": 2}, "word": "—", "cls": "", "notes": ["no forecast on part"]},
+    {"name": "no wind figure", "route_models": 2, "wind": null, "word": "—", "cls": "", "notes": []}
+  ]
+}

@@ -194,6 +194,36 @@ check("one model: 'One model. No agreement check.', no agreement figure",
       "One model. No agreement check." in one and "Model agreement" not in one and "forecasts agree" not in one)
 print("     one-model briefing:", next(ln for ln in one.splitlines() if "One model" in ln))
 
+# #602 review 2: each leg's caveats on their own, the same cases as the Lab's legs table
+CASES = json.load(open(os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures",
+                                    "leg_agreement_cases.json")))["cases"]
+for k in CASES:
+    got = RF.O._leg_agreement(k["wind"], k["route_models"] == 1)
+    check(f"leg agreement, {k['name']}: {k['word']} {k['notes']}", got == (k["word"], k["notes"]))
+check("briefing tail: a split before one model ran out says both",
+      RF.O._leg_agreement_text({"models": 1, "conf_min": 0.3}, False)
+      == " (forecasts agree: low; one model on part).")
+check("briefing tail: agreeing with a gap says the gap",
+      RF.O._leg_agreement_text({"models": 2, "conf_min": 0.9, "no_wind": 3}, False)
+      == " (forecasts agree: high; no forecast on part).")
+check("briefing tail: one model for the route, nothing more to say",
+      RF.O._leg_agreement_text({"models": 1, "conf_min": 1.0}, True) == ".")
+# a real run: the gaps fixture's later legs are on GFS alone, agreeing where both ran
+_key = RF.O.API_KEY
+RF.O.API_KEY = None
+try:
+    gfull = RF.build("gaps")
+    gsplit = json.loads(json.dumps(gfull))
+    gsplit["legs"][2]["wind"]["conf_min"] = 0.3      # the models split before HRRR ran out
+    gtxt, stxt = RF.O.briefing(gfull, "Test race"), RF.O.briefing(gsplit, "Test race")
+finally:
+    RF.O.API_KEY = _key
+leg_lines = lambda t: [ln for ln in t.splitlines() if ln.startswith("• To")]  # noqa: E731
+check("real run with HRRR stopping: the one-model legs say so, no agreement",
+      leg_lines(gtxt)[3].endswith("(only one model).") and "forecasts agree: high)" in leg_lines(gtxt)[0])
+check("the same leg split before one model ran out: the split and the caveat",
+      leg_lines(stxt)[2].endswith("(forecasts agree: low; one model on part)."))
+
 print("3. the page:")
 app = read("app.js")
 render = app[app.index("function renderOptResult("):app.index("function optLegRow(")]

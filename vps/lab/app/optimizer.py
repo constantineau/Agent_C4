@@ -3339,6 +3339,38 @@ def _models_used(result: dict):
                and (m.get("frames") is None or m.get("frames") > 0))
 
 
+def _leg_agreement(wind, one_route: bool):
+    """(word, notes): one leg's agreement and its caveats, each on its own (#587, #602). The Lab's
+    RouteWhy.legState is the same rule (shared cases: tools/lab-web/fixtures/leg_agreement_cases.json).
+    The word is the leg's lowest agreement (conf_min, else the midpoint) as high / some / low, or "—"
+    when one model fed the route, or the leg is partly on one model and the two agreed where both ran.
+    Notes: "no forecast on part", and "one model on part" (beside a split) or "only one model"."""
+    w = wind or {}
+    c = w.get("conf_min") if w.get("conf_min") is not None else w.get("confidence")
+    try:
+        c = float(c) if c is not None else None
+    except (TypeError, ValueError):
+        c = None
+    known = c is not None and math.isfinite(c) and not (w.get("models") is not None and w["models"] < 1)
+    gap = (w.get("no_wind") or 0) > 0
+    solo = w.get("models") == 1
+    shown = known and not one_route and (not solo or c < 0.6)
+    notes = []
+    if gap:
+        notes.append("no forecast on part")
+    if solo and not one_route:
+        notes.append("one model on part" if shown else "only one model")
+    return (agree_word(c) if shown else "—"), notes
+
+
+def _leg_agreement_text(wind, one_route: bool) -> str:
+    """The briefing's tail for one leg: " (forecasts agree: low; one model on part)." or "."."""
+    word, notes = _leg_agreement(wind, one_route)
+    if word != "—":
+        return f" (forecasts agree: {word}{'; ' + ', '.join(notes) if notes else ''})."
+    return f" ({', '.join(notes)})." if notes else "."
+
+
 def briefing(result: dict, race_name: str = "") -> str:
     """An Opus-written pre-race routing briefing from the optimizer result. Falls back to a
     deterministic template when no API key is set, so the optimizer always returns a briefing."""
@@ -3461,8 +3493,7 @@ def briefing(result: dict, race_name: str = "") -> str:
         w = l["wind"] or {}
         lines.append(f"• To {l['to']}: {l['leg_minutes']} min, {l['point_of_sail'] or '?'}, "
                      f"{l['tacks']} tacks; wind {w.get('tws','?')} kts @ {w.get('twd','?')}°"
-                     + ("." if one_model or w.get("models") == 1
-                        else f" (forecasts agree: {agree_word(w.get('confidence'))})."))
+                     + _leg_agreement_text(l["wind"], bool(one_model)))
     if result.get("skipped_marks"):
         lines.append("")
         lines.append("Marks skipped (no coordinates — review): " + ", ".join(result["skipped_marks"]))

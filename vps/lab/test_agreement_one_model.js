@@ -43,5 +43,6 @@ check("the race plan pill reads pbAgreeText", render.includes("${esc(pbAgreeText
   && !/of forecasts agree/.test(render));
 const leg = fnSource("optLegRow");
 check("the legs table's agreement comes from RouteWhy.legAgreement(r, l)", leg.includes("RouteWhy.legAgreement(r, l)"));
+check("the legs table shows each caveat beside the word (#602)", leg.includes('ag.notes.join(", ")'));
 check("renderOptResult hands the route to each leg row", src.includes("r.legs.map((l, i) => optLegRow(l, i, r))"));
 process.exit(ok ? 0 : 1);

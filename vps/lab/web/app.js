@@ -2394,7 +2394,7 @@ function optLegRow(l, i, r) {
     <td>${esc(l.to)}</td><td>${l.leg_minutes}</td><td>${esc(l.point_of_sail || "—")}</td>
     <td>${l.sail ? `<span class="sail sail-${esc(l.sail)}">${esc(l.sail)}</span>` : "—"}${l.reef ? ` <span class="peelbadge" title="Main: ${esc(l.reef)}. ${esc(l.reef_why || "")}">▽${esc(l.reef)}</span>` : ""}${l.peels > 0 ? ` <span class="peelbadge" title="${l.peels} sail change(s) on this leg">⛵${l.peels}</span>` : ""}</td>
     <td>${l.tacks > 0 ? `<span class="tackbadge" title="${l.tacks} tack(s) or gybe(s) on this leg">⇄ ${l.tacks}</span>` : "0"}</td><td>${w.tws ?? "—"}</td><td>${w.twd ?? "—"}°</td>
-    <td><span class="conf ${ag.cls}"${ag.title ? ` title="${esc(ag.title)}"` : ""}>${esc(ag.word)}</span></td></tr>`;
+    <td><span class="conf ${ag.cls}"${ag.title ? ` title="${esc(ag.title)}"` : ""}>${esc(ag.word)}</span>${(ag.notes || []).length ? `<span class="t-sm muted"> · ${esc(ag.notes.join(", "))}</span>` : ""}</td></tr>`;
 }
 
 // CSV export of the leg table — Expedition's "email the crew" pattern, fully client-side.
