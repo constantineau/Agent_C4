@@ -447,7 +447,7 @@ def test_one_side_only_says_which_side_and_no_more():
     fixes = [f for f in fixes if f["t"] < T0 + 2900]          # never reaches the tack
     res = analyze(fixes)
     assert res["maneuvers"] == []
-    assert res["note"] == "No tacks or gybes found. Every usable wind reading was on port."
+    assert res["note"] == "No tacks or gybes found. The boat was on port in every stretch long enough to read."
     assert res["blind_s"] == 0
 
 
@@ -462,7 +462,7 @@ def test_turns_where_fixes_are_a_minute_apart_are_said_not_silently_missed():
     assert res["maneuvers"] == []
     note = res["note"]
     assert "No tacks or gybes found." in note
-    assert "Every usable wind reading was on port." in note
+    assert "The boat was on port in every stretch long enough to read." in note
     assert "For 27 min of this track there's " + BLIND in note    # 2000 s .. 3620 s
     assert res["blind_s"] == pytest.approx(1620, abs=70)
 
@@ -491,7 +491,7 @@ def test_wind_angle_lost_for_most_of_the_track_counts_as_blind():
     assert res["maneuvers"] == []
     note = res["note"]
     assert "whole time" not in note
-    assert "Every usable wind reading was on port." in note
+    assert "The boat was on port in every stretch long enough to read." in note
     assert res["blind_s"] == pytest.approx(2000, abs=40)            # 1000 s .. 2998 s
     assert "For 33 min of this track there's " + BLIND in note
 
@@ -514,7 +514,7 @@ def test_turns_hidden_in_a_short_gap_do_not_read_as_one_side_the_whole_time():
     assert max(b["t"] - a["t"] for a, b in zip(holed, holed[1:])) == pytest.approx(450)
     res = analyze(holed)
     assert res["maneuvers"] == []
-    assert res["note"] == "No tacks or gybes found. Every usable wind reading was on port."
+    assert res["note"] == "No tacks or gybes found. The boat was on port in every stretch long enough to read."
 
 
 def test_a_single_short_gap_is_not_reported():

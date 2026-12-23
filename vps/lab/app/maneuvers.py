@@ -547,7 +547,7 @@ def analyze(fixes, sail_log=None, trust=None, twd_hint=None):
         sides = {r[0] for r in _sides(tr, twa)}
         if len(sides) == 1:
             # only what we know: a turn can hide in any gap, so never "the whole time"
-            notes.append(f"Every usable wind reading was on {_side_name(sides.pop())}.")
+            notes.append(f"The boat was on {_side_name(sides.pop())} in every stretch long enough to read.")
         if blind:
             notes.append(blind_txt + ".")
     elif out and blind:
