@@ -192,6 +192,13 @@ const Shell = (function () {
     if (!out.length) out = ((d && d.stations && Array.isArray(d.stations.picked)) ? d.stations.picked : []).map(ll).filter(Boolean);
     return out;
   }
+  // Are all these [lat, lon] points inside the view {s, w, n, e}? (a lon may be shifted by 360°
+  // when the view crosses the date line)
+  function inView(v, pts) {
+    if (!v || !(pts || []).length) return false;
+    return pts.every(([lat, lon]) => lat >= v.s && lat <= v.n
+      && [lon, lon - 360, lon + 360].some((x) => x >= v.w && x <= v.e));
+  }
   async function drawBase() {
     const gen = S.baseGen = (S.baseGen || 0) + 1;            // only the newest request may draw
     const id = typeof Lab !== "undefined" ? Lab.sel : null;
@@ -217,8 +224,23 @@ const Shell = (function () {
     const key = id + "|" + (ok ? JSON.stringify(c) : "bare" + JSON.stringify(around)) + "|" + JSON.stringify(st);
     if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) { paintScale(); pointer(null); return; }
     S.baseKey = key;
+    // the same race's bare chart, redrawn for a new point: keep the user's view while every point
+    // it frames is still in sight (placing waypoints one by one doesn't make the chart jump)
+    const prev = Lab._courseMaps && Lab._courseMaps.baseMap;
+    let keep = null;
+    if (bare && S.bareRace === id && prev) {
+      try {
+        const b = prev.getBounds();
+        if (inView({ s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }, around)) {
+          keep = { center: prev.getCenter(), zoom: prev.getZoom() };
+        }
+      } catch (e) { keep = null; }                // gone: frame it afresh
+    }
     drawCourseMap("baseMap", ok ? c : {}, st, false, bare, around);  // app.js: the Course & Marks drawing
-    bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
+    S.bareRace = bare ? id : null;
+    const drawn = Lab._courseMaps && Lab._courseMaps.baseMap;
+    if (keep && drawn) drawn.setView(keep.center, keep.zoom, { animate: false });
+    bindMap(drawn);
     if (typeof ChartTools !== "undefined") ChartTools.baseDrawn(Lab._courseMaps && Lab._courseMaps.baseMap, { raceId: id, ci: ok ? cs.indexOf(c) : -1, course: ok ? c : null });
     pointer(null);
     setTimeout(paintScale, 120);
@@ -515,7 +537,7 @@ const Shell = (function () {
     document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
   }
 
-  return { barePoints, syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
+  return { barePoints, inView, syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
     onSection, syncChart, toggleWide, activeMap, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
     boatsChanged, pickBoatTop, newRace, leaveCancelled, boatSwitched };
 })();

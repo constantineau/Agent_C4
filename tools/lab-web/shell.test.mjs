@@ -537,3 +537,15 @@ test("a bare chart for a race with no marks, around what the race already has", 
   assert.deepEqual(plain(S.barePoints({ courses: [{ id: "a" }], stations: { picked: [{ id: "S1", lat: 46, lon: -84 }] } })),
     [[46, -84]]);
 });
+
+test("a bare chart keeps the user's view while its points are in sight (#602 review)", () => {
+  const S = shell();
+  const v = { s: 43, w: -84, n: 45, e: -81 };
+  assert.equal(S.inView(v, [[44, -82], [44.5, -83]]), true, "a new waypoint inside the view: keep it");
+  assert.equal(S.inView(v, [[44, -82], [46, -82]]), false, "one outside: re-frame");
+  assert.equal(S.inView(v, []), false, "nothing to look at: the default framing");
+  assert.equal(S.inView({ s: -40, w: 170, n: -30, e: 190 }, [[-35, -175]]), true, "across the date line");
+  const src = read("shell.js");
+  assert.match(src, /if \(bare && S\.bareRace === id && prev\)/, "only the same race's bare chart keeps its view");
+  assert.match(src, /if \(keep && drawn\) drawn\.setView\(keep\.center, keep\.zoom, \{ animate: false \}\)/);
+});
