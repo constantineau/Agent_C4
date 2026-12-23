@@ -531,8 +531,10 @@ def analyze(fixes, sail_log=None, trust=None, twd_hint=None):
         sides = {r[0] for r in _sides(tr, twa)}
         if len(sides) == 1:
             side = _side_name(sides.pop())
+            # any gap a turn could hide in (even one too short to report) qualifies the claim
+            gappy = sparse_s > 0
             notes.append(f"The boat was on {side} wherever the positions were close enough to tell."
-                         if sparse else f"The boat was on {side} the whole time.")
+                         if gappy else f"The boat was on {side} the whole time.")
         if sparse:
             notes.append(sparse_txt + ".")
     elif out and sparse:

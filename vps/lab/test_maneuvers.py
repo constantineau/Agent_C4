@@ -475,6 +475,21 @@ def test_turns_found_but_part_of_the_track_too_sparse_says_turns_there_are_misse
     assert "missed" in res["note"]
 
 
+def test_turns_hidden_in_a_short_gap_do_not_read_as_one_side_the_whole_time():
+    """Codex on #604: a 450 s hole with a tack and back inside it leaves port readings on both
+    sides. 450 s is under the threshold for the 'positions over 30 s apart' sentence, but the
+    card still mustn't claim the boat was on port 'the whole time'."""
+    fixes, _ = sail([(300, "tack"), (500, "tack")], dt=2.0, start_side=-1)
+    holed = [f for f in fixes if not (T0 + 250 < f["t"] < T0 + 700)]   # track ends at 740 s
+    assert max(b["t"] - a["t"] for a, b in zip(holed, holed[1:])) == pytest.approx(450)
+    res = analyze(holed)
+    assert res["maneuvers"] == []
+    note = res["note"]
+    assert "the whole time" not in note
+    assert "port wherever the positions were close enough to tell" in note
+    assert "apart" not in note                       # under the 10 min reporting threshold
+
+
 def test_a_single_short_gap_is_not_reported_as_sparse():
     fixes, _ = sail([(300, "tack"), (600, "tack")])
     holed = [f for f in fixes if not (T0 + 100 <= f["t"] <= T0 + 140)]
