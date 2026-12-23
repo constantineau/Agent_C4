@@ -212,10 +212,12 @@ const Shell = (function () {
     hideCardMap(ok && onCourse ? cs.indexOf(c) : -1);
     if (!ok && !bare) { paintScale(); pointer(null); return; }    // the race couldn't be read
     const st = onCourse && typeof stationPicks === "function" ? stationPicks(d) || [] : [];
-    const key = id + "|" + (ok ? JSON.stringify(c) : "bare") + "|" + JSON.stringify(st);
+    const around = ok ? null : barePoints(d);
+    // a bare chart re-frames when what it looks at changes (a waypoint, another course's marks)
+    const key = id + "|" + (ok ? JSON.stringify(c) : "bare" + JSON.stringify(around)) + "|" + JSON.stringify(st);
     if (key === S.baseKey && Lab._courseMaps && Lab._courseMaps.baseMap) { paintScale(); pointer(null); return; }
     S.baseKey = key;
-    drawCourseMap("baseMap", ok ? c : {}, st, false, bare, ok ? null : barePoints(d));  // app.js: the Course & Marks drawing
+    drawCourseMap("baseMap", ok ? c : {}, st, false, bare, around);  // app.js: the Course & Marks drawing
     bindMap(Lab._courseMaps && Lab._courseMaps.baseMap);
     if (typeof ChartTools !== "undefined") ChartTools.baseDrawn(Lab._courseMaps && Lab._courseMaps.baseMap, { raceId: id, ci: ok ? cs.indexOf(c) : -1, course: ok ? c : null });
     pointer(null);

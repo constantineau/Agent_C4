@@ -332,3 +332,18 @@ test("legs table agreement: a dash with one model, on the route or on the leg", 
   assert.equal(RW.legAgreement(GAPS, GAPS.legs[0]).word, "high");
   assert.equal(RW.legAgreement(REAL, { wind: null }).word, "—");
 });
+
+test("legs table: a leg split where both models ran and on one model for the rest shows the split", () => {
+  const r = clone();
+  r.legs.forEach((l) => { l.wind.confidence = l.wind.conf_min = 0.9; });
+  r.legs[1].wind.models = 1; r.legs[1].wind.conf_min = 0.3;
+  assert.deepEqual(RW.legAgreement(r, r.legs[1]), { word: "low", cls: "bad", title: "Only one model on part of this leg." });
+  assert.equal(RW.confidence(r).word, "Split");                   // the same story as the pane
+  r.legs[1].wind.conf_min = 0.5;
+  assert.deepEqual(RW.legAgreement(r, r.legs[1]), { word: "some", cls: "warn", title: "Only one model on part of this leg." });
+  // agreeing where both ran: still nothing to say about agreement
+  assert.equal(RW.legAgreement(GAPS, GAPS.legs[2]).word, "—");    // models 1, conf_min 0.93
+  // the whole route on one model: always a dash
+  r.windfield.models = r.windfield.models.slice(0, 1);
+  assert.equal(RW.legAgreement(r, r.legs[1]).word, "—");
+});

@@ -122,11 +122,17 @@ const RouteWhy = (function () {
   // dash when one model fed the route or the leg (one forecast has nothing to agree with).
   function legAgreement(r, l) {
     const w = l && l.wind;
-    if (usedModels(r).length === 1 || (w && w.models === 1)) {
-      return { word: "—", cls: "", title: "One model. No agreement check." };
-    }
+    const none = { word: "—", cls: "", title: "One model. No agreement check." };
+    if (usedModels(r).length === 1) return none;
     const c = w ? (w.conf_min != null ? w.conf_min : w.confidence) : null;
-    if (c == null || c === "" || !isFinite(c)) return { word: "—", cls: "", title: "" };
+    const known = c != null && c !== "" && isFinite(c);
+    if (w && w.models === 1) {
+      // one model on part of the leg, but the two split where both ran: show that, with the caveat
+      if (!known || c >= AGREE) return none;
+      const t = "Only one model on part of this leg.";
+      return c >= SPLIT ? { word: "some", cls: "warn", title: t } : { word: "low", cls: "bad", title: t };
+    }
+    if (!known) return { word: "—", cls: "", title: "" };
     return c >= AGREE ? { word: "high", cls: "ok", title: "" }
       : c >= SPLIT ? { word: "some", cls: "warn", title: "" } : { word: "low", cls: "bad", title: "" };
   }

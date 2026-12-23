@@ -516,7 +516,10 @@ test("a bare chart for a race with no marks, around what the race already has", 
   const S = shell();
   const shellSrc = read("shell.js");
   assert.match(shellSrc, /const bare = !ok && !!d;/, "no study needed for a bare chart");
-  assert.match(shellSrc, /drawCourseMap\("baseMap", ok \? c : \{\}, st, false, bare, ok \? null : barePoints\(d\)\)/);
+  assert.match(shellSrc, /const around = ok \? null : barePoints\(d\);/);
+  assert.match(shellSrc, /drawCourseMap\("baseMap", ok \? c : \{\}, st, false, bare, around\)/);
+  // the cache key holds the bare points: a new waypoint or another course's marks re-frame it
+  assert.match(shellSrc, /const key = id \+ "\|" \+ \(ok \? JSON\.stringify\(c\) : "bare" \+ JSON\.stringify\(around\)\)/);
   assert.match(app, /function drawCourseMap\(id, course, stations, fitStations, quiet, around\)/);
   assert.match(app, /else if \(around && around\.length\) map\.fitBounds\(around/);
   const plain = (x) => JSON.parse(JSON.stringify(x));
