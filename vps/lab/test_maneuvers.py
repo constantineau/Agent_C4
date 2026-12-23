@@ -437,32 +437,63 @@ def _dense_then_sparse(plan, split_s, every):
     return dense + sparse
 
 
-def test_one_side_the_whole_time_says_so():
-    """Hours on one tack with no turn: the card says which side, not just 'none found'."""
+BLIND = "too little data to see a turn"
+
+
+def test_one_side_only_says_which_side_and_no_more():
+    """Hours on one tack with no turn: the card says which side the readings were on. It never
+    claims 'the whole time' — a turn can hide in any gap (Codex on #604)."""
     fixes, _ = sail([(3000, "tack")], dt=2.0, start_side=-1)
     fixes = [f for f in fixes if f["t"] < T0 + 2900]          # never reaches the tack
     res = analyze(fixes)
     assert res["maneuvers"] == []
-    assert "No tacks or gybes found." in res["note"]
-    assert "port the whole time" in res["note"]
-    assert res["sparse_s"] == 0
+    assert res["note"] == "No tacks or gybes found. Every usable wind reading was on port."
+    assert res["blind_s"] == 0
 
 
 def test_turns_where_fixes_are_a_minute_apart_are_said_not_silently_missed():
     """#582: 2 s fixes on port for the first part, then fixes a minute apart with a tack and back
     in them. The median spacing is 2 s, so the track isn't refused — but a minute apart is too
-    sparse to see a turn, so none is found. The note must say both: the boat stayed on port
-    where it could tell, and how long the fixes were too far apart."""
+    sparse to see a turn, so none is found. The note must say both: the readings it could use
+    were on port, and how long it couldn't see."""
     fixes = _dense_then_sparse([(3000, "tack"), (3400, "tack")], split_s=2000, every=30)
     res = analyze(fixes)
     assert res["available"] is True
     assert res["maneuvers"] == []
     note = res["note"]
     assert "No tacks or gybes found." in note
-    assert "port" in note
-    assert "over 30 s apart" in note
-    assert "27 min" in note                                    # 2000 s .. 3640 s, ~1620 s
-    assert res["sparse_s"] == pytest.approx(1620, abs=70)
+    assert "Every usable wind reading was on port." in note
+    assert "For 27 min of this track there's " + BLIND in note    # 2000 s .. 3620 s
+    assert res["blind_s"] == pytest.approx(1620, abs=70)
+
+
+def test_twenty_second_spacing_counts_as_blind_too():
+    """Codex on #604: 2 s fixes, then 20 s ones. 20 s is under the 30 s tracker limit but over
+    what the side detector treats as a dropout (15 s here), so it sees nothing there — and the
+    note must count that time, not only gaps over 30 s."""
+    fixes = _dense_then_sparse([(3000, "tack"), (3400, "tack")], split_s=1000, every=10)
+    res = analyze(fixes)
+    assert res["maneuvers"] == []
+    assert res["fix_interval_s"] == 2.0
+    assert res["blind_s"] == pytest.approx(2620, abs=40)           # 1000 s .. 3620 s
+    assert "For 44 min of this track there's " + BLIND in res["note"]
+
+
+def test_wind_angle_lost_for_most_of_the_track_counts_as_blind():
+    """Codex on #604: port readings for 100 s, then 2,900 s of positions with no wind at all.
+    The measured wind direction carries across the first 900 s of the hole; past that, with no
+    turns to guess the wind from, the detector has nothing. No 'whole time' claim, and the
+    blind time is said."""
+    fixes, _ = sail([(3500, "tack")], dt=2.0, start_side=-1)
+    fixes = [f for f in fixes if f["t"] < T0 + 3000]
+    fixes = fixes[:50] + strip_wind(fixes[50:])                       # wind for the first 100 s
+    res = analyze(fixes)
+    assert res["maneuvers"] == []
+    note = res["note"]
+    assert "whole time" not in note
+    assert "Every usable wind reading was on port." in note
+    assert res["blind_s"] == pytest.approx(2000, abs=40)            # 1000 s .. 2998 s
+    assert "For 33 min of this track there's " + BLIND in note
 
 
 def test_turns_found_but_part_of_the_track_too_sparse_says_turns_there_are_missed():
@@ -471,30 +502,26 @@ def test_turns_found_but_part_of_the_track_too_sparse_says_turns_there_are_misse
             [f for f in fixes if f["t"] >= T0 + 1200][::30]
     res = analyze(fixes)
     assert [m["type"] for m in res["maneuvers"]] == ["tack", "tack"]
-    assert "over 30 s apart" in res["note"]
-    assert "missed" in res["note"]
+    assert BLIND + ", so any there are missed." in res["note"]
 
 
 def test_turns_hidden_in_a_short_gap_do_not_read_as_one_side_the_whole_time():
     """Codex on #604: a 450 s hole with a tack and back inside it leaves port readings on both
-    sides. 450 s is under the threshold for the 'positions over 30 s apart' sentence, but the
-    card still mustn't claim the boat was on port 'the whole time'."""
+    sides. 450 s is under the 10 min floor for the blind-time sentence; the note still only says
+    what the readings show."""
     fixes, _ = sail([(300, "tack"), (500, "tack")], dt=2.0, start_side=-1)
     holed = [f for f in fixes if not (T0 + 250 < f["t"] < T0 + 700)]   # track ends at 740 s
     assert max(b["t"] - a["t"] for a, b in zip(holed, holed[1:])) == pytest.approx(450)
     res = analyze(holed)
     assert res["maneuvers"] == []
-    note = res["note"]
-    assert "the whole time" not in note
-    assert "port wherever the positions were close enough to tell" in note
-    assert "apart" not in note                       # under the 10 min reporting threshold
+    assert res["note"] == "No tacks or gybes found. Every usable wind reading was on port."
 
 
-def test_a_single_short_gap_is_not_reported_as_sparse():
+def test_a_single_short_gap_is_not_reported():
     fixes, _ = sail([(300, "tack"), (600, "tack")])
     holed = [f for f in fixes if not (T0 + 100 <= f["t"] <= T0 + 140)]
     res = analyze(holed)
-    assert "apart" not in (res["note"] or "")
+    assert BLIND not in (res["note"] or "")
 
 
 def test_shape_is_json_clean():

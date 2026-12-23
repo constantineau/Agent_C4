@@ -52,7 +52,7 @@ BASE_MIN_S = 15.0                # shorter than this is no baseline
 TURN_TOL_DEG = 10.0              # within this of the steady course = turn not started / finished
 RECOVER_FRAC = 0.9               # "back up to speed" = 90% of the steady speed before the turn
 MAX_FIX_INTERVAL_S = 30.0        # sparser than this (a tracker) can't show a tack
-SPARSE_NOTE_S = 600.0            # this much of the track that sparse is worth saying (#582)
+BLIND_NOTE_S = 600.0             # this much of the track unusable for turns is worth saying (#582)
 MIN_VMG_KN = 0.6                 # below this steady VMG (a reach, a drift) loss means nothing
 TWD_HALF_S = 120.0               # measured wind direction smoothed over ±this
 TWD_FILL_S = 900.0               # a wind-direction hole is filled from measurements this close
@@ -325,6 +325,22 @@ def _gps_twd(tr, hint=None):
 
 
 # ---- detection ------------------------------------------------------------------------------
+def _dropout_s(tr):
+    """Longer than this between wind angles is a dropout to `_sides`: no side is held across it."""
+    return max(15.0, 3.0 * (tr.dt or 1.0))
+
+
+def _blind_s(tr, twa):
+    """Seconds of the track the detector can't see a turn in: the stretches between wind angles
+    (measured or derived) longer than `_sides`' dropout, track ends included (#582)."""
+    ts = [tr.t[i] for i in range(tr.n) if twa[i] is not None]
+    if not ts:
+        return tr.t[-1] - tr.t[0]
+    drop = _dropout_s(tr)
+    gaps = [tr.t[0]] + ts + [tr.t[-1]]
+    return sum(b - a for a, b in zip(gaps, gaps[1:]) if b - a > drop)
+
+
 def _sides(tr, twa):
     """Runs of fixes on one side: [(side, i_first, i_last)], noise flickers dropped.
 
@@ -333,7 +349,7 @@ def _sides(tr, twa):
     scattered readings across long dropouts would add up to a "held" side and make turns out of
     nothing (Codex on #396)."""
     dt = tr.dt or 1.0
-    drop_s = max(15.0, 3.0 * dt)
+    drop_s = _dropout_s(tr)
     runs = []                        # [side, i0, i1, held_s]
     prev = None                      # the last fix with any wind angle (neutral or not)
     for i in range(tr.n):
@@ -519,32 +535,29 @@ def analyze(fixes, sail_log=None, trust=None, twd_hint=None):
         notes.append(gps_note + " Tack and gybe losses are rough.")
     if basis == "none":
         notes.append(gps_note or "No wind direction, so no tacks or gybes.")
-    # Stretches with fixes further apart than a turn takes: the median spacing can be fine while
-    # hours of the track are a fix a minute (a boat log whose full-rate record stopped), and the
-    # detector sees nothing there. Say so rather than let "none found" read as "none sailed" (#582).
-    sparse_s = sum(b - a for a, b in zip(tr.t, tr.t[1:]) if b - a > MAX_FIX_INTERVAL_S)
-    sparse = sparse_s >= SPARSE_NOTE_S
-    sparse_txt = (f"For {_dur(sparse_s)} of this track the positions are over "
-                  f"{round(MAX_FIX_INTERVAL_S)} s apart, too far apart to see a turn")
+    # Stretches the detector can't use: positions or wind angles further apart than `_sides`
+    # treats as a dropout. The median spacing can be fine while hours of the track are a fix a
+    # minute (a boat log whose full-rate record stopped), and nothing is seen there. Say so rather
+    # than let "none found" read as "none sailed" (#582).
+    blind_s = _blind_s(tr, twa)
+    blind = blind_s >= BLIND_NOTE_S
+    blind_txt = f"For {_dur(blind_s)} of this track there's too little data to see a turn"
     if not out and basis != "none":
         notes.append("No tacks or gybes found.")
         sides = {r[0] for r in _sides(tr, twa)}
         if len(sides) == 1:
-            side = _side_name(sides.pop())
-            # any gap a turn could hide in (even one too short to report) qualifies the claim
-            gappy = sparse_s > 0
-            notes.append(f"The boat was on {side} wherever the positions were close enough to tell."
-                         if gappy else f"The boat was on {side} the whole time.")
-        if sparse:
-            notes.append(sparse_txt + ".")
-    elif out and sparse:
-        notes.append(sparse_txt + ", so any there are missed.")
+            # only what we know: a turn can hide in any gap, so never "the whole time"
+            notes.append(f"Every usable wind reading was on {_side_name(sides.pop())}.")
+        if blind:
+            notes.append(blind_txt + ".")
+    elif out and blind:
+        notes.append(blind_txt + ", so any there are missed.")
     if any("instruments not checked" in m["flags"] for m in out):
         notes.append("The instrument check didn't run on this track, so turns read off the "
                      "wind instruments aren't in the averages.")
     return {"available": True, "version": VERSION, "basis": basis, "confidence": confidence,
             "note": " ".join(notes) or None, "fix_interval_s": _r(tr.dt, 1),
-            "sparse_s": round(sparse_s), "trust_checked": _trust_ran(trust),
+            "blind_s": round(blind_s), "trust_checked": _trust_ran(trust),
             "maneuvers": out, "summary": summarize(out)}
 
 
