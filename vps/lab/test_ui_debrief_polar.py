@@ -45,7 +45,7 @@ check("G62 playbook headline is no longer cut at 56 characters", ".slice(0, 56)"
 clip = fn("clipText")
 check("G62 a cut headline ends in an ellipsis", clip and "…" in clip and "clipText(b.headline" in paint)
 check("G63 the LOG button note is inline text, not a hover title",
-      "button said" not in card and "LOG button stopped at" in card)
+      "button said" not in card and "LOG was on for" in card)
 check("G64 debrief dates are YYYY-MM-DD", "isoDate(d.created_at)" in card
       and "toISOString().slice(0, 10)" in fn("isoDate"))
 for name in ("learnTrendCard", "learnArchiveCard"):
@@ -56,7 +56,7 @@ check("G65 the tab opens the newest archived debrief on load",
 latest = fn("debLatestId")
 check("G65 'newest' is by created_at", "created_at" in latest)
 check("G65 the row on screen is marked", "onScreen" in card and "showing" in card)
-check("G65 a late open does not paint over another tab", 'if (!stale("debrief")) paintDebrief();' in fn("debOpenDebrief"))
+check("G65 a late open does not paint over another tab", 'if (!stale("debrief")) { paintDebrief();' in fn("debOpenDebrief"))
 opn = fn("debOpenDebrief")
 check("G65 an open answer for a race or debrief the user left is dropped",
       "Deb.raceId !== race" in opn and "Deb.viewing !== id" in opn and opn.count("if (moved()) return;") == 2)

@@ -20,7 +20,7 @@ const racePick = src.slice(r0, r1).replace("const RACE_KEY", "var RACE_KEY");
 
 function harness() {
   const pending = [];                       // [{url, resolve}]
-  const view = { innerHTML: "" };
+  const view = { innerHTML: "", getBoundingClientRect: () => ({ top: 0 }) };   // also the report top debShowReport reads (#580)
   const ctx = {
     console, setInterval: () => 1, clearInterval: () => {},
     document: { getElementById: () => view }, location: { hash: "#debrief" },
