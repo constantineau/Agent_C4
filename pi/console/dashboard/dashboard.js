@@ -1174,8 +1174,10 @@
       }
       const base = crew || s.optimal_sail || "—";
       const value = to ? base + " → " + to : base;
-      const sub = (crew ? (FIT[fit] || "crew-set") : "not set · best sail shown")
-        + (when ? " · " + when : (crew && fit === "in_range" ? " · no change ahead" : ""));
+      // #557: mid-peel the engine judges the new sail and names the one still up (peel_from)
+      const peel = s.peel_from ? " · " + s.peel_from + " still up" : "";
+      const sub = (crew ? (FIT[fit] || "crew-set") : "not set · best sail shown") + peel
+        + (when ? " · " + when : (crew && fit === "in_range" && !peel ? " · no change ahead" : ""));
       // advisory watch coupling: a pending change with the watch boundary close by = extra
       // hands soon — say so (the crew decides; nothing is re-timed)
       const w = p.watch;
@@ -2314,7 +2316,7 @@
     const b = v.button;
     const lbl = engine === "orin" ? "Try again" : b.label;
     const eng = engine || b.engine || "orin";
-    return '<button class="rt-btn' + (eng === "pi" ? " rt-pi" : "") + '"' +
+    return '<button class="rt-btn' + (eng === "pi" ? " rt-pi" : "") + (b.dim ? " rt-dim" : "") + '"' +
       (b.disabled ? " disabled" : "") + ' onclick="rerouteNow(event,\'' + eng + '\')">' +
       esc2(lbl) + "</button>";
   }
@@ -2545,10 +2547,11 @@
         `<b>${w.name}</b>${num}</div>`;
     }).join("");
     return `<div class="st-plays"><div class="st-plays-head"><span>WHAT-IFS</span>` +
-      (gear ? `<span class="st-gearbox" title="Sail marked broken. Gear-loss what-ifs are ready.">` +
+      (gear ? `<span class="st-gearbox" title="Broken sail can trigger gear-loss what-ifs.">` +
         `broken: ${gear}</span>` : "") + `</div>` +
-      (items || `<div class="st-play-none">No what-ifs close. Watching ` +
-       `${pl.n_plays ?? 0}.</div>`) +
+      // #575: with a watchlist below, "none close" would sit right above the close ones
+      (items || `<div class="st-play-none">${wl ? "None ready or getting close." : "No what-ifs close."} ` +
+       `Watching ${pl.n_plays ?? 0}.</div>`) +
       (wl ? `<div class="st-watch-head" title="How close each what-if is">CLOSE TO KICKING IN</div>` + wl : "") + `</div>`;
   }
   function reoptHtml() {

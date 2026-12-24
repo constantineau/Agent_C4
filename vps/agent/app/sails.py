@@ -322,6 +322,24 @@ def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, b
         _PINNED.reset(tok)
 
 
+def settle_peel(out, flying, advise):
+    """#557 mid-peel: two sails flying, the advice judged one of them (the stored driver), and
+    the sail its change calls for is already the other one up. The change isn't owed any more:
+    return the advice for that sail (`advise(sail)`), with `peel_from` naming the sail still to
+    come down. Anything else returns `out` as is. Sail names only by membership in the set."""
+    if not out or not out.get("available") or not flying:
+        return out
+    to = out.get("change_to")
+    crew = out.get("crew_sail")
+    up = {str(s).strip().upper(): s for s in flying if s}
+    if not to or not crew or str(to).upper() == str(crew).upper() or str(to).upper() not in up:
+        return out
+    settled = advise(up[str(to).upper()])
+    if not settled or not settled.get("available"):
+        return out
+    return dict(settled, peel_from=crew)
+
+
 # ---- the sail chart aboard (#501 part 3, #544 step 6) -------------------------------------------
 # When the Deploy push carried a chart for the boat being sailed (locked, or frozen with the
 # playbook), the CHART calls the sail by the ROUTER's rule (shared/chart_route.choose with

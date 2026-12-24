@@ -32,6 +32,7 @@
   const FALLBACK_WHY = "Simple route: one forecast, doesn't check the shore.";
   const OLD_COURSE = "Route is for an old course.";
   const INCOMPLETE = "Route incomplete.";
+  const NO_LINK_BTN = "No link · Try again";       // #560: the button while the link is down
   const NO_ZONES = "No zones or rounding sides aboard. Send the course again from the Lab.";
   // the same warning from a sensor computer or GPU still running the older words
   const NO_ZONES_OLD = "No zones or rounding sides aboard. Redeploy the course.";
@@ -233,6 +234,12 @@
     else if (fallback) button = { label: "Use simple route", disabled: nowMs < (press.armAt || 0),
       engine: "pi" };
     else button = { label: "Re-route now", disabled: false, engine: "orin" };
+    // #560: with no link (no read yet, or a press that got no answer and no read since) the
+    // button looks it: dimmed, says so, and a tap still retries
+    const linkDown = !rr || (press.phase === "nolink" && nowMs - press.at < 60000 &&
+      (o.rrAt || 0) <= press.at);
+    button.dim = !!(linkDown && !running && !posting && !starting && !fallback);
+    if (button.dim) button.label = NO_LINK_BTN;
 
     // the face's one line: what's happening, else what went wrong, else the suggestion, else the
     // last route

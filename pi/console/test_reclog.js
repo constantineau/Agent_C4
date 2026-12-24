@@ -26,8 +26,25 @@ test("start always sends the kind", () => {
   assert.throws(() => RL.startBody(undefined));
 });
 test("running label says the kind", () => {
-  assert.equal(RL.label({ kind: "race", start_ts: 1000 }, { nowS: 1000 + 12 * 60 }), "LOG · RACE · 12m");
-  assert.equal(RL.label({ kind: "practice", start_ts: 1000 }, { nowS: 1060 }), "LOG · PRACTICE · 1m");
+  assert.equal(RL.label({ kind: "race", start_ts: 1000 }, { nowS: 1000 + 12 * 60 }), "LOG · RACE · 0:12");
+  assert.equal(RL.label({ kind: "practice", start_ts: 1000 }, { nowS: 1060 }), "LOG · PRACTICE · 0:01");
+});
+test("#554 the timer is h:mm, never raw minutes (a 10 h race is 10:00, not 600M)", () => {
+  assert.equal(RL.elapsed(600 * 60), "10:00");
+  assert.equal(RL.elapsed(65 * 60 + 20), "1:05");
+  assert.equal(RL.elapsed(0), "0:00");
+  assert.equal(RL.elapsed(-30), "0:00");
+  assert.equal(RL.label({ kind: "race", start_ts: 0 }, { nowS: 600 * 60 }), "LOG · RACE · 10:00");
+});
+test("#554 logging normally is not red: red only means act (the end confirmation)", () => {
+  const css = fs.readFileSync(path.join(__dirname, "dashboard", "dashboard.css"), "utf8");
+  const on = (css.match(/\.ctl\.rec\.on\s*\{[^}]*\}/) || [""])[0];
+  assert.ok(on, "no .ctl.rec.on rule");
+  assert.ok(!/var\(--act\)/.test(on), "logging is styled red: " + on);
+  assert.match(on, /var\(--accent\)/);
+  const onB = (css.match(/\.ctl\.rec\.on b\s*\{[^}]*\}/) || [""])[0];
+  assert.ok(!/var\(--act\)/.test(onB), "the LOG label is red while logging: " + onB);
+  assert.match(css, /\.ctl\.rec\.confirm\s*\{[^}]*var\(--act\)/);
 });
 test("idle, picking, confirming", () => {
   assert.equal(RL.label(null, {}), "LOG");
@@ -131,8 +148,8 @@ test("index.html: boat button in the pick row, the boat name on LOG; dashboard s
   assert.match(js, /data-other="1">Other boat</);
 });
 test("console cache-bust tags bumped for this change", () => {
-  assert.match(html, /reclog\.js\?v=(bp1110a|jg1217a)/);
-  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a|jg1217a|u4c1218|u4d1221|u4e1221|u4f1221|u4g1221|u4h1222|ip1222a|ip1222b|pc1222a)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501, jg1217a: jargon pass, u4c1218, u4d1221, u4e1221, u4f1221, u4g1221, u4h1222: #391, ip1222a, ip1222b: iPad polish #583, pc1222a: plan course id #595
+  assert.match(html, /reclog\.js\?v=(bp1110a|jg1217a|cc1224a)/);
+  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a|jg1217a|u4c1218|u4d1221|u4e1221|u4f1221|u4g1221|u4h1222|ip1222a|ip1222b|pc1222a|cc1224a)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501, jg1217a: jargon pass, u4c1218, u4d1221, u4e1221, u4f1221, u4g1221, u4h1222: #391, ip1222a, ip1222b: iPad polish #583, pc1222a: plan course id #595, cc1224a: console controls #554 #557 #560 #575
 });
 
 console.log(failed ? "FAILED" : "ALL OK");

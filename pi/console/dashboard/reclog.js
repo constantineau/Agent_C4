@@ -16,14 +16,19 @@
     return session && session.homework_aboard ? "race" : "practice";
   }
 
+  /* time logged as h:mm (#554: a 10 h race is "10:00", never "600M") */
+  function elapsed(sec) {
+    const m = Math.max(0, Math.floor((sec || 0) / 60));
+    return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+  }
+
   /* the LOG button's label: idle, choosing, running (with the kind), or the end confirmation */
   function label(active, opts) {
     const o = opts || {};
     if (active && o.confirming) return "TAP AGAIN TO END";
     if (active) {
       const kind = String(active.kind || "").toLowerCase() === "race" ? "RACE" : "PRACTICE";
-      const min = Math.max(0, Math.round(((o.nowS || 0) - (active.start_ts || 0)) / 60));
-      return "LOG · " + kind + " · " + min + "m";
+      return "LOG · " + kind + " · " + elapsed((o.nowS || 0) - (active.start_ts || 0));
     }
     if (o.picking) return "LOG · PICK ONE";
     return "LOG";
@@ -92,7 +97,7 @@
     return { since: race && race.since != null ? race.since : null };
   }
 
-  const api = { preselect: preselect, label: label, startBody: startBody, PICK_MS: PICK_MS,
+  const api = { preselect: preselect, label: label, elapsed: elapsed, startBody: startBody, PICK_MS: PICK_MS,
     defaultBoat: defaultBoat, boatChoices: boatChoices, boatName: boatName,
     playbookNote: playbookNote, polarNote: polarNote, OTHER_MS: 60000,
     raceOverLabel: raceOverLabel, raceOverBody: raceOverBody, OVER_ARM_MS: OVER_ARM_MS };
