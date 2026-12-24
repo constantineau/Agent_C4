@@ -208,3 +208,12 @@ test("editing works by touch: pointer events, a finger-sized grab ring, no dblcl
   const css = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "styles.css"), "utf8");
   assert.match(css, /\.sc-hit \{[^}]*touch-action: none/);
 });
+
+test("the layout follows the pane's width, not the screen's (#616)", () => {
+  const css = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "styles.css"), "utf8");
+  assert.match(css, /\.sc-wrap \{ container-type: inline-size; \}/);
+  assert.match(css, /@container \(max-width: 1100px\) \{[\s\S]*?\.sc-side \{ grid-column: 1 \/ -1;/);
+  assert.match(css, /@container \(max-width: 800px\) \{[\s\S]*?\.sc-cols \{ grid-template-columns: 1fr; \}/);
+  assert.doesNotMatch(css, /@media \(max-width: 1000px\) \{ \.sc-cols/, "no screen-width rule left");
+  assert.match(src, /<div class="sc-wrap"><div class="sc-cols">/);
+});
