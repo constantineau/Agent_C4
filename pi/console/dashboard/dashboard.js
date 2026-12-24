@@ -78,7 +78,8 @@
   const RC = window.C4RaceChart;  // the race chart beside the tiles and in the Time to Mark detail (#391)
   const DA = window.C4DataAge;    // the data age on every tile (#391)
   // the re-route status poll: ~every 10 s, every 3 s while one runs (RT.pollEvery)
-  const boatName = (r) => { const n = r.boat || r.name || ("MMSI " + (r.mmsi || "?")); return n.length > 14 ? n.slice(0, 13) + "…" : n; };
+  const fullBoatName = (r) => r.boat || r.name || ("MMSI " + (r.mmsi || "?"));
+  const boatName = (r) => { const n = fullBoatName(r); return n.length > 14 ? n.slice(0, 13) + "…" : n; };
   const aisName = (t) => { const n = t.name || ("MMSI " + t.mmsi); return n.length > 12 ? n.slice(0, 11) + "…" : n; };
   /* corrected-time delta as a signed m:ss; cd<0 = the competitor is projected AHEAD of us. */
   const corrTxt = (b) => {
@@ -144,6 +145,8 @@
       '<g transform="rotate(' + rot + ' 12 12)"><path d="M12 20 L12 5 M12 4 L7.5 10 M12 4 L16.5 10"/></g></svg>';
   }
   const arrowKts = (twd, kts) => windArrow(twd) + r0(kts) + " kts";
+  /* #556: the wind direction in degrees true for the WIND face, a step smaller than the speed */
+  const windDir = (twd) => '<span class="t-dir">' + Math.round(((twd % 360) + 360) % 360) % 360 + "°T</span>";
 
   /* ---- watch-system formatting (CREW tile) ---- */
   // the watch read (status, countdown, CONSIDER) is pure and tested: crewwatch.js (#80)
@@ -181,7 +184,9 @@
     const WIN = 210 * 60;
     const h = hist.filter((p) => p.t >= now - WIN);
     if (h.length < 5) return "";
-    const w = 232, ht = 66, padL = 24, padR = 8, padT = 6, padB = 14;
+    // #561: the axis labels are HTML at a fixed 14 px. As SVG text they scaled with the chart and
+    // came out ~11 px in a landscape tile. The SVG keeps only the lines; padL is the y labels' room.
+    const w = 232, ht = 52, padL = 28, padR = 8, padT = 4, padB = 4;
     const t0 = now - WIN, span = WIN;
     const tws = h.map((p) => p.tws);
     let lo = Math.min.apply(null, tws), hi = Math.max.apply(null, tws);
@@ -189,6 +194,7 @@
     lo = Math.max(0, Math.floor(lo)); hi = Math.ceil(hi);
     const X = (t) => padL + ((t - t0) / span) * (w - padL - padR);
     const Y = (v) => padT + (1 - (v - lo) / ((hi - lo) || 1)) * (ht - padT - padB);
+    const pct = (x) => (x / w * 100).toFixed(1) + "%";
     let gridv = "", ticks = "";
     const arrows = [];
     for (let m = 210; m >= 0; m -= 30) {
@@ -196,22 +202,22 @@
       gridv += '<line class="ax-grid" x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (ht - padB) + '"/>';
       if (m % 60 === 0)          // hourly labels only — the 30-min gridlines + arrows mark the rest
         // "now" sits on the right edge: anchored at its end so it isn't cut off (#95 G53)
-        ticks += '<text class="ax-lab" x="' + x + '" y="' + (ht - 3) + '" text-anchor="' + (m === 0 ? "end" : "middle") + '">' +
-                 (m === 0 ? "now" : "−" + (m / 60) + "h") + '</text>';
+        ticks += '<span class="tt-lab' + (m === 0 ? " tt-end" : "") + '" style="left:' + pct(X(t)) + '">' +
+                 (m === 0 ? "now" : "−" + (m / 60) + "h") + "</span>";
       let best = null;
       for (const p of h) if (best === null || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
       arrows.push(best && Math.abs(best.t - t) <= 900
         ? '<span class="tt-a" title="−' + m + ' min · ' + r0(best.tws) + ' kts">' + windArrow(best.twd) + '</span>'
         : '<span class="tt-a tt-gap">·</span>');
     }
-    const ylab = '<text class="ax-lab" x="' + (padL - 3) + '" y="' + (Y(hi) + 3).toFixed(1) + '" text-anchor="end">' + hi + '</text>' +
-                 '<text class="ax-lab" x="' + (padL - 3) + '" y="' + (Y(lo) + 3).toFixed(1) + '" text-anchor="end">' + lo + '</text>';
+    const ylab = '<span class="tt-lab tt-y tt-hi" style="width:' + pct(padL - 4) + '">' + hi + "</span>" +
+                 '<span class="tt-lab tt-y tt-lo" style="width:' + pct(padL - 4) + '">' + lo + "</span>";
     const pts = dsample(h, 90).map((p) => X(p.t).toFixed(1) + "," + Y(p.tws).toFixed(1)).join(" ");
     const last = h[h.length - 1];
-    return '<div class="tt-wrap"><svg class="rchart" viewBox="0 0 ' + w + " " + ht + '" width="100%" preserveAspectRatio="xMidYMid meet">' +
-      gridv + ylab + '<polyline class="rc-line" points="' + pts + '"/>' +
-      '<circle class="rc-dot" cx="' + X(last.t).toFixed(1) + '" cy="' + Y(last.tws).toFixed(1) + '" r="2.5"/>' + ticks +
-      '</svg><div class="tt-arrows">' + arrows.join("") + '</div></div>';
+    return '<div class="tt-wrap"><div class="tt-plot"><svg class="rchart" viewBox="0 0 ' + w + " " + ht + '" width="100%" preserveAspectRatio="xMidYMid meet">' +
+      gridv + '<polyline class="rc-line" points="' + pts + '"/>' +
+      '<circle class="rc-dot" cx="' + X(last.t).toFixed(1) + '" cy="' + Y(last.tws).toFixed(1) + '" r="2.5"/>' +
+      "</svg>" + ylab + '</div><div class="tt-xlabs">' + ticks + '</div><div class="tt-arrows">' + arrows.join("") + "</div></div>";
   }
 
   /* ============================ DEMO scenarios (canned) ============================ */
@@ -224,7 +230,7 @@
         { tile: "sail",     status: "ok", text: "J1 is right. Hold the groove.", conf: "high" },
       ],
       tiles: {
-        wind:    { status: "ok", value: arrowKts(250, 12), sub: "16→12 kts · 8° right", chart: twsTrendTile(genDemoRace(false)),
+        wind:    { status: "ok", value: arrowKts(250, 12) + " " + windDir(250), sub: "16→12 kts · 8° right", chart: twsTrendTile(genDemoRace(false)),
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(250, 12)] }, { label: "−60 min", cols: [arrowKts(246, 14)] }, { label: "−120 min", cols: [arrowKts(242, 16)] }],
                    why: "Arrows point downwind (a north wind points down). Wind eased from 16 to 12 kts.", consider: "Wind is oscillating. Play the shifts.", clears: "—", based: ["boat wind log"], conf: "high" },
         playbook:{ status: "ok", value: "On plan: Left", sub: "oscillating ±6°",
@@ -234,7 +240,7 @@
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(250, 10)] }, { label: "+60 min", cols: [arrowKts(256, 13)] }, { label: "+120 min", cols: [arrowKts(262, 15)] }, { sep: true, label: "FORECAST VS. ACTUAL" }, { hdr: true, cols: ["forecast", "actual"] }, { label: "−60 min", cols: [arrowKts(244, 13), arrowKts(243, 14)] }, { label: "−120 min", cols: [arrowKts(240, 16), arrowKts(238, 17)] }],
                    why: "Building to ~15 kts, wind shifting right. Matching within 1 kt.", consider: "Plan sails for more wind.", clears: "—", based: ["forecast + boat wind"], conf: "high" },
         sail:    { status: "ok", value: "J1", sub: "in range · no change ahead", why: "You set J1. Right for 12 kts upwind.", consider: "No change.", clears: "TWS > 16 kts", based: ["you set J1", "best sail J1"], conf: "high" },
-        eta:     { status: "ok", value: "16 min", sub: "Cove Island", why: "~16 min to Cove Island at current speed.", consider: "On schedule for the mark.", clears: "—", based: ["ETA 16 min"], conf: "high" },
+        eta:     { status: "ok", value: "16 min", sub: "Cove Island · 1.9 nm · 252°T", why: "~16 min to Cove Island at current speed. 1.9 nm away, bearing 252°T.", consider: "On schedule for the mark.", clears: "—", based: ["ETA 16 min"], conf: "high" },
         ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m, est.", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
         charge:  { status: "ok", value: '72<div class="t-val2">Stbd on deck</div>', energy: 72, level: "fresh", sub: "Port in 1h 48m · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1h 48m.", consider: "Driver fresh — no rotation needed. Next watch change 1h 48m out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
         data:    { status: "ok", value: "5", sub: "5 sources live · 2 on backup", why: "5 sensor groups reporting. All sensor checks pass.", consider: "Instruments agree. Safe to use.", clears: "—", based: ["5 sources", "checks: all pass"], conf: "high" },
@@ -250,23 +256,20 @@
       // heading and published neither during the Jul 18 race, so the calm scenario shows the
       // real thing — an ok chip that is still explicit about running on the 24xd.
       health: { available: true, status: "ok", reason: "instruments cross-check clean", flags: [],
-        notes: ["2 channel(s) never see their ranked lead (heading_true→orca, heel→orca) — " +
-                "the policy names a device that does not publish them"], window_min: 10,
+        notes: ["2 readings never come from the main sensor: heading (orca), heel (orca)"], window_min: 10,
         attitude: { ok: true, status: "ok", reason: "attitude within limits", roll_deg: 14.8, pitch_deg: 1.7 },
         heading: { available: true, status: "ok", bias_deg: -2.1, spread_deg: 4.3, samples: 1180,
           reference: { heading: "GPS24xd-NMEA2000", course: "Orca Core", independent: true },
           note: null, reason: "heading within -2° of GPS course (vs Orca Core)" },
         provenance: { available: true, status: "ok", flags: [],
-          notes: ["2 channel(s) never see their ranked lead (heading_true→orca, heel→orca) — " +
-                  "the policy names a device that does not publish them"],
+          notes: ["2 readings never come from the main sensor: heading (orca), heel (orca)"],
           checks: {
             policy_binds: { status: "ok", unresolvable: [], reason: "all 9 priority matchers bind" },
             lead_source: { status: "ok", unranked: [], went_silent: [],
               policy_unmet: [{ channel: "heading_true", expected: "orca", using: "GPS24xd-NMEA2000", age_s: 1.0 },
                               { channel: "heel", expected: "orca", using: "GPS24xd-NMEA2000", age_s: 1.0 }],
               reason: "every ranked channel is on its rank-1 device",
-              note: "2 channel(s) never see their ranked lead (heading_true→orca, heel→orca) — " +
-                    "the policy names a device that does not publish them" },
+              note: "2 readings never come from the main sensor: heading (orca), heel (orca)" },
             own_ship: { status: "ok", ais_excluded: ["n2k-socketcan.43"], ais_leading: [],
               synthetic: [], reason: "AIS filter excluding n2k-socketcan.43 from own-ship reads" },
           },
@@ -312,7 +315,7 @@
         { tile: "forecast", status: "watch", text: "Forecast is 2-3 kts light. Expect more wind.", conf: "med" },
       ],
       tiles: {
-        wind:    { status: "watch", value: arrowKts(262, 16), sub: "9→16 kts · 16° right", chart: twsTrendTile(genDemoRace(true)),
+        wind:    { status: "watch", value: arrowKts(262, 16) + " " + windDir(262), sub: "9→16 kts · 16° right", chart: twsTrendTile(genDemoRace(true)),
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(262, 16)] }, { label: "−60 min", cols: [arrowKts(252, 12)] }, { label: "−120 min", cols: [arrowKts(246, 9)] }],
                    why: "Arrows point downwind (a north wind points down). Wind built 7 kts and shifted right 16° in 2 h.", consider: "Wind shifted right and holding. Favour the right side.", clears: "the trend settles", based: ["boat wind log"], conf: "med" },
         playbook:{ status: "act", value: "Switch → Right", sub: "wind shifted right · go right",
@@ -322,7 +325,7 @@
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(262, 16)] }, { label: "+60 min", cols: [arrowKts(268, 18)] }, { label: "+120 min", cols: [arrowKts(274, 19)] }, { sep: true, label: "FORECAST VS. ACTUAL" }, { hdr: true, cols: ["forecast", "actual"] }, { label: "−60 min", cols: [arrowKts(252, 12), arrowKts(256, 14)] }, { label: "−120 min", cols: [arrowKts(248, 10), arrowKts(252, 12)] }],
                    why: "Building to ~19 kts, shifting right. Forecast ~2 kts light.", consider: "Plan for more wind than forecast.", clears: "forecast matches again", based: ["forecast + boat wind"], conf: "med" },
         sail:    { status: "act",   value: "J1 → A3", sub: "in range · at Cove Island (bear away, ~4 min)", why: "You set J1. Next leg is 135° TWA, an A3 leg.", consider: "Get the A3 ready. Peel in ~4 min.", clears: "A3 hoisted", based: ["you set J1", "best sail A3 at TWA 135°"], conf: "high" },
-        eta:     { status: "watch", value: "4 min", sub: "Cove Island", why: "~4 min to Cove Island at current speed.", consider: "Mark in ~4 min. Prep the rounding.", clears: "after the rounding", based: ["ETA 4 min"], conf: "high" },
+        eta:     { status: "watch", value: "4 min", sub: "Cove Island · 0.5 nm · 248°T", why: "~4 min to Cove Island at current speed. 0.5 nm away, bearing 248°T.", consider: "Mark in ~4 min. Prep the rounding.", clears: "after the rounding", based: ["ETA 4 min"], conf: "high" },
         ais:     { status: "watch", value: "2nd of 4 (div)", sub: "▲ Defiance 1:20 · ▽ Windquest 2:10", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. ◆ Defiance", cols: ["2.9 nm", "▲ 1:20 ahead"] }, { label: "2. ◆ C4 (us)", emph: true, cols: ["3.0 nm", "—"] }, { label: "3. ◆ Windquest", cols: ["4.0 nm", "▽ 2:10 back"] }, { label: "4. Il Mostro ⌛31m, est.", cols: ["1.2 nm", "▽ 0:55 back"] }], why: "Estimated corrected standings, 4 boats. 2 on AIS, 1 from the tracker (delayed, estimated forward). ◆ = our division (B).", consider: "Close with Defiance on corrected. Cover at the crossings.", clears: "—", based: ["4 of 4 boats ranked", "AIS 2 · tracker 1 · estimated 1"], conf: "high" },
         charge:  { status: "act",   value: '28<div class="t-val2">Stbd on deck</div>', energy: 28, level: "rotate soon", sub: "Port in 4m · rotate soon", why: "Crew energy 28% (rotate soon). Steering getting ragged, speed dropping. Port up in 4 min.", consider: "Watch change in 4m — wake Port (Grant, Elise); rotate the helm at the change.", clears: "energy back above 65%", based: ["helm steering: energy 28%", "watch plan: change in 4m → Port"], conf: "med", components: { heading: 0.7, reversals: 0.8, heel: 0.4, "spd-def": 0.5 } },
         data:    { status: "watch", value: "4", sub: "⚑ aws", why: "4 sensor groups reporting, one stale. Check failed: masthead wind silent 78 s, using Orca Core.", consider: "Don't trust the flagged reading. Check another instrument first.", clears: "the check passes again", based: ["4 sources", "checks: masthead wind silent 78 s"], conf: "med" },
@@ -338,27 +341,24 @@
         reason: "battery 11.58 V, at or under 11.60 V",
         thresholds: { warn_v: 12.0, danger_v: 11.6, floor_v: 11.0, drain_warn_v_per_h: 0.15 } },
       health: { available: true, status: "warn", window_min: 10,
-        reason: "aws on Orca Core — ranked gnd went silent (78 s ago)",
-        flags: ["aws on Orca Core — ranked gnd went silent (78 s ago)"],
-        notes: ["2 channel(s) never see their ranked lead (heading_true→orca, heel→orca) — " +
-                "the policy names a device that does not publish them"],
+        reason: "AWS on Orca Core, gnd went silent (78 s ago)",
+        flags: ["AWS on Orca Core, gnd went silent (78 s ago)"],
+        notes: ["2 readings never come from the main sensor: heading (orca), heel (orca)"],
         attitude: { ok: true, status: "ok", reason: "attitude within limits", roll_deg: 27.4, pitch_deg: -2.1 },
         heading: { available: true, status: "ok", bias_deg: -4.4, spread_deg: 5.1, samples: 1150,
           reference: { heading: "GPS24xd-NMEA2000", course: "Orca Core", independent: true },
           note: null, reason: "heading within -4° of GPS course (vs Orca Core)" },
         provenance: { available: true, status: "warn",
-          flags: ["aws on Orca Core — ranked gnd went silent (78 s ago)"],
-          notes: ["2 channel(s) never see their ranked lead (heading_true→orca, heel→orca) — " +
-                  "the policy names a device that does not publish them"],
+          flags: ["AWS on Orca Core, gnd went silent (78 s ago)"],
+          notes: ["2 readings never come from the main sensor: heading (orca), heel (orca)"],
           checks: {
             policy_binds: { status: "ok", unresolvable: [], reason: "all 9 priority matchers bind" },
             lead_source: { status: "warn", unranked: [],
               went_silent: [{ channel: "aws", expected: "gnd", using: "Orca Core", age_s: 1.0, lead_age_s: 78.0 }],
               policy_unmet: [{ channel: "heading_true", expected: "orca", using: "GPS24xd-NMEA2000", age_s: 1.0 },
                              { channel: "heel", expected: "orca", using: "GPS24xd-NMEA2000", age_s: 1.0 }],
-              reason: "aws on Orca Core — ranked gnd went silent (78 s ago)",
-              note: "2 channel(s) never see their ranked lead (heading_true→orca, heel→orca) — " +
-                    "the policy names a device that does not publish them" },
+              reason: "AWS on Orca Core, gnd went silent (78 s ago)",
+              note: "2 readings never come from the main sensor: heading (orca), heel (orca)" },
             own_ship: { status: "ok", ais_excluded: ["n2k-socketcan.43"], ais_leading: [],
               synthetic: ["twd"], reason: "AIS filter excluding n2k-socketcan.43 from own-ship reads",
               note: "twd computed, not measured" },
@@ -980,7 +980,8 @@
   }
   function raceChart(hist, w, h) {
     if (!hist || hist.length < 2) return '<span class="dc-empty">collecting race data…</span>';
-    const padL = 30, padR = 6, padT = 6, padB = 16;
+    // #561: labels 16 units (.ax-lab.lg): >= 14 px down to the 820-wide detail (512 units in ~480 px)
+    const padL = 36, padR = 6, padT = 8, padB = 20;
     const t0 = hist[0].t, t1 = hist[hist.length - 1].t, span = (t1 - t0) || 1;
     const tws = hist.map((p) => p.tws);
     let lo = Math.min.apply(null, tws), hi = Math.max.apply(null, tws);
@@ -993,11 +994,13 @@
     for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
       const y = Y(v).toFixed(1);
       grid += '<line class="ax-grid" x1="' + padL + '" y1="' + y + '" x2="' + (w - padR) + '" y2="' + y + '"/>';
-      ylab += '<text class="ax-lab" x="' + (padL - 3) + '" y="' + (Y(v) + 3).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+      ylab += '<text class="ax-lab lg" x="' + (padL - 4) + '" y="' + (Y(v) + 5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
     }
     let xlab = "";
     [[t0, "−" + fmtDur(span)], [t0 + span / 2, "−" + fmtDur(span / 2)], [t1, "now"]].forEach(([t, lab]) => {
-      xlab += '<text class="ax-lab" x="' + X(t).toFixed(1) + '" y="' + (h - 3) + '" text-anchor="middle">' + lab + '</text>';
+      // the ends anchored inward so "now" and the first label are never cut at the chart's edge
+      const anchor = t === t0 ? "start" : t === t1 ? "end" : "middle";
+      xlab += '<text class="ax-lab lg" x="' + X(t).toFixed(1) + '" y="' + (h - 4) + '" text-anchor="' + anchor + '">' + lab + '</text>';
     });
     const pts = hist.map((p) => X(p.t).toFixed(1) + "," + Y(p.tws).toFixed(1)).join(" ");
     return '<svg class="rchart" viewBox="0 0 ' + w + ' ' + h + '" width="100%" preserveAspectRatio="xMidYMid meet">' +
@@ -1017,9 +1020,10 @@
     return arr;
   }
 
-  function rowsHtml(rows) {
+  /* `wrap`: a long label (a boat name, a plan option) takes a second line instead of being cut (#559) */
+  function rowsHtml(rows, wrap) {
     if (!rows) return "";
-    return '<div class="t-rows">' + rows.map((r) => {
+    return '<div class="t-rows' + (wrap ? " wrap" : "") + '">' + rows.map((r) => {
       if (r.sep) return '<div class="t-row rsub"><span class="rl">' + r.label + '</span></div>';
       const cls = r.hdr ? "t-row hdr" : r.emph ? "t-row emph" : "t-row";
       const lbl = '<span class="rl">' + (r.label != null ? r.label : "") + '</span>';
@@ -1061,7 +1065,8 @@
           (Math.abs(dD) >= 5 ? " · " + r0(Math.abs(dD)) + "° " + (dD > 0 ? "right" : "left") : " · steady dir");
       }
       const chart = twsTrendTile(App.src === "live" ? raceData() : null) || null;
-      return { status: st, value: arrowKts(nowS.twd, nowS.tws), sub: sub, chart: chart, rows: rows,
+      // #556: the direction in degrees on the face, not only the arrow (TWD is true)
+      return { status: st, value: arrowKts(nowS.twd, nowS.tws) + " " + windDir(nowS.twd), sub: sub, chart: chart, rows: rows,
         // the one place the arrow legend is explained (the forecast tile uses the same arrows)
         why: "Arrows point downwind (a north wind points down)." +
           (oldest ? " Wind " + (nowS.tws >= oldest.tws ? "built" : "eased") + " from " + r0(oldest.tws) + " to " + r0(nowS.tws) + " kts." : ""),
@@ -1197,12 +1202,19 @@
       const n = p.navigator;
       if (!n || !n.available || !n.next_mark) return NA(n && n.note ? n.note : "no active course");
       const m = n.next_mark, e = m.eta_min;
-      if (e == null) return NA("no ETA: not closing on the mark");
+      // #555: how far and which way, as well as when: "Windward · 2.4 nm · 215°T"
+      const dist = m.distance_nm == null ? null : (m.distance_nm < 10 ? r1(m.distance_nm) : r0(m.distance_nm)) + " nm";
+      const brg = m.bearing_deg == null ? null : Math.round(((m.bearing_deg % 360) + 360) % 360) % 360 + "°T";
+      const where = [m.name, dist, brg].filter(Boolean).join(" · ");
+      const away = dist ? " " + dist + (brg ? " away, bearing " + brg : " away") + "." : "";
+      // not closing: no ETA, but where the mark is still holds (#608)
+      if (e == null) return Object.assign(NA("no ETA: not closing on the mark"),
+        { sub: where + " · not closing", why: "No ETA: not closing on " + m.name + "." + away });
       const st = e < 2 ? "act" : e < 5 ? "watch" : "ok";
       // no-break space keeps "30 min" together when the value wraps in a narrow tile (#73)
       const txt = e >= 60 ? Math.floor(e / 60) + "h " + r0(e % 60) + "\u00a0min" : r0(e) + "\u00a0min";
-      return { status: st, value: txt, sub: m.name,
-        why: "~" + r0(e) + " min to " + m.name + " at current speed.",
+      return { status: st, value: txt, sub: where,
+        why: "~" + r0(e) + " min to " + m.name + " at current speed." + away,
         consider: e < 5 ? "Mark in ~" + r0(e) + " min. Prep the rounding." : "On schedule for the mark.",
         clears: st !== "ok" ? "after the rounding" : "—", based: ["ETA " + r0(e) + " min to " + m.name], conf: "engine" };
     },
@@ -1237,11 +1249,13 @@
       const sub = noRankSub(fl, ranked, meIdx, orank) || ((subBits.join(" · ") || "standings (est.)") + basisTag);
       // tight racing on either side = watch (informational — there is no safety state here)
       const near = [ahead, behind].some((b) => b && Math.abs(b.corrected_delta_s) <= 120);
-      const status = near ? "watch" : "ok";
+      // #559: a place number needs two ranked boats; alone, "1." would read as leading
+      const numbered = ranked.length >= 2;
       const rows = [{ hdr: true, cols: ["to fin", "± corrected"] }].concat(
         st.slice(0, 10).map((r) => ({
-          label: (r.rank != null ? r.rank + ". " : "—  ") + (r.our_division ? "◆ " : "") +
-                 boatName(r) + srcMark(r) + (r.source === "own" ? " (us)" : ""),
+          // #559: an unranked boat gets no "—" in front of its name: the name needs the room
+          label: (numbered && r.rank != null ? r.rank + ". " : "") + (r.our_division ? "◆ " : "") +
+                 esc2(fullBoatName(r)) + srcMark(r) + (r.source === "own" ? " (us)" : ""),   // whole name: the row wraps (#559)
           emph: r.source === "own" || r.our_division,
           cols: [r.dtf_nm != null ? r1(r.dtf_nm) + " nm" : "—",
                  r.source === "own" ? "—" : corrTxt(r)] })));
@@ -1261,6 +1275,8 @@
       const gapNote = (fl.gaps || []).find((g) => /no corrected gaps/.test(g)) || null;
       const noRank = meIdx < 0 || orank.overall == null;
       const alone = !noRank && ranked.length < 2;
+      // #559: no ranking (us unranked, or no other boat ranked) is unknown: grey, never OK (#46)
+      const status = noRank || alone ? "na" : near ? "watch" : "ok";
       const consider = noRank
         ? "Not ranked: " + (gapNote || "no corrected time for us") + "."
         : alone ? "No other boat ranked yet. No lead to call."
@@ -1268,7 +1284,7 @@
         ? "Close with " + boatName(Math.abs((ahead || {}).corrected_delta_s || 9e9) <= Math.abs((behind || {}).corrected_delta_s || 9e9) ? ahead : behind) + " on corrected. Cover at the crossings."
         : ahead ? "Chase " + boatName(ahead) + ". Stay ahead of " + (behind ? boatName(behind) : "the boats behind") + "."
         : "Leading on corrected. Cover, no flyers.";
-      return { status: status, value: value, sub: sub, rows: rows, why: why, consider: consider,
+      return { status: status, value: value, sub: sub, rows: rows, rowsWrap: true, why: why, consider: consider,
         clears: "—",
         based: [ranked.length + " of " + st.length + " boats ranked",
                 "AIS " + nAis + " · tracker " + nTrk + (nDr ? " · estimated " + nDr : "")].concat(fl.gaps || []), conf: "engine" };
@@ -1454,7 +1470,7 @@
       if (armed) bits.push(armed + " what-if" + (armed === 1 ? "" : "s") + " ready");
       if (synOff && act !== "off_script") bits.push("off plan");
       if (conf) bits.push(conf);
-      return { status: status, value: s.value || "—", sub: bits.join(" · "), rows: s.rows || [],
+      return { status: status, value: s.value || "—", sub: bits.join(" · "), rows: s.rows || [], rowsWrap: true,
         why: (s.why || "") + (s.settling ? (s.why ? " " : "") + settleTxt(s) : ""),
         consider: s.consider || "—", clears: s.clears || "—",
         based: s.based || [], conf: "engine" };
@@ -2831,7 +2847,7 @@
     el.innerHTML =
       '<div class="t-head"><span class="t-name">' + NAME[key] + '</span>' + flagHtml + (quiet ? "" : ageHtml) +
       '<span class="t-chip"><span class="t-icon">' + st.icon + '</span><span class="t-word">' + st.word + '</span></span></div>' +
-      valHtml + (t.chart ? t.chart : "") + (t.sub ? '<div class="t-sub">' + t.sub + '</div>' : "") + (t.chart ? "" : rowsHtml(t.rows)) +
+      valHtml + (t.chart ? t.chart : "") + (t.sub ? '<div class="t-sub">' + t.sub + '</div>' : "") + (t.chart ? "" : rowsHtml(t.rows, t.rowsWrap)) +
       (quiet ? ageHtml : "");
     el.addEventListener("click", () => openDetail(key));
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(key); } });
@@ -3091,6 +3107,11 @@
   function provValue(k, v, unit) {
     if (v == null || typeof v !== "number" || !isFinite(v)) return v == null ? "—" : esc2(v);
     if (k === "lat" || k === "lon") return fmtLatLon(k, v);
+    // #556: a wind angle reads as the side it is on, "36° port", never "-36°" (+ = starboard)
+    if (k === "twa" || k === "awa") {
+      const a = Math.round(((v % 360) + 540) % 360 - 180);
+      return Math.abs(a) + "°" + (a === 0 || Math.abs(a) === 180 ? "" : a < 0 ? " port" : " stbd");
+    }
     const u = unit === "kn" ? "kts" : (unit || "");
     const dp = u === "V" ? 2 : u === "°" ? 0 : 1;
     return v.toFixed(dp) + (u ? (u.charAt(0) === "°" ? "" : " ") + esc2(u) : "") + (u === "°" && DIR_REF[k] ? DIR_REF[k] : "");
@@ -3130,8 +3151,9 @@
       out += '<div class="t-row' + (e.fell_back ? " emph" : "") + '">' +
         '<span class="rl">' + (PROV_LABEL[k] || CH_LABEL[k] || k) + '</span>' +
         '<span class="rc">' + provValue(k, e.value, e.unit) + '</span>' +
-        '<span class="rc">' + esc2(e.device || e.source || "?") +
-        (e.rank ? " #" + e.rank : "") + marks + '</span>' +
+        // #561: the sensor name wraps rather than being cut, and its marks (⚑ backup) stay on screen
+        '<span class="rc prov-sen">' + esc2(e.device || e.source || "?") +
+        (e.rank ? " #" + e.rank : "") + (marks ? '<span class="prov-mk">' + marks + "</span>" : "") + '</span>' +
         '<span class="rc' + (rawDead(App.cond, [k]) != null ? " age-dead" : "") + '">' +
         provAge(e) + '</span></div>';
     }
@@ -3313,7 +3335,7 @@
     } else if (key === "playbook") {
       // the full strategy stack lives here now (synthesis → selector → track → drift → plays →
       // re-route), followed by the variant-agreement rows
-      g.innerHTML = strategyStackHtml() + (t.rows ? rowsHtml(t.rows) : "");
+      g.innerHTML = strategyStackHtml() + (t.rows ? rowsHtml(t.rows, t.rowsWrap) : "");
     } else if (key === "charge") {
       // CREW: the ENERGY section (score + level + gauge, always shown), then the watch panel
       // (schedule + live quick edits), then the fatigue component bars
@@ -3350,7 +3372,7 @@
       g.innerHTML = '<div class="dc-foot">' + stripTags(t.value || "—") +
         (t.sub ? " · " + t.sub : "") + '</div>' + courseMapHtml();
     } else if (t.rows) {
-      g.innerHTML = (t.value ? '<div class="dc-foot">' + t.value + (t.sub ? " · " + t.sub : "") + '</div>' : "") + rowsHtml(t.rows);
+      g.innerHTML = (t.value ? '<div class="dc-foot">' + t.value + (t.sub ? " · " + t.sub : "") + '</div>' : "") + rowsHtml(t.rows, t.rowsWrap);   // long names wrap here too (#559)
     } else if (t.components) {
       let bars = '<div class="bars">';
       for (const lbl of Object.keys(t.components)) {
@@ -3682,7 +3704,7 @@
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
       tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, courseMatches: courseMatches,
       checkCourse: checkCourse, fetchTrack: fetchTrack, planOnCourse: planOnCourse, fetchChartData: fetchChartData, courseSig: courseSig, setChartView: setChartView, fetchReroute: fetchReroute,
-      provenanceTableHtml: provenanceTableHtml, provValue: provValue, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
+      provenanceTableHtml: provenanceTableHtml, populateDetail: populateDetail, SCENARIOS: SCENARIOS, provValue: provValue, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, fetchPower: fetchPower, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,
       rerouteView: rerouteView, resolveTheme: resolveTheme, sunElevation: sunElevation,
