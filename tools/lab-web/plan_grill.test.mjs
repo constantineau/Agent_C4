@@ -352,3 +352,10 @@ test("Add item on a filtered checklist switches back to All so the blank item sh
   const ra = src.slice(src.indexOf("function reqAdd()"), src.indexOf("function reqRemove("));
   assert.match(ra, /Lab\.rulesFilter = "all"/);
 });
+
+test("Approve with unsaved edits saves first, so the warning count is current (Codex #613)", () => {
+  const src = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "app.js"), "utf8");
+  const da = src.slice(src.indexOf("async function detailApprove("), src.indexOf("async function approveOk("));
+  const iSave = da.indexOf("editDirty() && !(await detailSave(true))"), iAsk = da.indexOf("await approveOk()");
+  assert.ok(iSave > 0 && iAsk > iSave, "save (fresh warnings) before the confirm");
+});

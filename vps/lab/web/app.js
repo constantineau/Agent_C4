@@ -1245,6 +1245,9 @@ async function detailSave(silent) {
 }
 async function detailApprove(approved) {
   const setMsg = (t) => { const m = document.getElementById("detailMsg"); if (m) m.textContent = t; };
+  // unsaved edits: save them first, so the warning count asked about is this definition's,
+  // not the last check's (Codex #613); approve then persists exactly what was checked
+  if (approved && editDirty() && !(await detailSave(true))) return;
   if (approved && !(await approveOk())) return;
   const sent = JSON.parse(JSON.stringify(Lab.editDef)), ed = Lab.editDef;
   try {
