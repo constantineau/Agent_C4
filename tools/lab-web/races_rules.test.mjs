@@ -174,7 +174,8 @@ test("long header, method and mark name fields don't clip (G44)", () => {
   assert.match(grab("detailHead"), /"organizer", "wide"/);
   assert.match(grab("paintRules"), /"Single-Number ToT", "wide"/);
   const card = grab("courseEditCard");
-  assert.ok(!card.includes('style="width:140px"') && card.includes("size=") && card.includes("width:auto"));   // .marktable .cin sets 100px
+  assert.ok(!card.includes('style="width:140px"') && card.includes("mk-name"));   // .marktable .cin sets 118px
+  assert.match(css, /\.marktable \.cin\.mk-name \{ width: 100%; min-width: 140px;/);   // the name takes the room left (#578)
 });
 
 test("watch-plan date boxes use the dark field style (G93)", () => {
