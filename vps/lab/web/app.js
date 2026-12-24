@@ -95,7 +95,7 @@ const MODEL_PLAIN = { gfs: "US global", hrrr: "US detail, 48 h", rrfs: "US detai
 const modelPlain = (k) => MODEL_PLAIN[String(k || "").toLowerCase()] || "";
 // Plain meanings for the short names the Lab shows, for explain.js qterms (#569, tap to explain).
 const TERM_NOTES = {
-  GPH: "General Purpose Handicap: seconds the boat takes per mile. Lower is faster.",
+  GPH: "General Purpose Handicap: the boat's rating, in seconds per mile. A handicap, not its speed today. Lower is faster.",
   ToT: "Time on Time: sailed time × this number = corrected time.",
   MMSI: "The boat's radio ID. Used to find it on AIS.",
   ORC: "Handicap read from ORC.",
