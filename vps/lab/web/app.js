@@ -131,9 +131,22 @@ function pickRace(list, own) {
   const has = (id) => !!id && (list || []).some((r) => r.race_id === id);
   let saved = null;
   try { saved = localStorage.getItem(RACE_KEY); } catch (e) { saved = null; }
-  const id = [Lab.sel, saved, own].find(has) || ((list || [])[0] || {}).race_id || null;
+  const id = [Lab.sel, saved, own].find(has) || defaultRace(list);
   if (id && id !== Lab.sel) rememberRace(id);
   return id;
+}
+// With nothing picked yet: the next race that isn't over (the soonest start from a week ago on, so
+// one under way still counts), else the latest one, else the first. Not just the list's first,
+// which picked last year's finished race over the one being prepared (#624).
+function defaultRace(list, now = Date.now()) {
+  const rs = (list || []).filter((r) => r && r.race_id);
+  if (!rs.length) return null;
+  const day = (r) => { const t = Date.parse(String(r.start_date || "").slice(0, 10) + "T12:00:00Z"); return Number.isFinite(t) ? t : null; };
+  const dated = rs.filter((r) => day(r) != null);
+  const live = dated.filter((r) => day(r) >= now - 7 * 86400e3).sort((a, b) => day(a) - day(b));
+  if (live.length) return live[0].race_id;
+  if (dated.length) return dated.sort((a, b) => day(b) - day(a))[0].race_id;
+  return rs[0].race_id;
 }
 /* Show / Hide the typed password (#106 G99): easy to mistype on an iPad keyboard. */
 function pwToggle() {
