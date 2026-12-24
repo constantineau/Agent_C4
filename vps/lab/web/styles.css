@@ -104,6 +104,8 @@ input, select, textarea { font-family: var(--font-body); }
 :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=button]):not([type=submit]),
   textarea, select) { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 6px; font-size: var(--fs-sm); }
+/* placeholders in the theme's grey, not the browser's faint one (#573: 4.5:1 on the field) */
+::placeholder { color: var(--muted); opacity: 1; }
 .ein:focus, input:focus, select:focus, textarea:focus { outline: none; border-color: var(--cyan);
   box-shadow: 0 0 0 1px var(--cyan); }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
@@ -589,6 +591,10 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
   background: var(--panel2); border-radius: 0 6px 6px 0; color: var(--muted); font-size: var(--fs-sm);
   font-weight: 400; line-height: 1.45; text-transform: none; letter-spacing: normal; max-width: 70ch; }
 .qh-txt[hidden] { display: none; }
+/* explain.js qterms: one term per line, the term in the text colour (#569) */
+.qh-terms .qh-term { display: block; }
+.qh-terms .qh-term + .qh-term { margin-top: 4px; }
+.qh-terms b { color: var(--ink); font-weight: 600; }
 
 /* forecast plume (Deploy tab) — classes drawn by the console's plume.js */
 .lab-plume { --m-gfs:#4d9bff; --m-rrfs:#ff8a3d; --m-hrrr:#ff5fb4; --m-ecmwf:#3ecf8e;
@@ -774,6 +780,8 @@ table.rs-table tr.on td { background: var(--panel2); font-weight: 600; }
 .chart { position: relative; background: var(--bg); overflow: hidden; }
 .chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   padding: 24px; text-align: center; color: var(--muted); }
+/* the message is one inline run (shell.js paintEmpty wraps it), so "yet. Find" keeps its space (#573) */
+.chart-empty a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .chart .chart-map { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border: 0; border-radius: 0;
   visibility: hidden; z-index: 1; }
 .chart .chart-map.on { visibility: visible; z-index: 2; }
@@ -953,3 +961,30 @@ table.mon-tbl td:not(:first-child) { white-space: nowrap; }
   body.ct-has-layers .chart-stage { height: 45vh; min-height: 280px; }
 }
 /* end chart tools (#388) */
+/* #563: a tab with nothing to map (shell.js NO_CHART) folds the chart away; the pane takes the
+   whole width, its content capped so lines stay readable. */
+body[data-chart="off"] .chart, body[data-chart="off"] #paneWide { display: none; }
+@media (min-width: 900px) {
+  body[data-chart="off"] .pane, body[data-chart="off"] .pane.wide { width: 100%; flex: 1; border-left: 0; }
+}
+body[data-chart="off"] .pane main { max-width: 1200px; margin: 0 auto; }
+/* #566 iPad upright: the race name gets the whole first row (C4 · race · settings), so it isn't
+   cut to "2026 Bayview M"; Plan · Route · Race · Review and the Boat picker share the second. */
+@media (max-width: 899px) {
+  .topbar-gap { display: none; }
+  .race-pick { order: 1; flex: 1 1 calc(100% - 140px); max-width: none; }
+  .gear { order: 2; }
+  .modes { order: 3; }
+  .boat-pick { order: 4; flex: 1 1 auto; }
+  .boat-pick select { flex: 1; max-width: none; }
+}
+/* #563 Polar: the whole half circle (0° to 180°) fits on screen; with room, the controls and the
+   legend sit beside it, so the plot starts under the heading and nothing is below the fold */
+.pol-svg { display: block; aspect-ratio: 350 / 600; height: auto; width: min(100%, 440px, 70vh * 350 / 600);
+  width: min(100%, 440px, max(190px, (100dvh - 340px) * 350 / 600)); }
+@container pane (min-width: 720px) {
+  .pol-fig { display: grid; grid-template-columns: auto minmax(240px, 1fr); grid-template-areas: "plot ctl" "plot key";
+    grid-template-rows: auto 1fr; column-gap: var(--sp-20); align-items: start; }
+  .pol-ctl { grid-area: ctl; } .pol-key { grid-area: key; }
+  .pol-plot { grid-area: plot; width: min(440px, 70vh * 350 / 600); width: min(440px, max(190px, (100dvh - 340px) * 350 / 600)); }
+}

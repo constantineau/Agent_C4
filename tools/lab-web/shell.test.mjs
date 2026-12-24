@@ -106,6 +106,23 @@ test("the chart shows the Monitor map in Race, the route map elsewhere", () => {
   for (const m of ["plan", "route", "review", "boat", "races"]) assert.equal(S.chartFor(m), "optMap");
 });
 
+test("#563 tabs with nothing to map fold the chart away; map tabs keep it", () => {
+  const S = shell();
+  for (const sec of ["rules", "fleet", "router", "boat", "polar", "sailchart", "learnings"])
+    assert.equal(S.chartOff(sec), true, sec + " folds the chart");
+  for (const sec of ["course", "venue", "gameplan", "deploy", "monitor", "debrief", "races"])
+    assert.equal(S.chartOff(sec), false, sec + " keeps the chart");
+  const css = read("styles.css"), sh = read("shell.js");
+  assert.match(css, /body\[data-chart="off"\] \.chart, body\[data-chart="off"\] #paneWide \{ display: none; \}/);
+  assert.match(css, /body\[data-chart="off"\] \.pane, body\[data-chart="off"\] \.pane\.wide \{ width: 100%/);
+  assert.match(sh, /let show = chartOff\(S\.sec\) \? null : chartFor\(mode\);/, "a folded chart draws no map into a hidden box");
+  assert.match(sh, /if \(off !== wasOff\) resized\(\);/, "the maps re-measure when the chart comes back");
+});
+
+test("#573 the empty chart's message is one inline run, so 'yet. Find' keeps its space", () => {
+  assert.match(read("shell.js"), /empty\.innerHTML = "<span>" \+ html \+ "<\/span>";/);
+});
+
 test("pane width: map companions start narrow, the button's pick wins", () => {
   const S = shell();
   assert.equal(S.paneWide("gameplan", {}), false);
@@ -176,6 +193,33 @@ test("the race picker: the races, then All races and New race (also with no race
   await e.S.loadRaces();
   assert.equal(e.els.shellRace.hidden, false, "shown with no race, so New race is reachable");
   assert.match(e.els.shellRace.innerHTML, /No race yet.*\+ New race/s);
+});
+
+test("#566 the race picker is never a blank box: no race picked yet takes the remembered one", async () => {
+  const races = [{ race_id: "a", name: "Race A" }, { race_id: "b", name: "Race B" }];
+  const p = page(races, []);
+  p.ctx.Lab.sel = null;                                     // a Boat page: no tab picked a race
+  p.ctx.window = { pickRace: (list) => { p.ctx.Lab.sel = list[1].race_id; p.ctx.picked = true; p.S.raceChanged(p.ctx.Lab.sel); } };
+  await p.S.loadRaces();
+  assert.ok(p.ctx.picked, "app.js pickRace chose the race (remembered, else first)");
+  assert.match(p.els.shellRace.innerHTML, /value="b" selected>Race B/);
+  assert.equal(p.els.shellRace.title, "Race B", "the whole name, if the box cuts it");
+
+  const q = page(races, []);
+  q.ctx.Lab.sel = "gone";                                   // a race the list doesn't have (yet)
+  await q.S.loadRaces();
+  assert.match(q.els.shellRace.innerHTML, /^<option value="" disabled>Pick a race<\/option>/);
+  assert.equal(q.els.shellRace.selectedIndex, 0);
+  assert.equal(q.S.pickerHead(0, false), '<option value="" disabled>No race yet</option>');
+  assert.equal(q.S.pickerHead(2, true), "");
+});
+
+test("#566 iPad upright: the race picker gets the first row of the top bar", () => {
+  const css = read("styles.css");
+  const m = css.match(/@media \(max-width: 899px\) \{\s*\.topbar-gap \{ display: none; \}([\s\S]*?)\n\}/);
+  assert.ok(m, "the upright top bar rule");
+  assert.match(m[1], /\.race-pick \{ order: 1; flex: 1 1 calc\(100% - 140px\); max-width: none; \}/);
+  assert.match(m[1], /\.modes \{ order: 3; \}/);
 });
 
 test("the Boat picker: the boats and New boat; a pick opens Profile & limits", async () => {
