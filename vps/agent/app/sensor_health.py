@@ -150,6 +150,16 @@ BOAT_ID = _require_setting("BOAT_ID")   # no default: another boat must never wr
 SYNTHETIC_HINTS = ("derived", "signalk", "n2k-socketcan.100", "virtual")
 
 
+
+# Plain names for the channel keys, for text the crew reads (#561). Matches the console's labels.
+CHANNEL_NAME = {
+    "tws": "TWS", "twd": "TWD", "twa": "TWA", "aws": "AWS", "awa": "AWA", "stw": "STW",
+    "sog": "SOG", "cog": "COG", "lat": "position", "lon": "position", "heel": "heel",
+    "pitch": "pitch", "heading_true": "heading", "heading_mag": "magnetic heading",
+    "rate_of_turn": "rate of turn", "depth": "depth", "water_temp": "water temp",
+    "rudder_angle": "rudder", "bank_voltage": "battery",
+}
+
 def _wrap180(deg):
     return (deg + 540.0) % 360.0 - 180.0
 
@@ -447,6 +457,9 @@ def assess_provenance(channels, ais_excluded=(), boat_id=None):
         if not entry["measured"]:
             synthetic.append(ch)
 
+    def name(ch):
+        return CHANNEL_NAME.get(ch, ch.replace("_", " "))
+
     n_pref = len(source_policy.all_matchers())
     checks = {
         "policy_binds": {
@@ -463,7 +476,7 @@ def assess_provenance(channels, ais_excluded=(), boat_id=None):
         "lead_source": {
             "status": "warn" if went_silent else "ok",
             "went_silent": went_silent, "policy_unmet": unmet, "unranked": unranked,
-            "reason": (", ".join(f"{f['channel']} on {f['using'] or '?'}, "
+            "reason": (", ".join(f"{name(f['channel'])} on {f['using'] or '?'}, "
                                  f"{f['expected']} went silent"
                                  + (f" ({f['lead_age_s']:.0f} s ago)"
                                     if f.get("lead_age_s") is not None else "")
@@ -474,9 +487,12 @@ def assess_provenance(channels, ais_excluded=(), boat_id=None):
                           if unranked else "")),
             # A standing configuration fact, not an in-race alarm: it will be true on every poll
             # of every race until someone turns the Orca's attitude sharing on.
-            "note": (f"{len(unmet)} channel(s) never get their main sensor ("
-                     + ", ".join(f"{f['channel']}→{f['expected']}" for f in unmet)
-                     + ")"
+            # Plain names on the iPad (#561): "... from the main sensor: heel (orca)", not
+            # "heel→orca" with raw channel keys.
+            "note": (("1 reading never comes" if len(unmet) == 1
+                      else f"{len(unmet)} readings never come")
+                     + " from the main sensor: "
+                     + ", ".join(f"{name(f['channel'])} ({f['expected']})" for f in unmet)
                      if unmet else None),
         },
         "own_ship": {
