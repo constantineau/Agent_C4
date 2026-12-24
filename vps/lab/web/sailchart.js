@@ -3,8 +3,8 @@
    the playbook freezes it and the Deploy push carries it aboard. Server: app/sailchart.py; shapes
    and their rules: shared/sail_chart.py.
 
-   Mouse: click a sail to select it, drag its points, double-click an edge to add a point, click a
-   point then Remove point (or Delete). Ctrl/Cmd+Z undoes. The pure helpers (sc*) are tested in
+   Finger, pen or mouse (pointer events): tap a sail to select it, drag its points, double-tap an
+   edge or use Add point to add one, tap a point then Remove point (or Delete). Ctrl/Cmd+Z undoes. The pure helpers (sc*) are tested in
    tools/lab-web/sail_chart.test.mjs. */
 
 const SCD = { W: 760, H: 520, A0: 30, A1: 180, T0: 0, T1: 40 };
@@ -81,6 +81,25 @@ function scInsertPoint(poly, a, t, max = 40) {
   const out = poly.map((p) => p.slice());
   out.splice(i + 1, 0, [scR(a), scR(t)]);
   return { poly: out, index: i + 1 };
+}
+// "Add point" (no double-click on an iPad): the middle of the edge after point i, or of the
+// longest edge when no point is picked.
+function scAddMidpoint(poly, i, max = 40) {
+  if (poly.length >= max || poly.length < 2) return null;
+  let k = i;
+  if (k == null || k < 0 || k >= poly.length) {
+    k = 0;
+    let best = -1;
+    poly.forEach((p, j) => {
+      const q = poly[(j + 1) % poly.length], d = Math.hypot(q[0] - p[0], (q[1] - p[1]) * 4);   // 1 kn ~ 4 deg on this chart
+      if (d > best) { best = d; k = j; }
+    });
+  }
+  const p = poly[k], q = poly[(k + 1) % poly.length];
+  const out = poly.map((x) => x.slice());
+  // the true middle, not snapped to 0.5: a snapped middle can sit off a short slanted edge
+  out.splice(k + 1, 0, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+  return { poly: out, index: k + 1 };
 }
 function scRemovePoint(poly, i, min = 3) {
   if (poly.length <= min || i < 0 || i >= poly.length) return null;
@@ -265,19 +284,19 @@ function scPaint() {
     </div>
     ${SCs.msg ? `<div class="sc-msg">${esc(SCs.msg)}</div>` : ""}
     ${scImportPanel()}
-    <div class="sc-cols">
+    <div class="sc-wrap"><div class="sc-cols">
       <div class="card sc-sails">${scSailList()}</div>
       <div class="card sc-chartcard">
         <div class="sc-chips">
           <button class="pill sc-chip ${SCs.ov.targets ? "on" : ""}" onclick="scToggle('targets')" title="The best angle to sail upwind and downwind, from the polar">Target angles</button>
           <button class="pill sc-chip ${SCs.ov.log ? "on" : ""}" onclick="scToggle('log')">Our sailing</button>
           <span class="sc-grow"></span>
-          <span class="t-sm muted">Drag a point. Double-click an edge to add one.</span>
+          <span class="t-sm muted">Drag a point. Double-tap an edge, or use Add point, to add one.</span>
         </div>
         <div id="scChart"></div>
       </div>
       <div class="sc-side">${scSidePanel()}</div>
-    </div>
+    </div></div>
     <div id="scLearn" class="card sc-learn"></div>
   </div>`;
   scPaintChart();
@@ -322,6 +341,7 @@ function scSidePanel() {
       <div class="mt-10 t-sm">${ov.length ? `Overlaps ${esc(ov.join(", "))}. Either sail is fine there.` : "No overlaps."}</div>
       <table class="legs sc-pts"><thead><tr><th>#</th><th>TWA°</th><th>kn</th></tr></thead><tbody>${pts}</tbody></table>
       <div class="sc-row">
+        <button class="mini" onclick="scAddPt()" ${s.polygon.length >= scMax() ? "disabled" : ""}>Add point</button>
         <button class="mini" onclick="scRemovePt()" ${SCs.selPt == null || s.polygon.length <= 3 ? "disabled" : ""}>Remove point</button>
         <button class="mini" onclick="scRemoveSail()">Remove sail</button>
       </div>
@@ -359,8 +379,10 @@ function scPaintChart() {
     return `<text x="${scX(cx)}" y="${scY(cy)}" class="sc-name" text-anchor="middle">${esc(s.name)}</text>`;
   }).join("");
   const tg = (SCs.data || {}).targets;
-  const tgt = SCs.ov.targets && tg ? ["up", "down"].map((k) => (tg[k] || []).length > 1
-    ? `<polyline points="${scPts((tg[k] || []).filter(([a, t]) => t <= SCD.T1))}" fill="none" class="sc-tgt"/>` : "").join("") : "";
+  const tgt = SCs.ov.targets && tg ? ["up", "down"].map((k) => {
+    const pts = (tg[k] || []).filter(([a, t]) => t <= SCD.T1);       // only what fits the chart
+    return pts.length > 1 ? `<polyline points="${scPts(pts)}" fill="none" class="sc-tgt"/>` : "";
+  }).join("") : "";
   const colors = Object.fromEntries(SCs.work.sails.map((s) => [s.name, s.color]));
   // one dot per steady stretch once "From our sailing" has looked (sailchart_learn.js), else the log
   const logPts = (typeof sclDots === "function" && sclDots()) || SCs.log;
@@ -370,16 +392,35 @@ function scPaintChart() {
   const s = scSail();
   const edges = s ? s.polygon.map((p, i) => {
     const q = s.polygon[(i + 1) % s.polygon.length];
-    return `<line x1="${scX(p[0])}" y1="${scY(p[1])}" x2="${scX(q[0])}" y2="${scY(q[1])}" class="sc-edge" ondblclick="scEdgeDbl(event)"/>`;
+    return `<line x1="${scX(p[0])}" y1="${scY(p[1])}" x2="${scX(q[0])}" y2="${scY(q[1])}" class="sc-edge" onpointerup="scEdgeTap(event)"/>`;
   }).join("") : "";
-  const handles = s ? s.polygon.map(([a, t], i) => `<circle cx="${scX(a)}" cy="${scY(t)}" r="${i === SCs.selPt ? 8 : 6}" class="sc-h ${i === SCs.selPt ? "sel" : ""}" onmousedown="scDragStart(event,${i})"/>`).join("") : "";
+  const handles = s ? s.polygon.map(([a, t], i) => `<circle cx="${scX(a)}" cy="${scY(t)}" r="${i === SCs.selPt ? 8 : 6}" class="sc-h ${i === SCs.selPt ? "sel" : ""}"/>` +
+    `<circle cx="${scX(a)}" cy="${scY(t)}" r="22" class="sc-hit" onpointerdown="scDragStart(event,${i})"/>`).join("") : "";
   const logNote = SCs.ov.log && SCs.log && !SCs.log.length ? '<div class="t-sm muted">No logged sailing for this boat yet.</div>' : "";
+  const legend = scLegendHtml(!!tgt, dots ? (logPts === SCs.log ? "log" : "stretch") : "", SCs.work.sails);
   el.innerHTML = `<svg id="scSvg" class="sc-svg" viewBox="-40 -10 ${W + 56} ${H + 48}" preserveAspectRatio="xMidYMid meet">
       <rect x="0" y="0" width="${W}" height="${H}" class="sc-bg"/>${grid.join("")}
       ${shapes}${labels}${tgt}${learn}${dots}${edges}${handles}
       <text x="${W / 2}" y="${H + 36}" class="sc-lab" text-anchor="middle">True wind angle (°)</text>
       <text x="-32" y="${H / 2}" class="sc-lab" text-anchor="middle" transform="rotate(-90 -32 ${H / 2})">True wind (kn)</text>
-    </svg>${logNote}`;
+    </svg>${legend}${logNote}`;
+}
+// What the dashed lines and the dots mean, under the chart. Only what's on screen gets a line.
+// dots: "log" = one per logged reading, "stretch" = one per steady stretch ("From our sailing").
+function scLegendHtml(targets, dots, sails) {
+  const rows = [];
+  if (targets) rows.push(`<span class="sc-leg"><svg width="28" height="10" aria-hidden="true"><line x1="1" y1="5" x2="27" y2="5" class="sc-tgt"/></svg>
+    Target angles: the polar's best angle upwind and downwind at each wind speed</span>`);
+  if (dots) {
+    // a few sail colours, then the grey "unknown sail" dot; the Sails list is the colour key
+    const cols = [...(sails || []).slice(0, 3).map((x) => x.color), "#8899a6"];
+    const swatch = `<svg width="${12 * cols.length + 2}" height="12" aria-hidden="true">${cols
+      .map((c, i) => `<circle cx="${7 + i * 12}" cy="6" r="4.5" fill="${esc(c)}" class="sc-dot"/>`).join("")}</svg>`;
+    rows.push(`<span class="sc-leg">${swatch} Our sailing: ${dots === "stretch"
+      ? "one dot per steady stretch, bigger = longer"
+      : "one dot per sampled reading"}, in the colour of the sail that was up (colours as in Sails). Grey = no sail logged, or one not on this chart.</span>`);
+  }
+  return rows.length ? `<div class="t-sm muted sc-legend">${rows.join("")}</div>` : "";
 }
 function scSvgPoint(ev) {
   const svg = document.getElementById("scSvg");
@@ -408,8 +449,15 @@ function scRemovePt() {
   if (!out) return;
   scPush(SCs); s.polygon = out; SCs.selPt = null; scChanged();
 }
+function scAddPt() {
+  const s = scSail(); if (!s) return;
+  const r = scAddMidpoint(s.polygon, SCs.selPt, scMax());
+  if (!r) { SCs.msg = `A shape has at most ${scMax()} points.`; return scPaint(); }
+  scPush(SCs); s.polygon = r.poly; SCs.selPt = r.index; scChanged();
+}
 function scRemoveSail() {
   if (!SCs.sel) return;
+  if (typeof confirm === "function" && !confirm(`Remove ${SCs.sel} from the chart? Undo brings it back.`)) return;
   scPush(SCs); SCs.work.sails = SCs.work.sails.filter((s) => s.name !== SCs.sel);
   SCs.sel = (SCs.work.sails[0] || {}).name || null; SCs.selPt = null; scChanged();
 }
@@ -420,6 +468,14 @@ function scAddSail(name) {
   SCs.work.sails.push({ name, color: pal[SCs.work.sails.length % pal.length], polygon: scNewShape() });
   SCs.sel = name; SCs.selPt = null; scChanged();
 }
+// Two taps (or clicks) on the same edge within 400 ms add a point there. dblclick doesn't
+// fire for a finger on iPad Safari, so the double is counted here for mouse and touch alike.
+function scEdgeTap(ev) {
+  const now = Date.now(), last = SCs.edgeTap;
+  const near = last && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 30;
+  if (last && now - last.t < 400 && near) { SCs.edgeTap = null; return scEdgeDbl(ev); }
+  SCs.edgeTap = { t: now, x: ev.clientX, y: ev.clientY };
+}
 function scEdgeDbl(ev) {
   const s = scSail(); if (!s) return;
   const [a, t] = scSvgPoint(ev);
@@ -427,20 +483,32 @@ function scEdgeDbl(ev) {
   if (!r) { SCs.msg = `A shape has at most ${scMax()} points.`; return scPaint(); }
   scPush(SCs); s.polygon = r.poly; SCs.selPt = r.index; scChanged();
 }
+// Pointer events, so a finger, a pen and a mouse all drag. A tap that moves under 6 px only picks
+// the point (a finger always jitters a little).
 function scDragStart(ev, i) {
   ev.preventDefault(); ev.stopPropagation();
-  SCs.drag = { i, before: JSON.stringify(SCs.work), moved: false };
+  // keep the finger's offset from the point, so a grab near the ring's edge doesn't make it jump
+  const s0 = scSail(), at = scSvgPoint(ev), p0 = s0 ? s0.polygon[i] : at;
+  SCs.drag = { i, before: JSON.stringify(SCs.work), moved: false, x: ev.clientX, y: ev.clientY, id: ev.pointerId,
+    da: p0[0] - at[0], dt: p0[1] - at[1] };
   SCs.selPt = i;
   const move = (e) => {
-    const s = scSail(); if (!s || !SCs.drag) return;
-    s.polygon[SCs.drag.i] = scSvgPoint(e); SCs.drag.moved = true; scPaintChart();
+    const s = scSail(), dr = SCs.drag; if (!s || !dr || (dr.id != null && e.pointerId !== dr.id)) return;
+    if (!dr.moved && Math.hypot(e.clientX - dr.x, e.clientY - dr.y) < 6) return;
+    e.preventDefault();
+    const [a, t] = scSvgPoint(e);
+    s.polygon[dr.i] = [scR(Math.max(0, Math.min(180, a + dr.da))), scR(Math.max(0, Math.min(60, t + dr.dt)))];
+    dr.moved = true; scPaintChart();
   };
-  const up = () => {
-    window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-    const dr = SCs.drag; SCs.drag = null;
+  const up = (e) => {
+    const dr = SCs.drag; if (dr && dr.id != null && e && e.pointerId != null && e.pointerId !== dr.id) return;
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    SCs.drag = null;
     if (dr && dr.moved) { SCs.undo.push(dr.before); scChanged(); } else { scPaintChart(); scSideRepaint(); }
   };
-  window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  window.addEventListener("pointermove", move, { passive: false });
+  window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   scPaintChart();
 }
 // Ctrl/Cmd+Z undoes; Delete removes the selected point (not while typing in a field)

@@ -46,6 +46,6 @@ test("the Lab loads it before app.js, and the issue's terms are explained on tap
   assert.match(app, /Fleet positions .*\$\{termsHelp\("SOG", "COG °T", "DTF"\)\}/, "Monitor: fleet positions");
   assert.match(app, /Sails: \$\{inv\} \$\{termsHelp\("Sail codes"\)\}/, "Sail settings: sail codes");
   assert.match(app, /\["TWS", TERM_NOTES\.TWS\], \["TWA", TERM_NOTES\.TWA\]/, "Polar: TWS and TWA");
-  assert.match(app, /\$\{termsHelp\("SER"\)\}/, "Rules: SER");
+  assert.match(app, /\$\{termsHelp\("SER"\)\}|qhelp\("Short names in the race papers:[^"]*SER = /, "Rules: SER (its own ⓘ or the race-papers note)");
   assert.match(read("reverselines.js") + app, /ReverseLines\.optionHtml\(\) \+ qhelp\(ReverseLines\.HELP\)/, "Find route: Reverse lines");
 });

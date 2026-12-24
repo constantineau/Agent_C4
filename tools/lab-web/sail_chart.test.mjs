@@ -16,7 +16,7 @@ function lab() {
   vm.createContext(ctx);
   vm.runInContext(src + `\nthis.__f = { SCD, scX, scY, scFromXY, scInside, scSailsAt, scRanges,
     scOverlaps, scNearestEdge, scInsertPoint, scRemovePoint, scPush, scUndo, scLockState, scLogDots,
-    scFold, scRouteLines, scRouteNote, scVsPolarHtml };`, ctx);
+    scFold, scRouteLines, scRouteNote, scVsPolarHtml, scLegendHtml, scAddMidpoint };`, ctx);
   return ctx.__f;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -162,4 +162,58 @@ test("the Chart vs polar card: last route, worst cells, counts", () => {
     unsailable: [{ text: "Chart's A3 has no polar speed at 8 kn / 40°. Flew J1." }] }, null);
   assert.match(bad, /Chart's A3 has no polar speed at 8 kn \/ 40°\. Flew J1\./);
   assert.doesNotMatch(bad, /everywhere/);
+});
+
+test("legend explains the dashed target lines and the dots, only when shown", () => {
+  const f = lab();
+  const sails = [{ name: "J1", color: "#1f77b4" }, { name: "A2", color: "#d62728" }];
+  assert.equal(f.scLegendHtml(false, "", sails), "", "nothing on screen, no legend");
+  const t = f.scLegendHtml(true, "", sails);
+  assert.match(t, /Target angles: the polar's best angle upwind and downwind/);
+  assert.doesNotMatch(t, /Our sailing/);
+  const log = f.scLegendHtml(false, "log", sails);
+  assert.match(log, /one dot per sampled reading, in the colour of the sail that was up \(colours as in Sails\)/);
+  assert.match(log, /fill="#1f77b4"/);
+  assert.match(log, /Grey = no sail logged/);
+  assert.match(f.scLegendHtml(true, "stretch", sails), /one dot per steady stretch, bigger = longer/);
+  assert.match(f.scLegendHtml(false, "log", []), /fill="#8899a6"/, "no sails: a grey dot");
+});
+
+test("Add point: the middle of the edge after the picked point, else of the longest edge", () => {
+  const f = lab();
+  const poly = [[30, 0], [30, 10], [90, 10], [90, 0]];
+  const r = f.scAddMidpoint(poly, 1);
+  assert.deepEqual(plain(r.poly), [[30, 0], [30, 10], [60, 10], [90, 10], [90, 0]]);
+  assert.equal(r.index, 2);
+  // wraps from the last point back to the first
+  assert.deepEqual(plain(f.scAddMidpoint(poly, 3).poly)[4], [60, 0]);
+  // nothing picked: the longest edge (the 60 deg top or bottom, not the 10 kn sides)
+  const n = f.scAddMidpoint(poly, null);
+  assert.ok([[60, 10], [60, 0]].some((p) => JSON.stringify(p) === JSON.stringify(plain(n.poly)[n.index])));
+  assert.equal(f.scAddMidpoint(poly, 0, 4), null, "at the point cap");
+  // the true middle, so it stays on a short slanted edge (Codex #620)
+  assert.deepEqual(plain(f.scAddMidpoint([[30, 10], [31, 10.5], [40, 0]], 0).poly)[1], [30.5, 10.25]);
+  assert.deepEqual(plain(poly), [[30, 0], [30, 10], [90, 10], [90, 0]], "input untouched");
+});
+
+test("editing works by touch: pointer events, a finger-sized grab ring, no dblclick or mouse-only drag", () => {
+  assert.doesNotMatch(src, /onmousedown="scDragStart|ondblclick=|addEventListener\("mousemove"|addEventListener\("mouseup"/);
+  assert.match(src, /class="sc-hit" onpointerdown="scDragStart\(event,\$\{i\}\)"/);
+  assert.match(src, /r="22" class="sc-hit"/);
+  assert.match(src, /addEventListener\("pointercancel", up\)/);
+  assert.match(src, /da: p0\[0\] - at\[0\], dt: p0\[1\] - at\[1\]/, "the grab keeps its offset from the point");
+  assert.match(src, /onpointerup="scEdgeTap\(event\)"/);
+  assert.match(src, /onclick="scAddPt\(\)"/);
+  assert.match(src, /confirm\(`Remove \$\{SCs\.sel\} from the chart\?/);
+  const css = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "styles.css"), "utf8");
+  assert.match(css, /\.sc-hit \{[^}]*touch-action: none/);
+});
+
+test("the layout follows the pane's width, not the screen's (#616)", () => {
+  const css = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "styles.css"), "utf8");
+  assert.match(css, /\.sc-wrap \{ container-type: inline-size; \}/);
+  assert.match(css, /@container \(max-width: 1100px\) \{[\s\S]*?\.sc-side \{ grid-column: 1 \/ -1;/);
+  assert.match(css, /@container \(max-width: 800px\) \{[\s\S]*?\.sc-cols \{ grid-template-columns: 1fr; \}/);
+  assert.doesNotMatch(css, /@media \(max-width: 1000px\) \{ \.sc-cols/, "no screen-width rule left");
+  assert.match(src, /<div class="sc-wrap"><div class="sc-cols">/);
 });

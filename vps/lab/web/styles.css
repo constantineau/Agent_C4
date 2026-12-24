@@ -83,6 +83,8 @@ main { padding: 18px 18px 72px; max-width: 1200px; margin: 0 auto; }
 .card h3 { margin: 0 0 12px; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em;
   font-weight: 700; color: var(--ink); }
 .card h4 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+/* units and times inside a capitalised heading keep their case: "kn", not "KN" (#574) */
+.card h3 .no-caps, .card h4 .no-caps { text-transform: none; letter-spacing: 0; }
 
 /* primary action — the one place the signature magenta is spent. Bare <button>s in the content area
    become the magenta CTA; .mini/.ghost stay secondary; #optRun + .gatebox button already use --accent. */
@@ -129,6 +131,17 @@ input, select, textarea { font-family: var(--font-body); }
 .detail .dmeta { color: var(--muted); font-size: var(--fs-sm); margin-bottom: 14px; }
 .banner { border-radius: 10px; padding: 10px 14px; font-size: var(--fs-sm); margin-bottom: 16px; }
 .banner.review { background: var(--watch-fill); border: 1px solid var(--warn); color: var(--warn); }
+/* the validator's lines as a list, each link its own tap (#568 G101) */
+.banner ul.checks { list-style: disc; margin: 6px 0 0; padding-left: 20px; }
+.banner ul.checks li { padding: 2px 0; }
+.banner ul.checks li a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; white-space: nowrap; }
+body[data-sec="races"] .race-pick { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }   /* "All races" is where you are (#568 G110) */
+#ingNeed { margin-left: 8px; }
+#ingBtn:disabled { opacity: .55; cursor: default; }
+.rfilters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }   /* checklist filter (#565) */
+.rfilters button { min-height: 44px; padding: 0 14px; }
+.rfilters button.on { border-color: var(--accent); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); font-weight: 700; }
+#ingNeed[hidden] { display: none; }
 .banner.warn { background: var(--watch-fill); border: 1px solid var(--warn); color: var(--warn); }
 .banner.ok { background: var(--ok-fill); border: 1px solid var(--accent2); color: var(--accent2); }
 
@@ -173,6 +186,7 @@ button.mini:hover { border-color: var(--accent); }
 .coursemap { width: 100%; height: 380px; background: var(--bg);
   border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
 .coursemap .leaflet-tile { filter: none; }
+.coursemap { position: relative; z-index: 0; }   /* Leaflet's panes stay under the sticky Save bar (#579) */
 /* map labels: dark chip, white text (Leaflet's default tooltip is a white box) */
 .leaflet-tooltip.cm-pin { font: 700 var(--fs-sm)/1.2 var(--font-body); color: #fff; white-space: nowrap;
   background: rgba(11,11,14,.86); border: 1px solid rgba(255,255,255,.25); border-radius: 5px;
@@ -200,6 +214,19 @@ button.mini:hover { border-color: var(--accent); }
 .finedit.needrow { background: var(--watch-fill); }
 .finrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .finrow .mono { min-width: 70px; color: var(--muted); }
+/* lat/lon boxes carry their name (#578); the wide marks table has it in its header instead */
+.startrow { font-size: var(--fs-sm); margin: 8px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cll { display: inline-flex; align-items: center; gap: 6px; }
+.cll > span { color: var(--muted); font-size: var(--fs-sm); min-width: 1.9em; }
+.marktable .cll > span { display: none; }
+.finrow .fin-name { flex: 1 1 220px; min-width: 160px; width: auto; }   /* long point names show whole (#578) */
+.marktable { width: 100%; }
+.marktable .cin.mk-name { width: 100%; min-width: 140px; box-sizing: border-box; }   /* takes the room left, so ✕ stays in the card */
+.marktable td.mk-act { white-space: nowrap; }
+.mk-rm { min-width: 44px; }
+.legs { margin: -4px 0 10px; }                                          /* leg + total distance (#579) */
+.course-run #courseMsg { flex: 1 1 200px; min-width: 0; }
+body.has-savebar .pane .course-run { bottom: calc(72px + env(safe-area-inset-bottom)); }   /* sits above the Unsaved bar */
 
 /* ---------- Gameplan route map (Leaflet, [C]) ---------- */
 .routemap { width: 100%; height: 480px; border: 1px solid var(--line); border-radius: 10px;
@@ -289,6 +316,14 @@ tr.needrow { background: var(--watch-fill); }
 .opt-group .opt-models { margin: 0; }
 .opt-start-note { font-size: var(--fs-sm); color: var(--ink); }
 .opt-run { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+/* Find route's options: each "?" stays with its control (#571 G66), and only the Find route button
+   rides in the sticky bar, so the bar no longer covers the weather models (#571 G13) */
+.opt-opts { display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: center; margin: 4px 0 10px; }
+.optpair { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 4px; max-width: 100%; }
+.opt-start { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.pill.pill-block { display: block; white-space: normal; overflow-wrap: anywhere; text-align: left; }   /* long route-check lines wrap */
+/* the chart's + / − follow the theme: no white squares at dusk or night (#571 G160) */
+.leaflet-bar a, .leaflet-bar a:hover { background: var(--panel); color: var(--ink); border-color: var(--line); }
 .tackbadge { color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .peelbadge { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--fs-sm); }
 .opt-models { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 10px; }
@@ -442,6 +477,11 @@ table.fleet-tbl { border-collapse: collapse; width: 100%; font-size: var(--fs-sm
 table.fleet-tbl th { text-align: left; color: var(--muted); font-weight: 600; font-size: var(--fs-sm);
   padding: 2px 6px; border-bottom: 1px solid var(--line); }
 table.fleet-tbl td { padding: 3px 6px; vertical-align: middle; }
+/* Fleet review's 1-2-3-4 steps: one row, or a 2 × 2 block when narrow, never 3 + 1 alone (#574) */
+.retro-steps { display: inline-flex; flex-wrap: nowrap; gap: 8px; }
+@media (max-width: 600px) { .retro-steps { display: inline-grid; grid-template-columns: repeat(2, auto); } }
+/* handicaps line up on the decimal point (#570) */
+table.fleet-tbl th.num, table.fleet-tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.fleet-tbl input.ein { padding: 5px 7px; }
 tr.winrow { background: var(--ok-fill); font-weight: 600; }
 /* inline trend bar (Lab-4 performance trend) */
@@ -677,8 +717,19 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
   border: 1px solid var(--warn); color: var(--warn); }
 .sc-lockbar.ok { border-color: var(--accent2); color: var(--accent2); }
 .sc-msg { font-size: var(--fs-sm); color: var(--cyan); margin-bottom: 10px; }
+/* Laid out by the PANE's width, not the screen's (#616): beside the map at 1024 portrait the pane
+   is ~460 px, and three columns left the chart a 167 px sliver. */
+.sc-wrap { container-type: inline-size; }
 .sc-cols { display: grid; grid-template-columns: 170px minmax(0, 1fr) 250px; gap: 14px; align-items: start; }
-@media (max-width: 1000px) { .sc-cols { grid-template-columns: 1fr; } }
+/* medium pane: sails + chart side by side, the point editor and its cards in a row underneath */
+@container (max-width: 1100px) {
+  .sc-cols { grid-template-columns: 180px minmax(0, 1fr); }
+  .sc-side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; align-items: start; }
+}
+/* narrow pane: one column; the Sails list (the dots' colour key) stays above the chart */
+@container (max-width: 800px) {
+  .sc-cols { grid-template-columns: 1fr; }
+}
 .sc-sail { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .sc-sail .muted { margin-left: auto; font-size: var(--fs-sm); }
 .sc-sail.sel { background: var(--panel2); outline: 1px solid var(--cyan); }
@@ -694,8 +745,13 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .sc-name { fill: var(--ink); font-size: 12px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .sc-tgt { stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 6 4; pointer-events: none; }
 .sc-dot { stroke: #fff; stroke-width: .6; fill-opacity: .9; pointer-events: none; }
-.sc-edge { stroke: transparent; stroke-width: 10; cursor: copy; }
-.sc-h { fill: #fff; stroke: #111; stroke-width: 2; cursor: move; }
+.sc-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.sc-leg { display: flex; align-items: center; gap: 8px; }
+.sc-leg svg { flex: none; }
+.sc-edge { stroke: transparent; stroke-width: 22; cursor: copy; touch-action: manipulation; }
+.sc-h { fill: #fff; stroke: #111; stroke-width: 2; pointer-events: none; }
+/* a finger-sized grab ring round each point; no scroll or zoom starts on it */
+.sc-hit { fill: transparent; cursor: move; touch-action: none; }
 .sc-h.sel { fill: var(--cyan); }
 .sc-selhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .sc-selname { font-size: 20px; }
@@ -867,11 +923,23 @@ table.mon-tbl td:not(:first-child) { white-space: nowrap; }
   background: var(--panel); border-top: 1px solid var(--line); }
 /* Course & Marks in a narrow pane: gate end, radius and source go on a second line per mark */
 @container pane (max-width: 900px) {
+  /* line 1: # name ✕ · line 2: type, leave, lat/lon · line 3: gate end 2 or radius, source (#578) */
   .marktable thead { display: none; }
-  .marktable tr { display: grid; grid-template-columns: 24px minmax(120px, 1fr) auto auto auto; gap: 4px 6px;
+  .marktable tr { display: grid; grid-template-columns: 24px auto auto minmax(0, 1fr) auto; gap: 4px 6px;
     align-items: start; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .marktable td { border: 0; padding: 0; }
-  .marktable td:nth-child(6) { grid-column: 2 / span 2; }
+  .marktable td:nth-child(1) { grid-area: 1 / 1; align-self: center; }
+  .marktable td:nth-child(2) { grid-area: 1 / 2 / 2 / 5; }
+  .marktable .cin.mk-name { min-width: 0; }
+  .marktable td.mk-act { grid-area: 1 / 5; display: flex; gap: 6px; justify-content: flex-end; }
+  .marktable td:nth-child(3) { grid-area: 2 / 2; }
+  .marktable td:nth-child(4) { grid-area: 2 / 3; }
+  .marktable td:nth-child(5) { grid-area: 2 / 4 / 3 / 6; }
+  .marktable td:nth-child(6) { grid-area: 3 / 2 / 4 / 4; }
+  .marktable td:nth-child(7) { grid-area: 3 / 2 / 4 / 4; }
+  .marktable td:nth-child(8) { grid-area: 3 / 4 / 4 / 6; align-self: end; }
+  .marktable td:empty { display: none; }
+  .marktable .cll > span { display: inline; }
   .marktable td:nth-child(6):not(:empty)::before { content: "Gate end 2"; display: block; color: var(--muted); font-size: var(--fs-sm); }
   .marktable td:nth-child(7):not(:empty)::before { content: "Radius nm"; display: block; color: var(--muted); font-size: var(--fs-sm); }
   .marktable td:nth-child(8):not(:empty)::before { content: "Source "; color: var(--muted); }
