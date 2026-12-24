@@ -191,6 +191,8 @@ test("Add point: the middle of the edge after the picked point, else of the long
   const n = f.scAddMidpoint(poly, null);
   assert.ok([[60, 10], [60, 0]].some((p) => JSON.stringify(p) === JSON.stringify(plain(n.poly)[n.index])));
   assert.equal(f.scAddMidpoint(poly, 0, 4), null, "at the point cap");
+  // the true middle, so it stays on a short slanted edge (Codex #620)
+  assert.deepEqual(plain(f.scAddMidpoint([[30, 10], [31, 10.5], [40, 0]], 0).poly)[1], [30.5, 10.25]);
   assert.deepEqual(plain(poly), [[30, 0], [30, 10], [90, 10], [90, 0]], "input untouched");
 });
 
@@ -199,6 +201,7 @@ test("editing works by touch: pointer events, a finger-sized grab ring, no dblcl
   assert.match(src, /class="sc-hit" onpointerdown="scDragStart\(event,\$\{i\}\)"/);
   assert.match(src, /r="22" class="sc-hit"/);
   assert.match(src, /addEventListener\("pointercancel", up\)/);
+  assert.match(src, /da: p0\[0\] - at\[0\], dt: p0\[1\] - at\[1\]/, "the grab keeps its offset from the point");
   assert.match(src, /onpointerup="scEdgeTap\(event\)"/);
   assert.match(src, /onclick="scAddPt\(\)"/);
   assert.match(src, /confirm\(`Remove \$\{SCs\.sel\} from the chart\?/);

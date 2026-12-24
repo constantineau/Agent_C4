@@ -97,7 +97,8 @@ function scAddMidpoint(poly, i, max = 40) {
   }
   const p = poly[k], q = poly[(k + 1) % poly.length];
   const out = poly.map((x) => x.slice());
-  out.splice(k + 1, 0, [scR((p[0] + q[0]) / 2), scR((p[1] + q[1]) / 2)]);
+  // the true middle, not snapped to 0.5: a snapped middle can sit off a short slanted edge
+  out.splice(k + 1, 0, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
   return { poly: out, index: k + 1 };
 }
 function scRemovePoint(poly, i, min = 3) {
@@ -486,13 +487,18 @@ function scEdgeDbl(ev) {
 // the point (a finger always jitters a little).
 function scDragStart(ev, i) {
   ev.preventDefault(); ev.stopPropagation();
-  SCs.drag = { i, before: JSON.stringify(SCs.work), moved: false, x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+  // keep the finger's offset from the point, so a grab near the ring's edge doesn't make it jump
+  const s0 = scSail(), at = scSvgPoint(ev), p0 = s0 ? s0.polygon[i] : at;
+  SCs.drag = { i, before: JSON.stringify(SCs.work), moved: false, x: ev.clientX, y: ev.clientY, id: ev.pointerId,
+    da: p0[0] - at[0], dt: p0[1] - at[1] };
   SCs.selPt = i;
   const move = (e) => {
     const s = scSail(), dr = SCs.drag; if (!s || !dr || (dr.id != null && e.pointerId !== dr.id)) return;
     if (!dr.moved && Math.hypot(e.clientX - dr.x, e.clientY - dr.y) < 6) return;
     e.preventDefault();
-    s.polygon[dr.i] = scSvgPoint(e); dr.moved = true; scPaintChart();
+    const [a, t] = scSvgPoint(e);
+    s.polygon[dr.i] = [scR(Math.max(0, Math.min(180, a + dr.da))), scR(Math.max(0, Math.min(60, t + dr.dt)))];
+    dr.moved = true; scPaintChart();
   };
   const up = (e) => {
     const dr = SCs.drag; if (dr && dr.id != null && e && e.pointerId != null && e.pointerId !== dr.id) return;
