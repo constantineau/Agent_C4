@@ -61,6 +61,7 @@
     "confidence": 1.0,
     "models": 2,
     "no_wind": 0,
+    "runs": 2,
     "twd": 0.0,
     "tws": 12.0
    },
@@ -96,6 +97,7 @@
     "confidence": 0.72,
     "models": 2,
     "no_wind": 0,
+    "runs": 2,
     "twd": 0.0,
     "tws": 9.63
    },
@@ -131,6 +133,7 @@
     "confidence": 0.3,
     "models": 2,
     "no_wind": 0,
+    "runs": 2,
     "twd": 20.3,
     "tws": 8.43
    },
@@ -166,6 +169,7 @@
     "confidence": 0.3,
     "models": 2,
     "no_wind": 0,
+    "runs": 2,
     "twd": 20.3,
     "tws": 8.43
    },
