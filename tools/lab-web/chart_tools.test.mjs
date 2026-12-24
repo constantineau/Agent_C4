@@ -586,7 +586,7 @@ test("wiring: the shell, the page, the study buttons", () => {
   assert.match(shell, /ChartTools\.baseDrawn\(/);
   assert.match(shell, /ChartTools\.raceChanged\(id\)/);
   assert.match(shell, /ChartTools\.sync\(\)/);
-  assert.match(shell, /ChartTools\.wantsChart\(\)/, "a study can open a bare chart");
+  assert.match(shell, /const bare = !ok && !!d;/, "a race with no marks gets a bare chart, study or not (#577)");
   assert.ok(html.indexOf("/shell.js") < html.indexOf("/charttools.js") && html.indexOf("/mapview.js") < html.indexOf("/charttools.js"));
   for (const id of ["chartTools", "ctMeasure", "ctMove", "ctRead", "ctLayers"]) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(app, /if \(Lab\.editDef\.waypoints\) b\.waypoints = Lab\.editDef\.waypoints; else delete b\.waypoints;/, "a save in flight doesn't undo a waypoint");

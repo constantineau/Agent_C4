@@ -148,7 +148,8 @@ def _load_model(source, bbox, t_start, t_end, members, on_progress, parser=None,
         cycle = source.prev_cycle(cycle)
         fallbacks += 1
     meta = {"model": source.name, "cycle": cycle.strftime("%Y-%m-%d %HZ"),
-            "members": len(members), "frames": loaded, "expected_frames": expected,
+            # members: asked for; members_loaded: the runs that gave frames (#602: what agreement counts)
+            "members": len(members), "members_loaded": len(series), "frames": loaded, "expected_frames": expected,
             "cycle_fallbacks": fallbacks, "priority": source.priority, "kind": source.kind}
     # #401: the cap is a forecast time; say it in route time. #453: a fast − fade can read past
     # it at the start, come back under it and pass it again: the first loss and any return said.

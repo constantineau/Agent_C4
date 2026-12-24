@@ -36,8 +36,8 @@ const TABLE = [
   [P("time_behind_min", "<", 10), "under 10 min behind the plan, or ahead"],
   [P("time_behind_min", ">=", 0), "level or behind the plan"],
   [P("time_behind_min", "<", 0), "ahead of the plan"],
-  [P("time_behind_min", "<", -30), "30 min or more ahead of the plan"],
-  [P("time_behind_min", ">", 30), "30 min or more behind the plan"],
+  [P("time_behind_min", "<", -30), "over 30 min ahead of the plan"],
+  [P("time_behind_min", ">", 30), "over 30 min behind the plan"],
   [P("drift_twd_signed_deg", ">=", 12, 20), "wind shifted 12°+ right of the forecast for 20 min"],
   [P("drift_twd_signed_deg", "<=", -12, 20), "wind shifted 12°+ left of the forecast for 20 min"],
   [P("drift_twd_signed_deg", ">=", -8), "wind shifted at most 8° left of the forecast, or right"],
@@ -50,6 +50,10 @@ const TABLE = [
   [P("polar_pct", "<=", 88, 30), "boat speed at most 88% of polar for 30 min"],
   [P("xte_nm", ">=", 1.5, 30), "at least 1.5 nm off the route for 30 min"],
   [P("tws_kn", ">", 18), "wind over 18 kn"],
+  // #588: strict reads "over", never "or more"; ">=" is the "+" form
+  [P("drift_twd_signed_deg", ">", 15), "wind shifted over 15° right of the forecast"],
+  [P("drift_tws_kn", "<", -2, 10), "over 2 kn less wind than forecast for 10 min"],
+  [P("time_behind_min", ">=", 30), "30 min+ behind the plan"],
   [P("shift_persistent", "==", true), "the shift holds"],
   [P("hoisted_sail", "==", "A2"), "the A2 is up"],
   [P("sail_out_of_service", "==", "J1"), "the J1 is out of use"],
@@ -58,6 +62,8 @@ for (const [p, want] of TABLE) {
   const got = ctx.say(p);
   check(`${p.signal} ${p.op} ${p.value} → "${want}"${got === want ? "" : ` (got "${got}")`}`, got === want);
 }
+check("a strict threshold never reads 'or more' (#588)",
+  TABLE.filter(([p]) => p.op === ">" || p.op === "<").every(([p]) => !/or more/.test(ctx.say(p))));
 check("no raw signal name or operator in any sentence",
   TABLE.every(([p]) => !/_|>=|<=|==/.test(ctx.say(p))));
 process.exit(ok ? 0 : 1);

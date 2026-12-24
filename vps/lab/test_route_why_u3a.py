@@ -153,11 +153,108 @@ check("the other runs have no fallback points", all(lg["wind"]["no_wind"] == 0 f
 # one held point in a long route: a real wind field (edges: frames end at 2 h), 300 points
 wfe2 = RF.field_edges()
 end_t = max(fr.valid_time for frs in wfe2.series.values() for fr in frs)
-route = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3600 + k * 10} for k in range(300)]
-route.append({"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 600})
+# (a second apart: the last point sails half a second of the route's 50 min)
+route = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3000 + k} for k in range(3001)]
+route.append({"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 1})
 hs = RF.O._held_share(wfe2, route)
-check("one edge point in 301 keeps a nonzero share and an exact count",
+check("one edge point in 3002 keeps a nonzero share and an exact count",
       hs["end"] == 0.01 and hs["end_n"] == 1 and hs["start"] == 0.0 and hs["start_n"] == 0)
+# #586: the share is of the route's time, not its points. 300 points 10 s apart before the end,
+# then 3 points an hour apart past it: 3 of 303 points (1%), but 3 of the route's 3.8 h held.
+uneven = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 3600 + k * 10} for k in range(300)]
+uneven += [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 600 + k * 3600} for k in range(3)]
+hu = RF.O._held_share(wfe2, uneven)
+span = uneven[-1]["t"] - uneven[0]["t"]
+want = ((uneven[-2]["t"] - uneven[-4]["t"]) / 2 + 3600 + 3600 / 2) / span    # half each side
+print(f"     uneven: end {hu['end']} of the route's time (want {want:.2f}), {hu['end_n']} points")
+check("held by time: 3 widely spaced points weigh what they sailed, not 1%",
+      hu["end_n"] == 3 and abs(hu["end"] - round(want, 2)) < 1e-9 and hu["end"] > 0.5)
+# the reverse: many held points close together at the end of a long route are a small share
+dense = [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t - 9 * 3600 + k * 3600} for k in range(10)]
+dense += [{"lat": RF.F.LAT0, "lon": RF.F.LON0, "t": end_t + 1 + k * 5} for k in range(10)]
+hd = RF.O._held_share(wfe2, dense)
+check("held by time: 10 of 20 points, but under a minute of 9 h is the smallest share",
+      hd["end_n"] == 10 and hd["end"] == 0.01)
+check("held share: an empty route is no share", RF.O._held_share(wfe2, []) ==
+      {"start": 0.0, "end": 0.0, "start_n": 0, "end_n": 0})
+
+# #587: one model has nothing to agree with: the plain briefing doesn't give an agreement figure
+_key = RF.O.API_KEY
+RF.O.API_KEY = None
+try:
+    full = RF.build()
+    two = RF.O.briefing(full, "Test race")
+    one_r = json.loads(json.dumps(full))
+    one_r["windfield"]["models"] = one_r["windfield"]["models"][:1]
+    one = RF.O.briefing(one_r, "Test race")
+finally:
+    RF.O.API_KEY = _key
+check("two models: the briefing gives the agreement", "Model agreement" in two and "forecasts agree:" in two)
+check("one model: 'One model. No agreement check.', no agreement figure",
+      "One model. No agreement check." in one and "Model agreement" not in one and "forecasts agree" not in one)
+print("     one-model briefing:", next(ln for ln in one.splitlines() if "One model" in ln))
+
+# #602 review 2: each leg's caveats on their own, the same cases as the Lab's legs table
+CASES = json.load(open(os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures",
+                                    "leg_agreement_cases.json")))["cases"]
+def _ctx(route):
+    return RF.O._route_ctx({"windfield": {"models": [
+        {"model": x[0], "members": x[1], "frames": 10, **({"members_loaded": x[2]} if len(x) > 2 else {})}
+        for x in route]}})
+
+
+for k in CASES:
+    got = RF.O._leg_agreement(k["wind"], _ctx(k["route"]))
+    check(f"leg agreement, {k['name']}: {k['word']} {k['notes']}", got == (k["word"], k["notes"]))
+check("briefing tail: a split before one model ran out says both",
+      RF.O._leg_agreement_text({"models": 1, "conf_min": 0.3}, _ctx([["gfs", 1], ["hrrr", 1]]))
+      == " (forecasts agree: low; one model on part).")
+check("briefing tail: agreeing with a gap says the gap",
+      RF.O._leg_agreement_text({"models": 2, "conf_min": 0.9, "no_wind": 3}, _ctx([["gfs", 1], ["hrrr", 1]]))
+      == " (forecasts agree: high; no forecast on part).")
+check("briefing tail: one model for the route, nothing more to say",
+      RF.O._leg_agreement_text({"models": 1, "conf_min": 1.0}, _ctx([["gfs", 1]])) == ".")
+# #602 review 3: one ensemble's members can disagree; only one deterministic run has nothing to check
+check("route runs: a deterministic model is one run, an ensemble one per member",
+      _ctx([["gfs", 1]]) == {"runs": 1, "one_route": True, "ens": False}
+      and _ctx([["gefs", 10]]) == {"runs": 10, "one_route": False, "ens": True}
+      and _ctx([["gfs", 0]])["runs"] == 1)
+check("route runs: an ensemble counts the members that loaded, not the ones asked for",
+      _ctx([["gefs", 10, 1]]) == {"runs": 1, "one_route": True, "ens": False}
+      and _ctx([["gefs", 10, 7]])["runs"] == 7)
+# (the loader records members_loaded: test_model_corrections.py)
+# a real run: the gaps fixture's later legs are on GFS alone, agreeing where both ran
+_key = RF.O.API_KEY
+RF.O.API_KEY = None
+try:
+    gfull = RF.build("gaps")
+    gsplit = json.loads(json.dumps(gfull))
+    gsplit["legs"][2]["wind"]["conf_min"] = 0.3      # the models split before HRRR ran out
+    gtxt, stxt = RF.O.briefing(gfull, "Test race"), RF.O.briefing(gsplit, "Test race")
+finally:
+    RF.O.API_KEY = _key
+ens_r = json.loads(json.dumps(gsplit))
+ens_r["windfield"]["models"] = [{"model": "gefs", "members": 10, "frames": 40, "cycle": "2027-01-15 00Z"}]
+for lg in ens_r["legs"]:
+    lg["wind"].update(models=1, runs=10)
+ens_r["legs"][1]["wind"]["conf_min"] = 0.2
+RF.O.API_KEY = None
+try:
+    etxt = RF.O.briefing(ens_r, "Test race")
+finally:
+    RF.O.API_KEY = _key
+leg_lines = lambda t: [ln for ln in t.splitlines() if ln.startswith("• To")]  # noqa: E731
+check("real run with HRRR stopping: the one-model legs say so, no agreement",
+      leg_lines(gtxt)[3].endswith("(only one model).") and "forecasts agree: high)" in leg_lines(gtxt)[0])
+check("the same leg split before one model ran out: the split and the caveat",
+      leg_lines(stxt)[2].endswith("(forecasts agree: low; one model on part)."))
+
+check("one ensemble whose runs split: the agreement and the split are in the briefing",
+      "Model agreement" in etxt and "One model" not in etxt
+      and leg_lines(etxt)[1].endswith("(forecasts agree: low).")
+      and leg_lines(etxt)[0].endswith("(forecasts agree: high)."))
+check("real runs: each leg records its fewest runs (two deterministic models: 2)",
+      all(lg["wind"].get("runs") == 2 for lg in fresh["legs"]))
 
 print("3. the page:")
 app = read("app.js")
