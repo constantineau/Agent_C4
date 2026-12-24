@@ -374,12 +374,28 @@ function scPaintChart() {
   }).join("") : "";
   const handles = s ? s.polygon.map(([a, t], i) => `<circle cx="${scX(a)}" cy="${scY(t)}" r="${i === SCs.selPt ? 8 : 6}" class="sc-h ${i === SCs.selPt ? "sel" : ""}" onmousedown="scDragStart(event,${i})"/>`).join("") : "";
   const logNote = SCs.ov.log && SCs.log && !SCs.log.length ? '<div class="t-sm muted">No logged sailing for this boat yet.</div>' : "";
+  const legend = scLegendHtml(!!tgt, dots ? (logPts === SCs.log ? "log" : "stretch") : "", SCs.work.sails);
   el.innerHTML = `<svg id="scSvg" class="sc-svg" viewBox="-40 -10 ${W + 56} ${H + 48}" preserveAspectRatio="xMidYMid meet">
       <rect x="0" y="0" width="${W}" height="${H}" class="sc-bg"/>${grid.join("")}
       ${shapes}${labels}${tgt}${learn}${dots}${edges}${handles}
       <text x="${W / 2}" y="${H + 36}" class="sc-lab" text-anchor="middle">True wind angle (°)</text>
       <text x="-32" y="${H / 2}" class="sc-lab" text-anchor="middle" transform="rotate(-90 -32 ${H / 2})">True wind (kn)</text>
-    </svg>${logNote}`;
+    </svg>${legend}${logNote}`;
+}
+// What the dashed lines and the dots mean, under the chart. Only what's on screen gets a line.
+// dots: "log" = one per logged reading, "stretch" = one per steady stretch ("From our sailing").
+function scLegendHtml(targets, dots, sails) {
+  const rows = [];
+  if (targets) rows.push(`<span class="sc-leg"><svg width="28" height="10" aria-hidden="true"><line x1="1" y1="5" x2="27" y2="5" class="sc-tgt"/></svg>
+    Target angles: the polar's best angle upwind and downwind at each wind speed</span>`);
+  if (dots) {
+    const swatch = `<svg width="${12 * Math.max(1, Math.min(4, (sails || []).length)) + 2}" height="12" aria-hidden="true">${(sails || []).slice(0, 4)
+      .map((x, i) => `<circle cx="${7 + i * 12}" cy="6" r="4.5" fill="${esc(x.color)}" class="sc-dot"/>`).join("") || '<circle cx="7" cy="6" r="4.5" fill="#8899a6" class="sc-dot"/>'}</svg>`;
+    rows.push(`<span class="sc-leg">${swatch} Our sailing: ${dots === "stretch"
+      ? "one dot per steady stretch, bigger = longer"
+      : "one dot per logged reading"}, in the colour of the sail that was up. Grey = no sail logged, or one not on this chart.</span>`);
+  }
+  return rows.length ? `<div class="t-sm muted sc-legend">${rows.join("")}</div>` : "";
 }
 function scSvgPoint(ev) {
   const svg = document.getElementById("scSvg");
