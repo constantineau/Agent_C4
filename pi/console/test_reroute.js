@@ -119,7 +119,36 @@ test("error: a failed run says why, the button stays usable, the old route stays
   assert.equal(refused.say, "No boat position yet.");
   const nolink = v({ rr: IDLE, press: RT.afterPress("orin", null, null, NOW) });
   assert.equal(nolink.say, "No link to the boat. Try again.");
+  // #560: the link is down, so the button looks it (dimmed, says so), but a tap still retries
   assert.equal(nolink.button.disabled, false);
+  assert.equal(nolink.button.dim, true);
+  assert.equal(nolink.button.label, "No link · Try again");
+  assert.equal(nolink.button.engine, "orin");
+  // a read that lands after the failed press: the link is back, the button is lit again
+  const back = v({ rr: IDLE, rrAt: NOW + 1000, press: RT.afterPress("orin", null, null, NOW), nowMs: NOW + 2000 });
+  assert.equal(back.button.dim, false);
+  assert.equal(back.button.label, "Re-route now");
+  // Codex round 4 on #607: and the "No link" note goes with it
+  assert.equal(back.note, null);
+  assert.notEqual(back.say, "No link to the boat. Try again.");  // Codex on #607: with only a cached read from before the press, no link stays past 60 s,
+  // until a newer read lands
+  const later = v({ rr: IDLE, rrAt: NOW - 1000, press: RT.afterPress("orin", null, null, NOW), nowMs: NOW + 5 * 60000 });
+  assert.equal(later.button.dim, true);
+  assert.equal(later.button.label, "No link · Try again");
+});
+
+test("#560 NO LINK: the button is dimmed and says No link, still tappable to retry", () => {
+  const none = v({ rr: null });
+  assert.equal(none.chip, "NO LINK");
+  assert.equal(none.button.dim, true);
+  assert.equal(none.button.label, "No link · Try again");
+  assert.equal(none.button.disabled, false, "a tap still tries");
+  const lit = v({ rr: IDLE });
+  assert.equal(lit.button.dim, false);
+  const src = fs.readFileSync(path.join(__dirname, "dashboard", "dashboard.js"), "utf8");
+  assert.match(src, /b\.dim \? " rt-dim"/, "the tile draws the dimmed button");
+  const css = fs.readFileSync(path.join(__dirname, "dashboard", "dashboard.css"), "utf8");
+  assert.match(css, /\.rt-btn\.rt-dim\s*\{[^}]*dashed/);
 });
 
 test("Orin unreachable: the same button offers the Pi, armed after a beat", () => {

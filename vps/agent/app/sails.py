@@ -307,19 +307,64 @@ def _sail_list(src, rated=()):
     return inv
 
 
-def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, boat_model: dict = None):
+def vocab(boat_model=None):
+    """The sail words the advice names sails in, for the boat being sailed: the frozen boat model's
+    when it is this boat's, merged with the profile (as get_sail_advice resolves them)."""
+    from . import boatinfo
+    return _names_src(boatinfo.frozen_for_current(boat_model))
+
+
+def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, boat_model: dict = None,
+                    flying=None, out_of_service=None):
     """Sail-range advice for the dial + agent (see `_advice`), on one snapshot of the guide, its
     sails named in the boat's own words (resolved once for this answer). A frozen boat model from
-    another boat's playbook is dropped first: names AND fit thresholds are the boat being sailed."""
+    another boat's playbook is dropped first: names AND fit thresholds are the boat being sailed.
+    With the crew's `flying` set, a peel under way is settled (`settle_peel`, #557) inside the
+    same snapshot: both judgements read one guide and one vocabulary."""
     from . import boatinfo
     boat_model = boatinfo.frozen_for_current(boat_model)
     src = _names_src(boat_model)
     sections, overlaps = _guide()
     tok = _PINNED.set((_resolved(sections, src), overlaps))
     try:
-        return _with_chart(_advice(tws, twa, hoisted, boat_model, src), tws, twa, src)
+        def one(sail):
+            return _with_chart(_advice(tws, twa, sail, boat_model, src), tws, twa, src)
+        out = one(hoisted)
+        if flying:
+            out = settle_peel(out, flying, one, src=src, out_of_service=out_of_service)
+        return out
     finally:
         _PINNED.reset(tok)
+
+
+def settle_peel(out, flying, advise, src=None, out_of_service=None):
+    """#557 mid-peel: two sails up, the advice judged one of them (the stored driver), and the sail
+    its change calls for is already the other one up. When the two are a real PEEL (they fill the
+    same slot, by the boat's own sail families: J1 -> J3, A2 -> A3; never C0 + J2, which fly
+    together), the change isn't owed any more: return the advice for that sail (`advise(sail)`),
+    with `peel_from` naming the sail still to come down. Never when either sail is marked broken
+    (`out_of_service`): advice about a broken sail stands. Anything else returns `out` as is.
+    `src` is the boat's sail words, the same the advice used (default: the profile's alone).
+    Call it through get_sail_advice(flying=...), which pins one guide for both judgements."""
+    if not out or not out.get("available") or not flying:
+        return out
+    to = out.get("change_to")
+    crew = out.get("crew_sail")
+    up = {str(s).strip().upper(): s for s in flying if s}
+    if not to or not crew or str(to).upper() == str(crew).upper() or str(to).upper() not in up:
+        return out
+    broken = {str(x).strip().upper() for x in (out_of_service or ()) if x}
+    if str(crew).upper() in broken or str(to).upper() in broken:
+        return out
+    if src is None:
+        src = vocab(None)
+    one = SV.slot(crew, src)
+    if one is None or one != SV.slot(up[str(to).upper()], src):
+        return out
+    settled = advise(up[str(to).upper()])
+    if not settled or not settled.get("available"):
+        return out
+    return dict(settled, peel_from=crew)
 
 
 # ---- the sail chart aboard (#501 part 3, #544 step 6) -------------------------------------------

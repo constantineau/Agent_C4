@@ -193,6 +193,8 @@ body {
   overflow-wrap:break-word; text-wrap:balance;
   /* CHANNEL 3b — luminance: act brightest, na dimmest, even at equal hue */ }
 .tile.s-na .t-val { color:var(--muted); font-size:15px; font-weight:700; }
+/* #556: the wind direction in degrees beside the speed, a step smaller, kept on one line */
+.t-dir { font-size:.62em; font-weight:800; white-space:nowrap; }
 /* CREW face line 2: the on-watch team, value-weight under the energy score */
 .t-val2 { font-size:21px; font-weight:800; letter-spacing:.3px; margin-top:2px; }
 .tile.s-act .t-val { color:var(--text); }
@@ -240,6 +242,16 @@ body {
 .t-row { display:flex; gap:6px; align-items:baseline; font-size:var(--fs-sm); line-height:1.35; }
 .t-row .rl { color:var(--muted); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .t-row .rc { font-weight:700; text-align:right; white-space:nowrap; min-width:48px; }
+/* #559: a boat name or a plan option takes a second line instead of being cut */
+.t-rows.wrap .t-row .rl { white-space:normal; -webkit-hyphens:auto; hyphens:auto; line-height:1.2; }   /* breaks at words ("Heart-breaker"), never mid-letter */
+/* two lines at most on a tile face; the detail drawer shows the whole name */
+.tile .t-rows.wrap .t-row .rl { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.t-rows.wrap .t-row .rc { min-width:40px; }
+/* #558: a table that does not fit drops whole rows at the tile's foot, never half a row. The rows
+   fill what the tile has left; a row that does not fit wraps to a second column, off the tile's
+   right edge (clipped). Rows come in priority order (header, then ★ / current first). */
+.tile .t-rows.wrap { flex:1 1 0; min-height:0; flex-wrap:wrap; overflow:hidden; align-content:flex-start; }
+.tile .t-rows.wrap > .t-row { width:100%; }
 .t-row.rsub { margin-top:5px; border-top:1px solid var(--line); padding-top:4px; }
 .t-row.rsub .rl { font-size:var(--fs-sm); letter-spacing:.8px; text-transform:uppercase; opacity:.85; flex:none; }
 .t-row.emph { font-weight:800; }
@@ -254,6 +266,10 @@ body {
 /* #583: "2 sensors" on its own line under the age, never cut */
 .prov-tab .t-row { grid-template-columns:minmax(64px,1fr) minmax(76px,auto) minmax(90px,1.4fr) 76px; }
 .prov-tab .prov-n { display:block; font-weight:600; color:var(--muted); }
+/* #561: at 820 wide a long sensor name ("GPS24xd-NMEA2000 #1") wraps instead of being cut, and
+   the backup ⚑ never goes with it */
+.prov-tab .t-row .rc.prov-sen { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; }
+.prov-tab .prov-mk { white-space:nowrap; }
 
 /* wind-angle vector arrow (points the way the wind blows to: N wind = down, E = left) */
 .warr { display:inline-block; vertical-align:-3px; margin-right:3px; }
@@ -274,6 +290,7 @@ body {
 .rc-dot { fill:var(--c, var(--accent)); }
 .ax-grid { stroke:var(--line); stroke-width:1; vector-effect:non-scaling-stroke; }
 .ax-lab { fill:var(--muted); font-size:11px; font-weight:600; }   /* SVG units (viewBox-scaled), not CSS px */
+.ax-lab.lg { font-size:16px; }   /* the wind detail's race chart: >= 14 px at 820 wide (#561) */
 
 /* bigger wind chart inside the detail slide-over, with plain-language top/bottom labels */
 .detchart { display:flex; flex-direction:column; }
@@ -383,9 +400,13 @@ body {
    A long table that doesn't fit is cut at the tile's foot; tap the tile for all of it. */
 @media (orientation:portrait) {
   .dash { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 20vh; }
-  .grid { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(4,minmax(0,1fr)); }
+  .grid { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:minmax(0,1.2fr) repeat(3,minmax(0,1fr)); }
   .t-val { font-size:clamp(28px, 11cqi, 40px); }
   .tile.mini .t-val { font-size:28px; }
+  /* #558: at 820x1180 a two-line PLAN call ("Off-script: sail right") at 40 px left no room for
+     AGREE and its rows. The top row (WIND, PLAN) gets a little more height, and the PLAN call
+     stays at 32 px so the agreement rows show under it. */
+  .tile[data-tile="playbook"] .t-val { font-size:clamp(28px, 8cqi, 32px); }
 }
 /* portrait / narrow fallback so it never breaks on an odd viewport */
 @media (max-width:760px) { .dash { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr); } .commentary { display:none; } }
@@ -545,7 +566,15 @@ body {
 /* tile-face TWS trend (last 3.5 h, 30-min grid) + the direction-arrow strip under it */
 /* the chart scales with its width, so in a wide portrait tile it is capped or it eats the tile */
 .tt-wrap { margin:6px 0 2px; max-width:240px; }
-.tt-arrows { display:flex; justify-content:space-between; padding-left:22px; padding-right:6px;
+/* #561: axis labels are HTML at a fixed 14 px over / under the SVG (SVG text scaled down to ~11 px) */
+.tt-plot { position:relative; }
+.tt-lab { position:absolute; font-size:14px; line-height:1; font-weight:600; color:var(--muted); white-space:nowrap; }
+.tt-y { left:0; text-align:right; }
+.tt-hi { top:0; } .tt-lo { bottom:0; }
+.tt-xlabs { position:relative; height:16px; margin-top:2px; }
+.tt-xlabs .tt-lab { top:0; transform:translateX(-50%); }
+.tt-xlabs .tt-lab.tt-end { transform:translateX(-100%); }
+.tt-arrows { display:flex; justify-content:space-between; padding-left:calc(12% - 8px); padding-right:0;
   margin-top:1px; }
 .tt-a { width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; }
 .tt-a .warr { width:13px; height:13px; }
@@ -563,8 +592,9 @@ body {
 
 /* the record switch is the one control that MUST land at the gun — biggest target in the bar */
 .ctl.rec { min-width:120px; padding:10px 18px; font-size:15px; }
-.ctl.rec.on { color:var(--act); border-color:var(--act); }
-.ctl.rec.on b { color:var(--act); }
+/* logging normally is calm (#554): the accent, never red. Red only means act (the end confirmation) */
+.ctl.rec.on { color:var(--accent); border-color:var(--accent); }
+.ctl.rec.on b { color:var(--accent); }
 /* in-button end confirmation (replaces window.confirm, which iOS standalone can swallow) */
 .ctl.rec.confirm { background:var(--act); border-color:var(--act); color:#fff; }
 .ctl.rec.confirm b { color:#fff; }
@@ -709,6 +739,9 @@ body {
 .rt-btn.rt-pi { background:var(--panel2); color:var(--text); border-color:var(--watch); }
 .rt-btn.rt-gps { background:var(--panel2); color:var(--text); border-color:var(--line); }
 .rt-btn:disabled { opacity:.5; cursor:default; }
+/* #560 no link: dimmed and says so, still tappable to retry. Unfilled + dashed reads as not
+   armed; muted text and border stay 3:1 or better in every theme (no opacity: night went dark) */
+.rt-btn.rt-dim { background:var(--panel2); color:var(--muted); border:2px dashed var(--muted); }
 .rt-detail .rt-btns { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
 .rt-detail .rt-btns .rt-btn { width:auto; flex:1 1 200px; margin-top:0; }
 .rt-line { font-size:14px; margin:3px 0; color:var(--muted); }

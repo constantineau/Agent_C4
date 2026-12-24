@@ -136,6 +136,18 @@ def of_family(fams, src=None, extra=()):
     return out
 
 
+def slot(name, src=None):
+    """The place on the boat a sail fills: "headsail" (the jibs and genoas), "kite" (asym and sym),
+    else its own family (code0, staysail). Two sails in one slot replace each other (a peel); two
+    in different slots fly together (C0 + J2). None for a sail of no known family: never guessed."""
+    fam = family(name, src)
+    if fam in HEADSAILS:
+        return "headsail"
+    if fam in KITES:
+        return "kite"
+    return fam
+
+
 def drive_rank(name, src=None):
     """Sort key: which of several flying sails is the driving one (kite first)."""
     fam = family(name, src)

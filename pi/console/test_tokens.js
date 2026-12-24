@@ -93,6 +93,19 @@ test("#583 grey (muted) text is 3:1 or better on every panel, in every theme; ni
   assert.ok(reddish(THEMES.night["--muted"]), "night --muted is red");
 });
 
+test("#560 the dimmed No link button stays readable in every theme: muted text + border, no fade", () => {
+  const css = noComments(read("pi/console/dashboard/dashboard.css"));
+  const rule = (css.match(/\.rt-btn\.rt-dim\s*\{[^}]*\}/) || [""])[0];
+  assert.ok(rule, "no .rt-btn.rt-dim rule");
+  assert.ok(!/opacity/.test(rule), "faded with opacity (under 3:1 on night): " + rule);
+  assert.match(rule, /[^-]color:\s*var\(--muted\)/);
+  assert.match(rule, /border(-color)?:[^;]*var\(--muted\)/);
+  assert.match(rule, /background:\s*var\(--panel2\)/, "not filled with the accent (looks unarmed)");
+  for (const [t, b] of Object.entries(THEMES))
+    assert.ok(contrast(b["--muted"], b["--panel2"]) >= 3 && contrast(b["--muted"], b["--panel"]) >= 3,
+      t + ": muted under 3:1 on the button or the tile");
+});
+
 test("the console loads tokens.css before dashboard.css", () => {
   const html = read("pi/console/dashboard/index.html");
   const t = html.search(/href="tokens\.css/), d = html.search(/href="dashboard\.css/);
