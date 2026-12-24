@@ -3343,7 +3343,9 @@ def _route_ctx(result: dict):
         return None
     used = [m for m in ms if m and m.get("model") and not m.get("note") and not m.get("skipped")
             and (m.get("frames") is None or m.get("frames") > 0)]
-    runs = sum(max(1, int(m.get("members") or 0)) for m in used)
+    # the runs that loaded (members_loaded); an older result says only how many were asked for
+    runs = sum(int(m["members_loaded"]) if m.get("members_loaded") is not None
+               else max(1, int(m.get("members") or 0)) for m in used)
     return {"runs": runs, "one_route": runs < 2, "ens": len(used) == 1 and runs >= 2}
 
 

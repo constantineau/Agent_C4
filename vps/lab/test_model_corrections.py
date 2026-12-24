@@ -246,3 +246,31 @@ def test_a_window_too_long_for_the_cap_says_where_the_model_stops(monkeypatch):
     assert short_cap is None                              # a normal race is untouched
     _s, m2 = WF._load_model(src, BBOX, T0, T0 + 24 * H, ["det"], None, fallback_tries=0)
     assert "cap_note" not in m2 and WF.coverage_notes([m2]) == []
+
+
+def test_an_ensemble_records_the_members_that_loaded_not_the_ones_asked_for(monkeypatch):
+    """#602: 10 members asked for, 1 loaded is one run. Agreement counts the loaded runs."""
+    from app.wind import grib
+    from app.wind import windfield as WF
+
+    class _Frame:
+        def __init__(self, t):
+            self.valid_time = t
+
+        def crop(self, bbox):
+            return self
+
+    monkeypatch.setattr(grib.GribFrame, "from_file",
+                        staticmethod(lambda path, name, member, t, parser=None: _Frame(t)))
+
+    class _Ens(_HourlySource):
+        name, kind = "gefs", "ensemble"
+
+        def fetch(self, cycle, fhr, member, bbox):
+            return "here" if member == "m1" else None          # only one member's files exist
+
+    members = [f"m{k}" for k in range(1, 11)]
+    _s, meta = WF._load_model(_Ens(_cycle_before(T0, 12)), BBOX, T0, T0 + 6 * H, members, None,
+                              fallback_tries=0)
+    assert meta["members"] == 10 and meta["members_loaded"] == 1
+

@@ -198,7 +198,9 @@ print("     one-model briefing:", next(ln for ln in one.splitlines() if "One mod
 CASES = json.load(open(os.path.join(HERE, "..", "..", "tools", "lab-web", "fixtures",
                                     "leg_agreement_cases.json")))["cases"]
 def _ctx(route):
-    return RF.O._route_ctx({"windfield": {"models": [{"model": n, "members": m, "frames": 10} for n, m in route]}})
+    return RF.O._route_ctx({"windfield": {"models": [
+        {"model": x[0], "members": x[1], "frames": 10, **({"members_loaded": x[2]} if len(x) > 2 else {})}
+        for x in route]}})
 
 
 for k in CASES:
@@ -217,6 +219,10 @@ check("route runs: a deterministic model is one run, an ensemble one per member"
       _ctx([["gfs", 1]]) == {"runs": 1, "one_route": True, "ens": False}
       and _ctx([["gefs", 10]]) == {"runs": 10, "one_route": False, "ens": True}
       and _ctx([["gfs", 0]])["runs"] == 1)
+check("route runs: an ensemble counts the members that loaded, not the ones asked for",
+      _ctx([["gefs", 10, 1]]) == {"runs": 1, "one_route": True, "ens": False}
+      and _ctx([["gefs", 10, 7]])["runs"] == 7)
+# (the loader records members_loaded: test_model_corrections.py)
 # a real run: the gaps fixture's later legs are on GFS alone, agreeing where both ran
 _key = RF.O.API_KEY
 RF.O.API_KEY = None

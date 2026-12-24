@@ -335,7 +335,8 @@ test("legs table agreement: a dash with one model, on the route or on the leg", 
 
 // ---- #602 review 2: every caveat on its own, the same rule for the table, pane and briefing ------
 const CASES = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "leg_agreement_cases.json"), "utf8")).cases;
-const routeOf = (ms) => ({ windfield: { models: ms.map(([model, members]) => ({ model, members, frames: 10 })) } });
+const routeOf = (ms) => ({ windfield: { models: ms.map(([model, members, loaded]) =>
+  ({ model, members, ...(loaded != null ? { members_loaded: loaded } : {}), frames: 10 })) } });
 
 test("legs table: each leg's agreement and caveats (shared cases)", () => {
   for (const k of CASES) {

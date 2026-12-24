@@ -56,7 +56,9 @@ const RouteWhy = (function () {
   // ens: one model name only (an ensemble), so its legs' agreement is between its runs.
   function routeCtx(r) {
     const ms = usedModels(r);
-    const runs = ms.reduce((s, m) => s + Math.max(1, Number(m.members) || 0), 0);
+    // the runs that loaded (members_loaded); an older result says only how many were asked for
+    const runs = ms.reduce((s, m) => s + (m.members_loaded != null ? Number(m.members_loaded) || 0
+      : Math.max(1, Number(m.members) || 0)), 0);
     return { runs, oneRoute: runs < 2, ens: ms.length === 1 && runs >= 2, name: ms.length === 1 ? String(ms[0].model).toUpperCase() : "" };
   }
 
