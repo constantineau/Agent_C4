@@ -1442,6 +1442,9 @@ test("#555 Time to Mark: distance and bearing on the sub line", () => {
   ok(/233 nm/.test(far.sub) && /5°T/.test(far.sub), "far: " + far.sub);
   const none = T.D.BUILD.eta({ navigator: { available: true, next_mark: { name: "Gate", eta_min: 9 } } });
   ok(none.sub === "Gate", "no distance sent: " + none.sub);
+  const away = T.D.BUILD.eta({ navigator: { available: true,
+    next_mark: { name: "Gate", distance_nm: 3.04, bearing_deg: 100, eta_min: null } } });
+  ok(away.status === "na" && /Gate · 3 nm · 100°T/.test(away.sub) && /not closing/.test(away.sub), "no ETA: " + JSON.stringify(away));
 });
 test("#556 Wind face carries TWD in degrees true", () => {
   const T = load();
@@ -1478,6 +1481,8 @@ test("#559 FLEET rows: unranked boats carry no rank dash and wrap instead of cut
   ok(t.rows.some((x) => /Hooligan Racing/.test(x.label || "")), "long name cut in the row: " + JSON.stringify(t.rows));
   const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
   ok(/\.t-rows\.wrap \.t-row \.rl\s*\{[^}]*white-space:\s*normal/.test(css), "no wrapping row style");
+  ok(!/(^|\n)\.t-rows\.wrap \.t-row \.rl\s*\{[^}]*line-clamp/.test(css) &&
+     /\.tile \.t-rows\.wrap \.t-row \.rl\s*\{[^}]*line-clamp:\s*2/.test(css), "the 2-line clamp must be on tile faces only");
 });
 test("#561 trend chart axis labels are HTML at 14 px, not viewBox-scaled SVG text", () => {
   const T = load();

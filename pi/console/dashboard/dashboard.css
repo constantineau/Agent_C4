@@ -243,8 +243,9 @@ body {
 .t-row .rl { color:var(--muted); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .t-row .rc { font-weight:700; text-align:right; white-space:nowrap; min-width:48px; }
 /* #559: a boat name or a plan option takes a second line instead of being cut */
-.t-rows.wrap .t-row .rl { white-space:normal; -webkit-hyphens:auto; hyphens:auto; display:-webkit-box;
-  -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.2; }   /* breaks at words ("Heart-breaker"), never mid-letter */
+.t-rows.wrap .t-row .rl { white-space:normal; -webkit-hyphens:auto; hyphens:auto; line-height:1.2; }   /* breaks at words ("Heart-breaker"), never mid-letter */
+/* two lines at most on a tile face; the detail drawer shows the whole name */
+.tile .t-rows.wrap .t-row .rl { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 .t-rows.wrap .t-row .rc { min-width:40px; }
 /* #558: a table that does not fit drops whole rows at the tile's foot, never half a row. The rows
    fill what the tile has left; a row that does not fit wraps to a second column, off the tile's

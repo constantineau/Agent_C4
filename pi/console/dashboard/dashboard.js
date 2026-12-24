@@ -1202,16 +1202,19 @@
       const n = p.navigator;
       if (!n || !n.available || !n.next_mark) return NA(n && n.note ? n.note : "no active course");
       const m = n.next_mark, e = m.eta_min;
-      if (e == null) return NA("no ETA: not closing on the mark");
-      const st = e < 2 ? "act" : e < 5 ? "watch" : "ok";
-      // no-break space keeps "30 min" together when the value wraps in a narrow tile (#73)
-      const txt = e >= 60 ? Math.floor(e / 60) + "h " + r0(e % 60) + "\u00a0min" : r0(e) + "\u00a0min";
       // #555: how far and which way, as well as when: "Windward · 2.4 nm · 215°T"
       const dist = m.distance_nm == null ? null : (m.distance_nm < 10 ? r1(m.distance_nm) : r0(m.distance_nm)) + " nm";
       const brg = m.bearing_deg == null ? null : Math.round(((m.bearing_deg % 360) + 360) % 360) % 360 + "°T";
-      return { status: st, value: txt, sub: [m.name, dist, brg].filter(Boolean).join(" · "),
-        why: "~" + r0(e) + " min to " + m.name + " at current speed." +
-          (dist ? " " + dist + (brg ? " away, bearing " + brg : " away") + "." : ""),
+      const where = [m.name, dist, brg].filter(Boolean).join(" · ");
+      const away = dist ? " " + dist + (brg ? " away, bearing " + brg : " away") + "." : "";
+      // not closing: no ETA, but where the mark is still holds (#608)
+      if (e == null) return Object.assign(NA("no ETA: not closing on the mark"),
+        { sub: where + " · not closing", why: "No ETA: not closing on " + m.name + "." + away });
+      const st = e < 2 ? "act" : e < 5 ? "watch" : "ok";
+      // no-break space keeps "30 min" together when the value wraps in a narrow tile (#73)
+      const txt = e >= 60 ? Math.floor(e / 60) + "h " + r0(e % 60) + "\u00a0min" : r0(e) + "\u00a0min";
+      return { status: st, value: txt, sub: where,
+        why: "~" + r0(e) + " min to " + m.name + " at current speed." + away,
         consider: e < 5 ? "Mark in ~" + r0(e) + " min. Prep the rounding." : "On schedule for the mark.",
         clears: st !== "ok" ? "after the rounding" : "—", based: ["ETA " + r0(e) + " min to " + m.name], conf: "engine" };
     },
