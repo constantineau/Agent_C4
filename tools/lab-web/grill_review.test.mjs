@@ -112,6 +112,7 @@ test("#574 Monitor clock names its zone; polar labels are 14; built is not raw I
   assert.ok(body("paintMonitor").includes("monClock(Mon.lastAt)") && !body("paintMonitor").includes("toLocaleTimeString"));
   const svg = body("polSvg");
   assert.ok(!/font-size="1[0-3]"/.test(svg), "no SVG text under 14");
+  assert.ok(svg.includes("if (v < maxV - 1e-9) out.push"), "no number on the outer ring, so it can't run into the 0° label (Gemini #612)");
   assert.ok(body("paintPolar").includes("stampAgo(d.generated_at)"));
   assert.ok(body("paintPolar").includes('<span class="nowrap"><span class="muted">lines by:</span>'));
 });

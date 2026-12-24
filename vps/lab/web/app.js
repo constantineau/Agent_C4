@@ -5689,8 +5689,10 @@ function polSvg() {
   for (let v = 2; v <= maxV + 1e-9; v += 2) {
     const [x0, y0] = XY(0, v), [x1, y1] = XY(180, v);
     out.push(`<path d="M ${x0} ${y0} A ${rr(v)} ${rr(v)} 0 0 1 ${x1} ${y1}" fill="none" stroke="var(--line)" stroke-width="1"/>`);
-    // ring speeds sit left of the 0° spoke, clear of every angle label (G88)
-    out.push(`<text x="${CX - 4}" y="${CY - rr(v) + 4}" fill="var(--muted)" font-size="14" text-anchor="end">${v}</text>`);
+    // ring speeds sit left of the 0° spoke, clear of every angle label (G88). The outer ring
+    // gets none: at 14 px its number ran into the 0° label and read "160°" (the note under the
+    // plot gives the top speed).
+    if (v < maxV - 1e-9) out.push(`<text x="${CX - 4}" y="${CY - rr(v) + 4}" fill="var(--muted)" font-size="14" text-anchor="end">${v}</text>`);
   }
   for (let a = 0; a <= 180; a += 30) {
     const [x, y] = XY(a, maxV);
