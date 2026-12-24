@@ -557,8 +557,8 @@ function raceItem(r) {
     <div class="nm">${esc(r.name)}</div>
     <div class="meta">${esc(r.region || "")} · ${esc(r.start_date || r.year)}</div>
     <div class="pills"><span class="pill">${r.courses} courses</span>
-      <span class="pill">${r.requirements} checklist</span>
-      <span class="pill">${r.ipad_items} to iPad</span>${rev}</div></div>`;
+      <span class="pill">${r.requirements} checklist items</span>
+      <span class="pill">${r.ipad_items} pop up on the boat</span>${rev}</div></div>`;
 }
 async function selectRace(id) {
   if (!(await confirmLeave())) return;
@@ -590,14 +590,24 @@ function ingestCard() {
       <button class="mini" onclick="addLink()">Add</button></div>
     <ul id="ingList" class="ing-list"></ul>
     <div class="ing-row"><label class="t-sm muted">Or upload PDFs:</label>
-      <input type="file" id="ingFiles" multiple accept="application/pdf"></div>
-    <button onclick="extractDraft()" id="ingBtn">Read documents →</button>
+      <input type="file" id="ingFiles" multiple accept="application/pdf" onchange="ingReady()"></div>
+    <button onclick="extractDraft()" id="ingBtn" disabled>Read documents →</button>
+    <span id="ingNeed" class="t-sm muted">Add a link or a PDF first.</span>
     <div id="ingMsg" class="t-sm mt-8 muted"></div></div>`;
 }
 function renderSources() {
   const el = document.getElementById("ingList"); if (!el) return;
   el.innerHTML = Lab.sources.map((u, i) =>
     `<li>${esc(u)} <span class="rm" onclick="rmSource(${i})">✕</span></li>`).join("");
+  ingReady();
+}
+// Read documents works only once there is something to read: a link added or a PDF picked (#568 G180).
+function ingReady() {
+  const btn = document.getElementById("ingBtn"), f = document.getElementById("ingFiles");
+  if (!btn || btn.textContent !== "Read documents →") return;   // "Reading…" keeps its own state
+  const ok = Lab.sources.length > 0 || !!(f && f.files && f.files.length);
+  btn.disabled = !ok;
+  const n = document.getElementById("ingNeed"); if (n) n.hidden = ok;
 }
 function addSource(u) { if (u && !Lab.sources.includes(u)) { Lab.sources.push(u); renderSources(); } }
 function rmSource(i) { Lab.sources.splice(i, 1); renderSources(); }
@@ -631,7 +641,7 @@ async function extractDraft() {
   if (!(await confirmLeave())) return;   // a new draft replaces whatever is in the editor
   btn.disabled = true; btn.textContent = "Reading…";
   setMsg("⏳ Reading the documents. Takes 1 to 3 min.", "var(--accent)");
-  const fail = (t) => { setMsg("✕ " + t, "var(--bad)"); btn.disabled = false; btn.textContent = "Read documents →"; };
+  const fail = (t) => { setMsg("✕ " + t, "var(--bad)"); btn.disabled = false; btn.textContent = "Read documents →"; ingReady(); };
   try {
     // a background job (POST starts it, then poll its status) — a big set outlasts one request
     let res;
@@ -670,7 +680,7 @@ async function extractDraft() {
       + " Not saved yet. Click Save to keep it.", "var(--accent2)");
     paintDetail();
   } catch (e) { setMsg("✕ Couldn't read the documents: " + (e && e.message ? e.message : e), "var(--bad)"); }
-  btn.disabled = false; btn.textContent = "Read documents →";
+  btn.disabled = false; btn.textContent = "Read documents →"; ingReady();
 }
 async function saveDraft() {
   if (!Lab.editDef) return false;
@@ -764,12 +774,14 @@ function detailMatch() {
     onchange="draftUseMatch(this.checked)"> Update “${esc(m.name)}”, already saved. ${keeps}</label>
     ${on ? "" : `<div class="muted">Unticked: Save makes a new race.${m.sure ? "" : " Tick it if this is the same race."}</div>`}</div>`;
 }
+// One line per problem, each with its own link to the tab that fixes it (#568 G101).
 function detailBanner(v) {
   const errs = (v.errors || []), warns = (v.warnings || []);
+  const list = (xs) => `<ul class="checks">${xs.map((m) => `<li>${plainCheck(m, Lab.editDef)}</li>`).join("")}</ul>`;
   return errs.length
-    ? `<div class="banner review"><b>${errs.length} errors</b>: ${errs.map((m) => plainCheck(m, Lab.editDef)).join(" · ")}</div>`
+    ? `<div class="banner review"><b>${errs.length} error${errs.length === 1 ? "" : "s"} to fix</b>${list(errs)}</div>`
     : warns.length
-      ? `<div class="banner review"><b>Check these (${warns.length}):</b> ${warns.map((m) => plainCheck(m, Lab.editDef)).join(" · ")}</div>`
+      ? `<div class="banner review"><b>Check these (${warns.length})</b>${list(warns)}</div>`
       : `<div class="banner ok">No problems found. Ready to approve.</div>`;
 }
 // The validator (shared/race_def.py) speaks in field paths and ids; the banner says the same thing
@@ -833,9 +845,22 @@ function detailHead(d) {
   return `<div class="dhead"><h2>${ein("name", d.name, "Race name")}</h2>
       <div class="dmeta">${ein("organizing_authority", d.organizing_authority, "organizer", "wide")}<br>
         Start ${ein("start_date", d.start_date, "YYYY-MM-DD")} ·
-        Time zone ${ein("timezone", d.timezone, "e.g. Europe/London")} ·
+        Time zone ${tzSelect(d.timezone)} ·
         ${ein("start_area", d.start_area, "start area", "wide")} ·
         ${ein("region", d.region, "region", "wide")}</div></div>`;
+}
+// The race's time zone from the list of real zone names, so a typo can't break start times (#568 G103).
+// A browser without the list keeps the text box; a stored zone not in the list stays picked.
+function tzSelect(val) {
+  let zones = [];
+  try { zones = Intl.supportedValuesOf("timeZone").slice(); } catch (e) { /* older browser */ }
+  if (!zones.length) return ein("timezone", val, "e.g. Europe/London");
+  if (!zones.includes("UTC")) zones.push("UTC");
+  if (val && !zones.includes(val)) zones.unshift(val);
+  return `<select class="esel" aria-label="Time zone" onchange="eset('timezone', this.value || null)">`
+    + `<option value=""${val ? "" : " selected"}>Not set</option>`
+    + zones.map((z) => `<option value="${attr(z)}"${z === val ? " selected" : ""}>${esc(z.replace(/_/g, " "))}</option>`).join("")
+    + `</select>`;
 }
 // Course geometry is edited in ONE place — the Course & Marks tab (map + geocode + gate/island
 // fields). The Races detail just summarizes each course, same delegation pattern as rules/fleet.
@@ -1234,7 +1259,21 @@ async function detailSave(silent) {
 }
 async function detailApprove(approved) {
   const setMsg = (t) => { const m = document.getElementById("detailMsg"); if (m) m.textContent = t; };
-  const sent = JSON.parse(JSON.stringify(Lab.editDef)), ed = Lab.editDef;
+  // unsaved edits: save them first, so the warning count asked about is this definition's,
+  // not the last check's (Codex #613); approve then persists exactly what was checked
+  // approve exactly the definition that was checked: snapshot it BEFORE the save, and stop if the
+  // editor changes at any point (during the save or while the question is open) (Codex #613)
+  const snap = JSON.stringify(Lab.editDef);
+  const changed = () => JSON.stringify(Lab.editDef) !== snap;
+  const stop = () => setMsg("The race changed while approving. Save it, then approve again.");
+  if (approved && editDirty()) {
+    if (!(await detailSave(true))) return;
+    if (changed()) return stop();
+    paintDetail();                                   // the warnings list on screen is the one asked about
+  }
+  if (approved && !(await approveOk())) return;
+  if (changed()) return stop();
+  const sent = JSON.parse(snap), ed = Lab.editDef;
   try {
     const r = await postDef(`/api/races/${encodeURIComponent(sent.race_id)}/approve`,
       { definition: sent, approved });
@@ -1249,6 +1288,15 @@ async function detailApprove(approved) {
     paintDetail(); refreshRaceList();
     setMsg(approved ? "Approved for racing." : "Approval cleared.");
   } catch (e) { setMsg("Approve failed."); }
+}
+// Approving with checks still open is allowed, but asked first, with the count (#568 G22).
+async function approveOk() {
+  const n = ((Lab.editVal || {}).warnings || []).length;
+  if (!n) return true;
+  return (await askModal(`Approve with ${n} open warning${n === 1 ? "" : "s"}?`,
+    "They are listed at the top. Approve says this race is ready to race.",
+    [{ c: "no", label: "Not yet", cls: "ghost" }, { c: "yes", label: "Approve anyway", cls: "primary" }],
+    "no", "no")) === "yes";
 }
 async function refreshRaceList() {
   try {
@@ -1277,20 +1325,62 @@ async function renderCourse() {
   paintCourse(); markClean();   // after the paint: courseEditCard fills in an empty start
 }
 /* Render the Course & Marks view from the in-memory Lab.editDef (no server refetch — so edits and
-   geocoded coords are preserved). Callers set #courseMsg AFTER calling this. */
+   geocoded coords are preserved). Callers set #courseMsg AFTER calling this. Save and the message
+   line sit in a bar that stays at the bottom of the pane while a long course scrolls (#579). */
 function paintCourse() {
   const d = Lab.editDef;
   document.getElementById("view").innerHTML = `<div class="dhead">
       <h2>Course &amp; Marks — ${esc(d.name)}</h2>
       <div class="dmeta">Check each mark. Fill in any marked <span class="need">needs review</span>
         (type lat/lon or tap Find), then Save.</div></div>
-    <div id="courseMsg" class="t-sm mb-10 muted"></div>
     ${(d.courses || []).map((c, i) => courseEditCard(c, i)).join("")}
-    <button id="saveCourseBtn" onclick="saveCourse()">Save course</button>
-    <button class="mini" onclick="saveAndGameplan()">Save and route →</button>`;
+    <div class="opt-run course-run">
+      <button id="saveCourseBtn" onclick="saveCourse()">Save course</button>
+      <button class="mini" onclick="saveAndGameplan()">Save and route →</button>
+      <span id="courseMsg" class="t-sm muted" role="status"></span></div>`;
   (d.courses || []).forEach((c, i) => drawCourseMap("map" + i, c, stationPicks(d)));
   if (typeof Shell !== "undefined") Shell.syncChart();   // the chart shows the course too (shell.js)
   syncDirty();
+}
+// A lat or lon box with its name beside it: a filled box has no placeholder left to say which is
+// which (#578). In the wide marks table the column header says it, so the name shows only when the
+// narrow pane hides that header (styles.css).
+function latLonIn(name, val, onchange) {
+  return `<label class="cll"><span>${name}</span><input class="cin" value="${esc(val)}" placeholder="${name.toLowerCase()}"
+    onchange="${onchange}"></label>`;
+}
+// Straight-line legs of a course: start → each mark (a gate's middle) → the finish (a line's middle).
+// nm is null for a leg with a missing end; total is null until every leg has both ends (#579).
+function courseLegs(c, distNm) {
+  const at = (lat, lon) => (lat == null || lon == null || isNaN(lat) || isNaN(lon) ? null : { lat: Number(lat), lon: Number(lon) });
+  // both ends or no point; the shorter way round, so a gate across 180° stays at 180°, not 0° (Codex #613)
+  const mid = (a, b) => {
+    if (!a || !b) return null;
+    let d = b.lon - a.lon;
+    if (d > 180) d -= 360; else if (d < -180) d += 360;
+    let lon = a.lon + d / 2;
+    if (lon > 180) lon -= 360; else if (lon < -180) lon += 360;
+    return { lat: (a.lat + b.lat) / 2, lon };
+  };
+  const fin = ((c.finish && Array.isArray(c.finish.points)) ? c.finish.points : []).filter(Boolean);
+  const pts = [at((c.start || {}).lat, (c.start || {}).lon)];
+  (c.marks || []).forEach((m) => pts.push(m.type === "gate"         // a gate needs both ends
+    ? mid(at(m.lat, m.lon), at(m.lat2, m.lon2)) : at(m.lat, m.lon)));
+  if (fin.length) pts.push(fin.length > 1 ? (at(fin[0].lat, fin[0].lon) && mid(at(fin[0].lat, fin[0].lon), at(fin[1].lat, fin[1].lon))) : at(fin[0].lat, fin[0].lon));
+  const legs = [];
+  for (let i = 1; i < pts.length; i++) legs.push({ nm: pts[i - 1] && pts[i] ? distNm(pts[i - 1], pts[i]) : null, finish: !!fin.length && i === pts.length - 1 });
+  const total = legs.length && legs.every((l) => l.nm != null) && fin.length ? legs.reduce((a, l) => a + l.nm, 0) : null;
+  return { legs, total };
+}
+function courseLegsLine(c) {
+  if (typeof ChartRead === "undefined") return "";
+  const { legs, total } = courseLegs(c, ChartRead.distNm);
+  if (!legs.length) return "";
+  // one decimal throughout, so the legs visibly add up to the total (whole-mile legs didn't)
+  const nm = (x) => x.toFixed(1) + " nm";
+  const parts = legs.map((l, i) => `${l.finish ? "To finish" : "Leg " + (i + 1)}: ${l.nm == null ? "no position yet" : nm(l.nm)}`);
+  parts.push(total == null ? "Total: set every position first" : `<b>Total ${nm(total)}</b>`);
+  return `<div class="legs t-sm muted">${parts.join(" · ")} <span>(straight lines${c.distance_nm ? `; race documents say ${esc(c.distance_nm)} nm` : ""})</span></div>`;
 }
 function courseEditCard(c, ci) {
   c.start = c.start || {};
@@ -1299,7 +1389,7 @@ function courseEditCard(c, ci) {
     const isGate = m.type === "gate", isIsland = m.type === "island";
     return `<tr class="${need ? "needrow" : ""}">
       <td class="mono">${esc(m.seq)}</td>
-      <td><input class="cin" style="width:auto;min-width:140px" size="${Math.max(16, String(m.name || "").length + 2)}" value="${esc(m.name || "")}"
+      <td><input class="cin mk-name" size="${Math.max(16, String(m.name || "").length + 2)}" value="${esc(m.name || "")}" aria-label="Mark name"
         onchange="editMark(${ci},${mi},'name',this.value)"></td>
       <td><select onchange="editMark(${ci},${mi},'type',this.value)">
         ${["waypoint", "gate", "island", "buoy"].map((t) =>
@@ -1307,27 +1397,24 @@ function courseEditCard(c, ci) {
       <td><select onchange="editMark(${ci},${mi},'rounding',this.value)">
         ${["none", "port", "starboard", "gate"].map((r) =>
           `<option ${m.rounding === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
-      <td><div class="cstack"><input class="cin" value="${esc(m.lat)}" placeholder="lat"
-        onchange="editMark(${ci},${mi},'lat',this.value)"><input class="cin" value="${esc(m.lon)}"
-        placeholder="lon" onchange="editMark(${ci},${mi},'lon',this.value)"></div></td>
-      <td>${isGate ? `<div class="cstack"><input class="cin" value="${esc(m.lat2)}" placeholder="lat2"
-        onchange="editMark(${ci},${mi},'lat2',this.value)"><input class="cin" value="${esc(m.lon2)}"
-        placeholder="lon2" onchange="editMark(${ci},${mi},'lon2',this.value)"></div>` : ""}</td>
+      <td><div class="cstack">${latLonIn("Lat", m.lat, `editMark(${ci},${mi},'lat',this.value)`)}${
+        latLonIn("Lon", m.lon, `editMark(${ci},${mi},'lon',this.value)`)}</div></td>
+      <td>${isGate ? `<div class="cstack">${latLonIn("Lat", m.lat2, `editMark(${ci},${mi},'lat2',this.value)`)}${
+        latLonIn("Lon", m.lon2, `editMark(${ci},${mi},'lon2',this.value)`)}</div>` : ""}</td>
       <td>${isIsland ? `<input class="cin" style="width:48px" value="${esc(m.radius_nm)}"
         placeholder="nm" onchange="editMark(${ci},${mi},'radius_nm',this.value)">` : ""}</td>
       <td>${esc(m.coords_source || "")}</td>
-      <td>${need ? `<button class="mini" onclick="geocodeMark(${ci},${mi})">Find</button>` : ""}
-        <button class="mini" title="remove" onclick="removeMark(${ci},${mi})">✕</button></td>
+      <td class="mk-act">${need ? `<button class="mini" onclick="geocodeMark(${ci},${mi})">Find</button>` : ""}
+        <button class="mini mk-rm" aria-label="Remove mark ${attr(m.name || m.seq)}" onclick="removeMark(${ci},${mi})">✕</button></td>
     </tr>`;
   }).join("");
   return `<div class="card"><h3>${esc(c.name)}</h3>
+    ${courseLegsLine(c)}
     <div id="map${ci}" class="coursemap"></div>
-    <div style="font-size:var(--fs-sm);margin:8px 0">
+    <div class="startrow">
       <b>Start</b>
-      <input class="cin" value="${esc(c.start.lat)}" placeholder="start lat"
-        onchange="editStart(${ci},'lat',this.value)">
-      <input class="cin" value="${esc(c.start.lon)}" placeholder="start lon"
-        onchange="editStart(${ci},'lon',this.value)">
+      ${latLonIn("Lat", c.start.lat, `editStart(${ci},'lat',this.value)`)}
+      ${latLonIn("Lon", c.start.lon, `editStart(${ci},'lon',this.value)`)}
       <span class="muted">${esc(c.start.coords_source || "")}</span>
     </div>
     <div class="tablewrap"><table class="marktable"><thead><tr><th>#</th><th>Mark</th><th>Type</th><th>Leave</th><th>Lat / Lon</th>
@@ -1346,13 +1433,11 @@ function finishEditor(c, ci) {
     || ["needs_review", "si_pending"].includes(f.coords_source);
   const rows = pts.map((p, k) => `<div class="finrow">
       <span class="mono">${k === 0 ? "Finish" : "Finish (2)"}</span>
-      <input class="cin" style="width:160px" value="${esc((p && p.name) || "")}" placeholder="point name"
+      <input class="cin fin-name" value="${esc((p && p.name) || "")}" placeholder="point name" aria-label="Point name"
         onchange="editFinish(${ci},${k},'name',this.value)">
-      <input class="cin" value="${esc(p && p.lat)}" placeholder="lat"
-        onchange="editFinish(${ci},${k},'lat',this.value)">
-      <input class="cin" value="${esc(p && p.lon)}" placeholder="lon"
-        onchange="editFinish(${ci},${k},'lon',this.value)">
-      <button class="mini" title="remove finish point" onclick="removeFinishPoint(${ci},${k})">✕</button>
+      ${latLonIn("Lat", p && p.lat, `editFinish(${ci},${k},'lat',this.value)`)}
+      ${latLonIn("Lon", p && p.lon, `editFinish(${ci},${k},'lon',this.value)`)}
+      <button class="mini" aria-label="Remove finish point" onclick="removeFinishPoint(${ci},${k})">✕</button>
     </div>`).join("");
   return `<div class="finedit${need ? " needrow" : ""}">
     <div><b>Finish</b> <span class="muted">${pts.length === 2 ? "line between two points"
@@ -1485,6 +1570,7 @@ async function saveCourse() {
 // label on hover only. fitStations: frame them too (the stations card), else just the course.
 // quiet: no "No positions yet" note on an empty course (the chart drawing a study on it, #388).
 // around: [[lat, lon]] to look at when the course has no positions (a bare chart, #577)
+const PAIR_PX = 48;   // two ends of a gate/finish closer than this on screen share one label
 function drawCourseMap(id, course, stations, fitStations, quiet, around) {
   const el = document.getElementById(id);
   if (!el || !window.L) return;
@@ -1495,14 +1581,19 @@ function drawCourseMap(id, course, stations, fitStations, quiet, around) {
   L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", { maxZoom: 18, opacity: 0.9 }).addTo(map);
   const pts = [], pins = [];
   const pin = (lat, lon, label, color, prio = 2) => {
-    if (lat == null || lon == null) return;
+    if (lat == null || lon == null) return null;
     const mk = L.circleMarker([lat, lon], { radius: 6, color: "#0b0b0e", weight: 1, fillColor: color, fillOpacity: 0.95 })
-      .bindTooltip(label, { permanent: true, direction: "right", className: "cm-pin" }).addTo(map);
+      .bindTooltip(esc(label), { permanent: true, direction: "right", className: "cm-pin" }).addTo(map);
+    mk._cmLabel = esc(label);
     // a label hidden by the declutter comes back while the pin is hovered/tapped
     mk.on("mouseover click", () => { const t = mk.getTooltip(); t && t.getElement() && t.getElement().classList.add("cm-force"); });
     mk.on("mouseout", () => { const t = mk.getTooltip(); t && t.getElement() && t.getElement().classList.remove("cm-force"); });
     mk._cmPrio = prio; pins.push(mk); pts.push([lat, lon]);
+    return mk;
   };
+  // The two ends of one gate or finish line: close together on screen they get ONE label, on the
+  // first end (`joint`), so "Finish (2)" and "Finish" don't sit back to back (#567).
+  const pair = (a, b, joint) => { if (a && b) { b._cmMate = a; a._cmJoint = esc(joint); } };
   if (course.start && course.start.lat != null) pin(course.start.lat, course.start.lon, "Start", "#2ecc71", 0);
   (course.marks || []).forEach((m) => {
     if (m.type === "island" && m.lat != null) {
@@ -1511,7 +1602,7 @@ function drawCourseMap(id, course, stations, fitStations, quiet, around) {
       pin(m.lat, m.lon, m.name + " · leave " + (m.rounding && m.rounding !== "none" ? m.rounding : "either"), "#ff8a5c");
     } else if (m.type === "gate" && m.lat != null && m.lat2 != null) {
       L.polyline([[m.lat, m.lon], [m.lat2, m.lon2]], { color: "#f5b13d", weight: 3 }).addTo(map);
-      pin(m.lat, m.lon, m.name, "#f5b13d"); pin(m.lat2, m.lon2, m.name + " (NE)", "#f5b13d", 3);
+      pair(pin(m.lat, m.lon, m.name, "#f5b13d"), pin(m.lat2, m.lon2, m.name + " (end 2)", "#f5b13d", 3), m.name);
     } else if (m.lat != null) {
       pin(m.lat, m.lon, m.name + (m.rounding && m.rounding !== "none" ? " · " + m.rounding : ""), "#2f9bff");
     }
@@ -1519,7 +1610,8 @@ function drawCourseMap(id, course, stations, fitStations, quiet, around) {
   const fpRaw = (course.finish || {}).points;
   const fp = (Array.isArray(fpRaw) ? fpRaw : []).filter((p) => p && p.lat != null && p.lon != null);
   if (fp.length === 2) L.polyline([[fp[0].lat, fp[0].lon], [fp[1].lat, fp[1].lon]], { color: "#f5c451", weight: 3 }).addTo(map);
-  fp.forEach((p, k) => pin(p.lat, p.lon, k === 0 ? "Finish" : "Finish (2)", "#f5c451", k === 0 ? 1 : 3));
+  const fpins = fp.map((p, k) => pin(p.lat, p.lon, k === 0 ? "Finish" : "Finish (2)", "#f5c451", k === 0 ? 1 : 3));
+  if (fpins.length === 2) pair(fpins[0], fpins[1], "Finish line");
   (stations || []).forEach((s) => {
     if (!s || s.lat == null || s.lon == null) return;
     const on = s.on !== false;
@@ -1538,12 +1630,20 @@ function drawCourseMap(id, course, stations, fitStations, quiet, around) {
   // zoom/pan so zooming in brings labels back.
   const declutter = () => {
     const kept = [], box = map.getContainer().getBoundingClientRect();
+    pins.forEach((mk) => {
+      const a = mk._cmMate;
+      if (!a) return;
+      mk._cmNear = map.latLngToContainerPoint(mk.getLatLng()).distanceTo(map.latLngToContainerPoint(a.getLatLng())) < PAIR_PX;
+      const t = a.getTooltip(), want = mk._cmNear ? a._cmJoint : a._cmLabel;
+      if (t && t.getContent() !== want) t.setContent(want);
+    });
     const hits = (r) => kept.some((k) => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2)
       || r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom;   // off the map = clipped
     pins.slice().sort((a, b) => a._cmPrio - b._cmPrio).forEach((mk) => {
       const t = mk.getTooltip(), el = t && t.getElement();
       if (!el) return;
       el.classList.remove("cm-hidden");
+      if (mk._cmNear) { el.classList.add("cm-hidden"); return; }   // its mate's label names both
       let placed = null;
       for (const dir of ["right", "left"]) {
         if (t.options.direction !== dir) { t.options.direction = dir; t.update(); }
@@ -1591,11 +1691,11 @@ function optStartNote() {
   if ((Opt.start || "").trim()) {
     // echo the UTC the route will use, so the zone can't be misread (#100 G31)
     const e = optStartEpoch();
-    const utc = tz && e != null ? `${new Date(e * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC. ` : "";
+    const utc = tz && e != null ? `${optWhen(e, "")}. ` : "";
     return utc + "Routes from the time you picked. Clear it to route from "
       + (!sd || sd.source === "race_start" ? "the race start." : "now.");
   }
-  const when = (e) => epochToWall(e, tz || "UTC").replace("T", " ") + " " + (tz ? tzAbbr(tz, e) : "UTC");
+  const when = (e) => optWhen(e, tz);
   if (!sd) return "Blank routes from the race start if a gun time is set, otherwise from now.";
   const rs = sd.race_start;
   if (sd.source === "race_start")
@@ -1603,6 +1703,25 @@ function optStartNote() {
   if (sd.source === "now_passed")
     return `Blank = now. The ${rs.division} start (${when(rs.epoch)}) has passed.`;
   return "Blank = now. No gun time is set for this race. Add it on the Fleet tab.";
+}
+// One tap puts the gun time in Start (#571): the race start the server knows, in the race's zone.
+function optGunBtn() {
+  const rs = Opt.startDefault && Opt.startDefault.race_start;
+  return rs && rs.epoch ? `<button type="button" class="mini" onclick="optUseGun()">Use gun time</button>` : "";
+}
+function optUseGun() {
+  const rs = Opt.startDefault && Opt.startDefault.race_start;
+  if (!rs || !rs.epoch) return;
+  const v = epochToWall(rs.epoch, optTz() || "UTC");
+  const inp = document.getElementById("optStart"); if (inp) inp.value = v;
+  optStartInput(v);
+}
+// "18 Jul 2026 13:00 EDT": one date style, the same whatever the browser's locale (#571 G158)
+function optWhen(e, tz) {
+  const w = epochToWall(e, tz || "UTC"), m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(w);
+  if (!m) return w.replace("T", " ");
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1];
+  return `${+m[3]} ${mon} ${m[1]} ${m[4]} ${tz ? tzAbbr(tz, e) : "UTC"}`;
 }
 function optStartInput(v) {
   Opt.start = v;
@@ -1669,7 +1788,10 @@ async function renderGameplan() {
       Opt.chosen = Opt.chosen || md.default.slice();
       await reloadBoats();
     } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load Find route.</div>'; return; }
+  } else {
+    await optRefreshModels();          // a new forecast run may have come out since the last visit
   }
+  optRunTicker();
   { const want = pickRace(Opt.races, Opt.raceId);          // the race picked on any tab
     if (want && want !== Opt.raceId) await optPickRace(want, false); }
   await optLoadStartDefault();
@@ -1685,8 +1807,8 @@ async function renderGameplan() {
               ${Opt.races.map((r) => `<option value="${esc(r.race_id)}" ${r.race_id === Opt.raceId ? "selected" : ""}>${esc(r.name)}</option>`).join("")}
             </select></label>
           <label>Course <select id="optCourse" onchange="Opt.courseId=this.value; if (typeof Study !== 'undefined') Study.mount('studyCard')">${optCourseOpts()}</select></label>
-          <label><span>Start (<span id="optStartTz">${esc(optStartZone())}</span>)</span> <input type="datetime-local" id="optStart"
-            value="${esc(Opt.start || "")}" oninput="optStartInput(this.value)"></label>
+          <div class="opt-start"><label><span>Start (<span id="optStartTz">${esc(optStartZone())}</span>)</span> <input type="datetime-local" id="optStart"
+            value="${esc(Opt.start || "")}" oninput="optStartInput(this.value)"></label>${optGunBtn()}</div>
           <span id="optStartNote" class="opt-start-note">${esc(optStartNote())}</span>
         </div>
         <div class="opt-group">
@@ -1703,18 +1825,20 @@ async function renderGameplan() {
           <div id="optEnsCost" class="t-sm mt-2 muted"></div>
         </div>
       </div>
-      <div class="opt-run">
-        <label class="optchk"><input type="checkbox" id="optAvoid" checked> Avoid land &amp; zones</label>
-        <label class="optchk"><input type="checkbox" id="optWaves" checked> Waves</label>${qhelp("Slows the boat in waves. Uncheck for flat water.")}
-        <label class="optchk"><input type="checkbox" id="optCurrent" checked> Current</label>${qhelp("Includes water current. Run once without it to see what it's worth.")}
-        <label class="optchk"><input type="checkbox" id="optPerModel"> Route each forecast <span class="muted">(slower)</span></label>${qhelp("Also routes each forecast on its own and draws them all.")}
-        <label class="optchk"><input type="checkbox" id="optCrit"> Time-loss band <span class="muted">(slower)</span></label>${qhelp("Shades where you can sail and lose under 5, 10 or 20 min on the best route. Narrow band: the route matters. Wide: the side hardly matters. A rough guide when the wind changes fast.")}${typeof ReverseLines !== "undefined" ? ReverseLines.optionHtml() + qhelp(ReverseLines.HELP) : ""}
-        <label class="optchk">Detail
+      <div class="opt-opts">
+        <span class="optpair"><label class="optchk"><input type="checkbox" id="optAvoid" checked> Avoid land &amp; zones</label></span>
+        <span class="optpair"><label class="optchk"><input type="checkbox" id="optWaves" checked> Waves</label>${qhelp("Slows the boat in waves. Uncheck for flat water.")}</span>
+        <span class="optpair"><label class="optchk"><input type="checkbox" id="optCurrent" checked> Current</label>${qhelp("Includes water current. Run once without it to see what it's worth.")}</span>
+        <span class="optpair"><label class="optchk"><input type="checkbox" id="optPerModel"> Route each forecast <span class="muted">(slower)</span></label>${qhelp("Also routes each forecast on its own and draws them all.")}</span>
+        <span class="optpair"><label class="optchk"><input type="checkbox" id="optCrit"> Time-loss band <span class="muted">(slower)</span></label>${qhelp("Shades where you can sail and lose under 5, 10 or 20 min on the best route. Narrow band: the route matters. Wide: the side hardly matters. A rough guide when the wind changes fast.")}</span>${typeof ReverseLines !== "undefined" ? `<span class="optpair">${ReverseLines.optionHtml() + qhelp(ReverseLines.HELP)}</span>` : ""}
+        <span class="optpair"><label class="optchk">Detail
           <select id="optRes" oninput="updateResHint()">
             <option value="fast"${Opt.resolution === "fast" ? " selected" : ""}>Fast</option>
             <option value="auto"${(Opt.resolution || "auto") === "auto" ? " selected" : ""}>Auto</option>
             <option value="fine"${Opt.resolution === "fine" ? " selected" : ""}>Fine</option>
-          </select></label>${qhelp("Fine is sharper near shore but slower. Fast is quicker.")}
+          </select></label>${qhelp("Fine is sharper near shore but slower. Fast is quicker.")}</span>
+      </div>
+      <div class="opt-run">
         <button id="optRun" onclick="runOptimize()" ${Opt.running ? "disabled" : ""}>${Opt.running ? "Routing…" : "Find route →"}</button>
         <span id="optResHint" class="t-sm muted"></span>
       </div>
@@ -1763,8 +1887,34 @@ function optModelChecks() {
   return Object.keys(m).map((k) => {
     const on = Opt.chosen.includes(k);
     const ens = m[k].kind === "ensemble" ? ` <span class="muted">(${m[k].members} runs)</span>` : "";
-    return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> <span class="mdl" title="${attr(modelPlain(k))}"><span>${esc(k.toUpperCase())}${ens}</span>${modelPlain(k) ? `<small>${esc(modelPlain(k))}</small>` : ""}</span></label>`;
+    const run = optModelRun(m[k], Date.now() / 1000);
+    return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> <span class="mdl" title="${attr(modelPlain(k))}"><span>${esc(k.toUpperCase())}${ens}</span>${modelPlain(k) ? `<small>${esc(modelPlain(k))}</small>` : ""}${run ? `<small>${esc(run)}</small>` : ""}</span></label>`;
   }).join("");
+}
+// Re-read /api/models (cycles move on) and repaint the model list if Find route is on screen.
+async function optRefreshModels() {
+  try {
+    const md = await (await apiGet("/api/models")).json();
+    if (md && md.models) Opt.models = md.models;
+  } catch (e) { /* keep what we had */ }
+  const el = document.querySelector(".opt-models");
+  if (el) el.innerHTML = optModelChecks();
+}
+// While Find route is open, refresh run ages every 5 min (#581); stops once the page is left.
+function optRunTicker() {
+  if (Opt.runTick) return;
+  Opt.runTick = setInterval(() => {
+    if (!document.querySelector(".opt-models")) { clearInterval(Opt.runTick); Opt.runTick = null; return; }
+    optRefreshModels();
+  }, 5 * 60 * 1000);
+}
+// The newest run a route would use now, e.g. "12Z run, 4 h old" (/api/models gives its cycle), so
+// the run's age shows before any route exists (#581). A route can still fall back to the run before.
+function optModelRun(m, now) {
+  if (!m || !m.cycle || typeof ChartRead === "undefined") return "";
+  const ep = ChartRead.cycleEpoch(m.cycle);
+  if (ep == null) return "";
+  return String(new Date(ep * 1000).getUTCHours()).padStart(2, "0") + "Z run, " + ChartRead.fmtAge(Math.max(0, (now - ep) / 3600));
 }
 function optToggle(k, on) {
   Opt.chosen = Opt.chosen.filter((x) => x !== k);
@@ -1859,6 +2009,12 @@ function optBoatControls() {
     ${typeof mhControlHtml === "function" ? mhControlHtml(ab) : ""}
     ${typeof rlControlHtml === "function" ? rlControlHtml(ab, Opt.def) : ""}`;
 }
+// Why the no-go depth is deeper than the draft: " (7.0 ft draft + 1.6 ft margin)" (#571 G72)
+function depthWhy(ab) {
+  const d = Number(ab.draft_m), sd = Number(ab.safety_depth_m);
+  if (ab.draft_m == null || ab.safety_depth_m == null || isNaN(d) || isNaN(sd) || sd - d < 0.05) return "";
+  return ` (${depthTxt(d)} draft + ${depthTxt(sd - d)} margin)`;
+}
 // Which charts the route avoids shallows on. A routing choice, so it stays in Find route.
 function optChartControls() {
   const ab = (Opt.boats || []).find((b) => b.boat_id === Opt.activeBoat) || {};
@@ -1868,7 +2024,7 @@ function optChartControls() {
         <option value="natural_earth" ${!isEnc ? "selected" : ""}>Basic coastline</option>
         <option value="enc" ${isEnc ? "selected" : ""}>NOAA charts (uses draft)</option>
       </select></label>
-    <span class="muted">${isEnc ? "avoids water under " + depthTxt(ab.safety_depth_m) : "coastline only, no depths"}</span>`;
+    <span class="muted">${isEnc ? "avoids water under " + depthTxt(ab.safety_depth_m) + depthWhy(ab) : "coastline only, no depths"}</span>`;
 }
 /* One boat, two places (Boat > Profile & limits and Fleet "Our boat"): the same picker and the
    same New boat button. Picking sets the Lab's active boat AND fills the race's "Our boat" from it
@@ -2814,13 +2970,13 @@ function safetyPanel(s, what, ctx, opts) {
   const ov = (s.overrides || []).map((o) => `<li>${esc(o.mark)}: overridden, route allowed through this area${o.by && o.by !== "Lab" ? " by " + esc(o.by) : ""}${o.at ? ", " + esc(new Date(o.at * 1000).toISOString().slice(0, 16).replace("T", " ") + "Z") : ""}.${o.why ? " " + esc(o.why) : ""}
       <button class="mini" data-mark="${esc(o.mark)}" ${at} ${click(true)}>Remove</button></li>`).join("");
   // Cole on #242: no ENC depths (Canada) never fails a route; those legs are named here
-  const notes = (s.notes || []).map((n) => `<div class="pill warn" style="display:block;margin-top:6px;text-align:left">
+  const notes = (s.notes || []).map((n) => `<div class="pill warn pill-block" style="margin-top:6px">
     ${esc(n.text || "No depth data: check the paper chart.")}${(n.legs || []).length ? `<br><span class="fw-400">${(n.legs || []).map(esc).join(", ")}</span>` : ""}</div>`).join("");
   if (s.ok) return checks + (ov ? `<div class="t-sm mt-6 muted">Route checks passed.<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : "") + notes;
   const canOverride = (p) => p.mark && p.code === "blocked" && p.override !== false && !done.has(p.mark);
   const items = (s.problems || []).map((p) => `<li>${p.route ? esc(p.route) + ": " : ""}${esc(p.text || p.code)}${p.fix ? " " + esc(p.fix) : ""}
       ${canOverride(p) ? `<button class="mini" data-mark="${esc(p.mark)}" ${at} ${click(false)} title="The chart is wrong here. Route through it.">Use anyway</button>` : ""}</li>`).join("");
-  return `<div class="pill bad" style="display:block;margin-top:8px;text-align:left">
+  return `<div class="pill bad pill-block" style="margin-top:8px">
     <b>⛔ Route checks failed. No lock, no send to the boat, no GPX${what === "route" ? " from this route" : ""}.</b>
     <ul style="margin:4px 0 0 16px;padding:0">${items}</ul>
     ${ov ? `<div class="fw-400 mt-4">Overrides:<ul style="margin:2px 0 0 16px;padding:0">${ov}</ul></div>` : ""}</div>${checks}${notes}`;
@@ -4003,6 +4159,7 @@ function reqAdd() {
   while (ids.has(id)) { n++; id = "req-" + n; }
   Lab.editDef.requirements.push({ id, category: "safety", phase: "pre_start", text: "",
     trigger_type: "none", trigger_detail: "", deliver_to_ipad: false, critical: false, source: "" });
+  if (Lab.rulesFilter && Lab.rulesFilter !== "open") Lab.rulesFilter = "all";   // keep the new blank item in view
   paintRules();
 }
 function reqRemove(i) { rulesRemove(Lab.editDef.requirements, i, "checklist item"); }
@@ -4037,6 +4194,14 @@ async function checkToggle(id, on) {
   if (Lab.checked === checked) paintRules();
 }
 
+// Checklist filter (#565 G114): view only, nothing is saved.
+const RULES_FILTERS = {
+  all: { label: "All", keep: () => true },
+  ipad: { label: "To iPad", keep: (r) => !!r.deliver_to_ipad },
+  crit: { label: "Must do", keep: (r) => !!r.critical },
+  open: { label: "Not ticked", keep: (r, ck) => !ck[r.id] },
+};
+function rulesFilter(k) { Lab.rulesFilter = k; paintRules(); }
 async function rulesSave() {
   const msg = document.getElementById("rulesMsg");
   if (msg) msg.textContent = "Saving…";
@@ -4075,19 +4240,26 @@ function paintRules() {
       ${echk(`requirements.${i}.critical`, r.critical, "must do")}
     </div></div>`;
 
+  const flt = RULES_FILTERS[Lab.rulesFilter] ? Lab.rulesFilter : "all", keep = RULES_FILTERS[flt].keep;
+  const shown = reqs.map((r, i) => ({ r, i })).filter((x) => keep(x.r, checked));
   let checklistHtml = "";
   PHASE_ORDER.forEach((ph) => {
-    const items = reqs.map((r, i) => ({ r, i })).filter((x) => x.r.phase === ph);
+    const items = shown.filter((x) => x.r.phase === ph);
     if (!items.length) return;
     checklistHtml += `<div class="phase-h">${esc(PHASE_LABEL[ph] || ph)} <span class="muted">· ${items.length}</span></div>`;
     checklistHtml += items.map((x) => reqBlock(x.r, x.i)).join("");
   });
-  const orphans = reqs.map((r, i) => ({ r, i })).filter((x) => !PHASE_ORDER.includes(x.r.phase));
+  const orphans = shown.filter((x) => !PHASE_ORDER.includes(x.r.phase));
   if (orphans.length) checklistHtml += `<div class="phase-h">Other</div>` + orphans.map((x) => reqBlock(x.r, x.i)).join("");
+  const count = (k) => reqs.filter((r) => RULES_FILTERS[k].keep(r, checked)).length;
+  const filters = reqs.length ? `<div class="rfilters" role="group" aria-label="Show">${Object.keys(RULES_FILTERS).map((k) =>
+    `<button type="button" class="ghost${k === flt ? " on" : ""}" aria-pressed="${k === flt}" onclick="rulesFilter('${k}')">${esc(RULES_FILTERS[k].label)} (${count(k)})</button>`).join("")}</div>` : "";
+  const raceName = d.name || d.race_id || "this race";
 
   document.getElementById("view").innerHTML = `<div class="opt">
     <div class="card">
-      <h3>Rules &amp; Checklist</h3>
+      <h3>Rules &amp; Checklist <span class="fw-400 muted">— ${esc(raceName)}</span></h3>
+      <div class="t-sm muted">Ticks save at once. Other changes need <b>Save</b>.</div>
       <div class="opt-controls">
         <label>Race <select onchange="rulesPickRace(this.value)">
           ${Lab.races.map((x) => `<option value="${attr(x.race_id)}" ${x.race_id === Lab.sel ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
@@ -4097,8 +4269,10 @@ function paintRules() {
 
     <div class="card">
       <h3>Checklist <span class="fw-400 muted">— ${reqs.length} items · ${ipadN} to iPad · ${critN} must do · ${doneN}/${reqs.length} checked</span></h3>
-      <div class="t-sm mb-8 muted">The team's prep list. <b>To iPad</b> items pop up on the boat at the right time.</div>
-      ${checklistHtml || '<div class="muted">No items yet.</div>'}
+      <div class="t-sm mb-8 muted">The team's prep list. <b>To iPad</b> items pop up on the boat at the right time.
+        ${qhelp("Short names in the race papers: NOR = Notice of Race. SI = Sailing Instructions. SER = Safety Equipment Requirements. OSR = Offshore Special Regulations. RRS = Racing Rules of Sailing.")}</div>
+      ${filters}
+      ${checklistHtml || `<div class="muted">${reqs.length ? "Nothing to show here." : "No items yet."}</div>`}
       <div class="mt-10"><button class="mini" onclick="reqAdd()">+ Add item</button></div>
     </div>
 
@@ -5187,7 +5361,7 @@ function paintLearnings() {
     </div>
     ${card}
     <div class="card">
-      <h3>Notes for this race</h3>
+      <h3>Notes for this race <span class="fw-400 muted">— ${esc(d.name || d.race_id || "no race picked")}</span></h3>
       <div class="opt-controls">
         <label>Race <select onchange="learnPickRace(this.value)">
           ${(Lab.races || []).map((x) => `<option value="${attr(x.race_id)}" ${x.race_id === Lab.sel ? "selected" : ""}>${esc(x.name || x.race_id)}</option>`).join("")}
