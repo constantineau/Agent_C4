@@ -346,13 +346,14 @@ def test_mid_peel_the_chart_view_agrees_with_the_tile(clean, monkeypatch):
     from app import sails
     clean["flying"], clean["tws"], clean["twa"] = ["J1", "J3"], 20.0, 45.0
 
-    def fake(tws, twa, sail, boat_model=None):
+    def fake(tws, twa, sail, boat_model, src):
         if sail == "J1":
             return {"available": True, "source": "chart", "crew_sail": "J1", "fit": "overpowered",
                     "change_to": "J3", "optimal_sail": "J3", "recommendation": "Change to J3."}
         return {"available": True, "source": "chart", "crew_sail": sail, "fit": "in_range",
                 "change_to": None, "optimal_sail": "J3", "recommendation": "J3 is right here."}
-    monkeypatch.setattr(sails, "get_sail_advice", fake)
+    monkeypatch.setattr(sails, "_advice", fake)
+    monkeypatch.setattr(sails, "_with_chart", lambda out, tws, twa, src: out)
     monkeypatch.setattr(sails, "_out_of_service", lambda: set())
     adv = SA._advice(CHART, 20.0, 45.0, ["J1", "J3"])
     assert "J1" in [n.upper() for n in SC.advice(CHART, 20.0, 45.0, ["J1", "J3"])["out"]]

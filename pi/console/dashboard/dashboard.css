@@ -710,8 +710,9 @@ body {
 .rt-btn.rt-pi { background:var(--panel2); color:var(--text); border-color:var(--watch); }
 .rt-btn.rt-gps { background:var(--panel2); color:var(--text); border-color:var(--line); }
 .rt-btn:disabled { opacity:.5; cursor:default; }
-/* #560 no link: dimmed and says so, still tappable to retry */
-.rt-btn.rt-dim { opacity:.5; background:var(--panel2); color:var(--muted); border-color:var(--line); }
+/* #560 no link: dimmed and says so, still tappable to retry. Unfilled + dashed reads as not
+   armed; muted text and border stay 3:1 or better in every theme (no opacity: night went dark) */
+.rt-btn.rt-dim { background:var(--panel2); color:var(--muted); border:2px dashed var(--muted); }
 .rt-detail .rt-btns { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
 .rt-detail .rt-btns .rt-btn { width:auto; flex:1 1 200px; margin-top:0; }
 .rt-line { font-size:14px; margin:3px 0; color:var(--muted); }

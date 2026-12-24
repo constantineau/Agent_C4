@@ -314,17 +314,25 @@ def vocab(boat_model=None):
     return _names_src(boatinfo.frozen_for_current(boat_model))
 
 
-def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, boat_model: dict = None):
+def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, boat_model: dict = None,
+                    flying=None, out_of_service=None):
     """Sail-range advice for the dial + agent (see `_advice`), on one snapshot of the guide, its
     sails named in the boat's own words (resolved once for this answer). A frozen boat model from
-    another boat's playbook is dropped first: names AND fit thresholds are the boat being sailed."""
+    another boat's playbook is dropped first: names AND fit thresholds are the boat being sailed.
+    With the crew's `flying` set, a peel under way is settled (`settle_peel`, #557) inside the
+    same snapshot: both judgements read one guide and one vocabulary."""
     from . import boatinfo
     boat_model = boatinfo.frozen_for_current(boat_model)
     src = _names_src(boat_model)
     sections, overlaps = _guide()
     tok = _PINNED.set((_resolved(sections, src), overlaps))
     try:
-        return _with_chart(_advice(tws, twa, hoisted, boat_model, src), tws, twa, src)
+        def one(sail):
+            return _with_chart(_advice(tws, twa, sail, boat_model, src), tws, twa, src)
+        out = one(hoisted)
+        if flying:
+            out = settle_peel(out, flying, one, src=src, out_of_service=out_of_service)
+        return out
     finally:
         _PINNED.reset(tok)
 
@@ -336,8 +344,8 @@ def settle_peel(out, flying, advise, src=None, out_of_service=None):
     together), the change isn't owed any more: return the advice for that sail (`advise(sail)`),
     with `peel_from` naming the sail still to come down. Never when either sail is marked broken
     (`out_of_service`): advice about a broken sail stands. Anything else returns `out` as is.
-    `src` is the boat's sail words: pass `vocab(boat_model)`, the same the advice used (default:
-    the profile's alone)."""
+    `src` is the boat's sail words, the same the advice used (default: the profile's alone).
+    Call it through get_sail_advice(flying=...), which pins one guide for both judgements."""
     if not out or not out.get("available") or not flying:
         return out
     to = out.get("change_to")

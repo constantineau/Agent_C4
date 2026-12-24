@@ -216,7 +216,9 @@
     else if (press.phase === "busy" && nowMs - press.at < 20000) note = "Already running. One at a time.";
     else if (press.phase === "refused" && nowMs - press.at < 60000) note = press.detail;
     else if (press.phase === "error" && nowMs - press.at < 60000) note = press.detail;
-    else if (press.phase === "nolink" && nowMs - press.at < 60000) note = "No link to the boat. Try again.";
+    // a read newer than the failed press: the link is back, so is the note (Codex on #607)
+    else if (press.phase === "nolink" && nowMs - press.at < 60000 && (o.rrAt || 0) <= press.at)
+      note = "No link to the boat. Try again.";
     if (!note && !running && rr) {
       const lastEngine = press.engine || (pi.state === "error" && rr.state !== "error" ? "pi" : "orin");
       if (lastEngine === "pi" && pi.state === "error" && pi.detail) note = "Last try failed. " + pi.detail;
