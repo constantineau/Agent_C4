@@ -64,7 +64,11 @@ test("the legs line reads in plain words, with the documents' distance when know
   const ctx = load(["esc", "courseLegs", "courseLegsLine"]);
   ctx.esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const h = ctx.courseLegsLine({ ...COURSE, distance_nm: 259 });
-  assert.match(h, /Leg 1: \d+ nm · Leg 2: \d+ nm · To finish: \d+(\.\d)? nm · <b>Total \d+ nm<\/b>/);
+  assert.match(h, /Leg 1: \d+\.\d nm · Leg 2: \d+\.\d nm · To finish: \d+\.\d nm · <b>Total \d+\.\d nm<\/b>/);
+  // the shown legs add up to the shown total, give or take the last decimal (Gemini: 139+49+65+8.5 ≠ 260)
+  const shown = [...h.matchAll(/(?:Leg \d|To finish): (\d+\.\d) nm/g)].map((m) => Number(m[1]));
+  const tot = Number(h.match(/Total (\d+\.\d) nm/)[1]);
+  assert.ok(Math.abs(shown.reduce((a, b) => a + b, 0) - tot) <= 0.05 * shown.length + 1e-9);
   assert.match(h, /race documents say 259 nm/);
   const c = JSON.parse(JSON.stringify(COURSE)); c.start.lat = null;
   assert.match(ctx.courseLegsLine(c), /Leg 1: no position yet.*Total: set every position first/);

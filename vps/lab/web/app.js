@@ -1341,7 +1341,8 @@ function courseLegsLine(c) {
   if (typeof ChartRead === "undefined") return "";
   const { legs, total } = courseLegs(c, ChartRead.distNm);
   if (!legs.length) return "";
-  const nm = (x) => (x < 10 ? x.toFixed(1) : String(Math.round(x))) + " nm";
+  // one decimal throughout, so the legs visibly add up to the total (whole-mile legs didn't)
+  const nm = (x) => x.toFixed(1) + " nm";
   const parts = legs.map((l, i) => `${l.finish ? "To finish" : "Leg " + (i + 1)}: ${l.nm == null ? "no position yet" : nm(l.nm)}`);
   parts.push(total == null ? "Total: set every position first" : `<b>Total ${nm(total)}</b>`);
   return `<div class="legs t-sm muted">${parts.join(" · ")} <span>(straight lines${c.distance_nm ? `; race documents say ${esc(c.distance_nm)} nm` : ""})</span></div>`;
