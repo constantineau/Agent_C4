@@ -145,6 +145,8 @@
       '<g transform="rotate(' + rot + ' 12 12)"><path d="M12 20 L12 5 M12 4 L7.5 10 M12 4 L16.5 10"/></g></svg>';
   }
   const arrowKts = (twd, kts) => windArrow(twd) + r0(kts) + " kts";
+  /* #556: the wind direction in degrees true for the WIND face, a step smaller than the speed */
+  const windDir = (twd) => '<span class="t-dir">' + Math.round(((twd % 360) + 360) % 360) % 360 + "°T</span>";
 
   /* ---- watch-system formatting (CREW tile) ---- */
   // the watch read (status, countdown, CONSIDER) is pure and tested: crewwatch.js (#80)
@@ -228,7 +230,7 @@
         { tile: "sail",     status: "ok", text: "J1 is right. Hold the groove.", conf: "high" },
       ],
       tiles: {
-        wind:    { status: "ok", value: arrowKts(250, 12), sub: "16→12 kts · 8° right", chart: twsTrendTile(genDemoRace(false)),
+        wind:    { status: "ok", value: arrowKts(250, 12) + " " + windDir(250), sub: "16→12 kts · 8° right", chart: twsTrendTile(genDemoRace(false)),
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(250, 12)] }, { label: "−60 min", cols: [arrowKts(246, 14)] }, { label: "−120 min", cols: [arrowKts(242, 16)] }],
                    why: "Arrows point downwind (a north wind points down). Wind eased from 16 to 12 kts.", consider: "Wind is oscillating. Play the shifts.", clears: "—", based: ["boat wind log"], conf: "high" },
         playbook:{ status: "ok", value: "On plan: Left", sub: "oscillating ±6°",
@@ -238,7 +240,7 @@
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(250, 10)] }, { label: "+60 min", cols: [arrowKts(256, 13)] }, { label: "+120 min", cols: [arrowKts(262, 15)] }, { sep: true, label: "FORECAST VS. ACTUAL" }, { hdr: true, cols: ["forecast", "actual"] }, { label: "−60 min", cols: [arrowKts(244, 13), arrowKts(243, 14)] }, { label: "−120 min", cols: [arrowKts(240, 16), arrowKts(238, 17)] }],
                    why: "Building to ~15 kts, wind shifting right. Matching within 1 kt.", consider: "Plan sails for more wind.", clears: "—", based: ["forecast + boat wind"], conf: "high" },
         sail:    { status: "ok", value: "J1", sub: "in range · no change ahead", why: "You set J1. Right for 12 kts upwind.", consider: "No change.", clears: "TWS > 16 kts", based: ["you set J1", "best sail J1"], conf: "high" },
-        eta:     { status: "ok", value: "16 min", sub: "Cove Island", why: "~16 min to Cove Island at current speed.", consider: "On schedule for the mark.", clears: "—", based: ["ETA 16 min"], conf: "high" },
+        eta:     { status: "ok", value: "16 min", sub: "Cove Island · 1.9 nm · 252°T", why: "~16 min to Cove Island at current speed. 1.9 nm away, bearing 252°T.", consider: "On schedule for the mark.", clears: "—", based: ["ETA 16 min"], conf: "high" },
         ais:     { status: "ok", value: "2nd of 4 (div)", sub: "▲ Defiance 0:40 · ▽ Windquest 1:50", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. Il Mostro ⌛17m", cols: ["1.9 nm", "▲ 3:10 ahead"] }, { label: "2. ◆ Defiance", cols: ["3.4 nm", "▲ 0:40 ahead"] }, { label: "3. ◆ C4 (us)", emph: true, cols: ["3.2 nm", "—"] }, { label: "4. ◆ Windquest", cols: ["3.1 nm", "▽ 1:50 back"] }, { label: "5. Vayu ⌛22m, est.", cols: ["4.8 nm", "▽ 4:05 back"] }], why: "Estimated corrected standings, 5 boats. 2 on AIS, 2 from the tracker (delayed, 1 estimated forward). ◆ = our division (B).", consider: "Chase Defiance. Stay ahead of Windquest.", clears: "—", based: ["5 of 5 boats ranked", "AIS 2 · tracker 2 · estimated 1"], conf: "high" },
         charge:  { status: "ok", value: '72<div class="t-val2">Stbd on deck</div>', energy: 72, level: "fresh", sub: "Port in 1h 48m · fresh", why: "Crew energy 72% (fresh). Stbd on deck. Port takes over in 1h 48m.", consider: "Driver fresh — no rotation needed. Next watch change 1h 48m out.", clears: "—", based: ["helm steering: energy 72%", "watch plan: Stbd on · Port next"], conf: "high" },
         data:    { status: "ok", value: "5", sub: "5 sources live · 2 on backup", why: "5 sensor groups reporting. All sensor checks pass.", consider: "Instruments agree. Safe to use.", clears: "—", based: ["5 sources", "checks: all pass"], conf: "high" },
@@ -313,7 +315,7 @@
         { tile: "forecast", status: "watch", text: "Forecast is 2-3 kts light. Expect more wind.", conf: "med" },
       ],
       tiles: {
-        wind:    { status: "watch", value: arrowKts(262, 16), sub: "9→16 kts · 16° right", chart: twsTrendTile(genDemoRace(true)),
+        wind:    { status: "watch", value: arrowKts(262, 16) + " " + windDir(262), sub: "9→16 kts · 16° right", chart: twsTrendTile(genDemoRace(true)),
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(262, 16)] }, { label: "−60 min", cols: [arrowKts(252, 12)] }, { label: "−120 min", cols: [arrowKts(246, 9)] }],
                    why: "Arrows point downwind (a north wind points down). Wind built 7 kts and shifted right 16° in 2 h.", consider: "Wind shifted right and holding. Favour the right side.", clears: "the trend settles", based: ["boat wind log"], conf: "med" },
         playbook:{ status: "act", value: "Switch → Right", sub: "wind shifted right · go right",
@@ -323,7 +325,7 @@
                    rows: [{ label: "Now", emph: true, cols: [arrowKts(262, 16)] }, { label: "+60 min", cols: [arrowKts(268, 18)] }, { label: "+120 min", cols: [arrowKts(274, 19)] }, { sep: true, label: "FORECAST VS. ACTUAL" }, { hdr: true, cols: ["forecast", "actual"] }, { label: "−60 min", cols: [arrowKts(252, 12), arrowKts(256, 14)] }, { label: "−120 min", cols: [arrowKts(248, 10), arrowKts(252, 12)] }],
                    why: "Building to ~19 kts, shifting right. Forecast ~2 kts light.", consider: "Plan for more wind than forecast.", clears: "forecast matches again", based: ["forecast + boat wind"], conf: "med" },
         sail:    { status: "act",   value: "J1 → A3", sub: "in range · at Cove Island (bear away, ~4 min)", why: "You set J1. Next leg is 135° TWA, an A3 leg.", consider: "Get the A3 ready. Peel in ~4 min.", clears: "A3 hoisted", based: ["you set J1", "best sail A3 at TWA 135°"], conf: "high" },
-        eta:     { status: "watch", value: "4 min", sub: "Cove Island", why: "~4 min to Cove Island at current speed.", consider: "Mark in ~4 min. Prep the rounding.", clears: "after the rounding", based: ["ETA 4 min"], conf: "high" },
+        eta:     { status: "watch", value: "4 min", sub: "Cove Island · 0.5 nm · 248°T", why: "~4 min to Cove Island at current speed. 0.5 nm away, bearing 248°T.", consider: "Mark in ~4 min. Prep the rounding.", clears: "after the rounding", based: ["ETA 4 min"], conf: "high" },
         ais:     { status: "watch", value: "2nd of 4 (div)", sub: "▲ Defiance 1:20 · ▽ Windquest 2:10", rows: [{ hdr: true, cols: ["to fin", "± corrected"] }, { label: "1. ◆ Defiance", cols: ["2.9 nm", "▲ 1:20 ahead"] }, { label: "2. ◆ C4 (us)", emph: true, cols: ["3.0 nm", "—"] }, { label: "3. ◆ Windquest", cols: ["4.0 nm", "▽ 2:10 back"] }, { label: "4. Il Mostro ⌛31m, est.", cols: ["1.2 nm", "▽ 0:55 back"] }], why: "Estimated corrected standings, 4 boats. 2 on AIS, 1 from the tracker (delayed, estimated forward). ◆ = our division (B).", consider: "Close with Defiance on corrected. Cover at the crossings.", clears: "—", based: ["4 of 4 boats ranked", "AIS 2 · tracker 1 · estimated 1"], conf: "high" },
         charge:  { status: "act",   value: '28<div class="t-val2">Stbd on deck</div>', energy: 28, level: "rotate soon", sub: "Port in 4m · rotate soon", why: "Crew energy 28% (rotate soon). Steering getting ragged, speed dropping. Port up in 4 min.", consider: "Watch change in 4m — wake Port (Grant, Elise); rotate the helm at the change.", clears: "energy back above 65%", based: ["helm steering: energy 28%", "watch plan: change in 4m → Port"], conf: "med", components: { heading: 0.7, reversals: 0.8, heel: 0.4, "spd-def": 0.5 } },
         data:    { status: "watch", value: "4", sub: "⚑ aws", why: "4 sensor groups reporting, one stale. Check failed: masthead wind silent 78 s, using Orca Core.", consider: "Don't trust the flagged reading. Check another instrument first.", clears: "the check passes again", based: ["4 sources", "checks: masthead wind silent 78 s"], conf: "med" },
@@ -1064,8 +1066,7 @@
       }
       const chart = twsTrendTile(App.src === "live" ? raceData() : null) || null;
       // #556: the direction in degrees on the face, not only the arrow (TWD is true)
-      const twdTxt = '<span class="t-dir">' + Math.round(((nowS.twd % 360) + 360) % 360) % 360 + "°T</span>";
-      return { status: st, value: arrowKts(nowS.twd, nowS.tws) + " " + twdTxt, sub: sub, chart: chart, rows: rows,
+      return { status: st, value: arrowKts(nowS.twd, nowS.tws) + " " + windDir(nowS.twd), sub: sub, chart: chart, rows: rows,
         // the one place the arrow legend is explained (the forecast tile uses the same arrows)
         why: "Arrows point downwind (a north wind points down)." +
           (oldest ? " Wind " + (nowS.tws >= oldest.tws ? "built" : "eased") + " from " + r0(oldest.tws) + " to " + r0(nowS.tws) + " kts." : ""),
@@ -1245,10 +1246,12 @@
       const sub = noRankSub(fl, ranked, meIdx, orank) || ((subBits.join(" · ") || "standings (est.)") + basisTag);
       // tight racing on either side = watch (informational — there is no safety state here)
       const near = [ahead, behind].some((b) => b && Math.abs(b.corrected_delta_s) <= 120);
+      // #559: a place number needs two ranked boats; alone, "1." would read as leading
+      const numbered = ranked.length >= 2;
       const rows = [{ hdr: true, cols: ["to fin", "± corrected"] }].concat(
         st.slice(0, 10).map((r) => ({
           // #559: an unranked boat gets no "—" in front of its name: the name needs the room
-          label: (r.rank != null ? r.rank + ". " : "") + (r.our_division ? "◆ " : "") +
+          label: (numbered && r.rank != null ? r.rank + ". " : "") + (r.our_division ? "◆ " : "") +
                  esc2(fullBoatName(r)) + srcMark(r) + (r.source === "own" ? " (us)" : ""),   // whole name: the row wraps (#559)
           emph: r.source === "own" || r.our_division,
           cols: [r.dtf_nm != null ? r1(r.dtf_nm) + " nm" : "—",
@@ -3329,7 +3332,7 @@
     } else if (key === "playbook") {
       // the full strategy stack lives here now (synthesis → selector → track → drift → plays →
       // re-route), followed by the variant-agreement rows
-      g.innerHTML = strategyStackHtml() + (t.rows ? rowsHtml(t.rows) : "");
+      g.innerHTML = strategyStackHtml() + (t.rows ? rowsHtml(t.rows, t.rowsWrap) : "");
     } else if (key === "charge") {
       // CREW: the ENERGY section (score + level + gauge, always shown), then the watch panel
       // (schedule + live quick edits), then the fatigue component bars
@@ -3366,7 +3369,7 @@
       g.innerHTML = '<div class="dc-foot">' + stripTags(t.value || "—") +
         (t.sub ? " · " + t.sub : "") + '</div>' + courseMapHtml();
     } else if (t.rows) {
-      g.innerHTML = (t.value ? '<div class="dc-foot">' + t.value + (t.sub ? " · " + t.sub : "") + '</div>' : "") + rowsHtml(t.rows);
+      g.innerHTML = (t.value ? '<div class="dc-foot">' + t.value + (t.sub ? " · " + t.sub : "") + '</div>' : "") + rowsHtml(t.rows, t.rowsWrap);   // long names wrap here too (#559)
     } else if (t.components) {
       let bars = '<div class="bars">';
       for (const lbl of Object.keys(t.components)) {
@@ -3698,7 +3701,7 @@
       drawChart: drawChart, syncRouteLine: syncRouteLine, chartInputs: chartInputs, tileDataAge: tileDataAge,
       tileEl: tileEl, routeTileEl: routeTileEl, chartHeading: chartHeading, courseMatches: courseMatches,
       checkCourse: checkCourse, fetchTrack: fetchTrack, planOnCourse: planOnCourse, fetchChartData: fetchChartData, courseSig: courseSig, setChartView: setChartView, fetchReroute: fetchReroute,
-      provenanceTableHtml: provenanceTableHtml, provValue: provValue, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
+      provenanceTableHtml: provenanceTableHtml, populateDetail: populateDetail, SCENARIOS: SCENARIOS, provValue: provValue, twsTrendTile: twsTrendTile, fetchSailState: fetchSailState,
       fetchCourse: fetchCourse, fetchSelector: fetchSelector, fetchPower: fetchPower, navControlsHtml: navControlsHtml,
       navAction: navAction, fetchDeviation: fetchDeviation, fetchCopilotHealth: fetchCopilotHealth,
       rerouteView: rerouteView, resolveTheme: resolveTheme, sunElevation: sunElevation,

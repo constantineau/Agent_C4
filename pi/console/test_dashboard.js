@@ -1491,6 +1491,34 @@ test("#561 trend chart axis labels are HTML at 14 px, not viewBox-scaled SVG tex
   const m = css.match(/\.tt-lab\s*\{[^}]*font-size:\s*(\d+)px/);
   ok(m && Number(m[1]) >= 14, "tt-lab font size: " + (m && m[1]));
 });
+test("#559 FLEET alone: our row stays but carries no place number", () => {
+  const t = fleetTile({ own_rank: { overall: 1, of: 1, division: 1, division_of: 1, unranked: 2 },
+    standings: [{ boat: "C4", source: "own", rank: 1, our_division: true, corrected_delta_s: 0 }, { boat: "Fjord", dtf_nm: 4 }] });
+  const us = t.rows.find((x) => /C4/.test(x.label || ""));
+  ok(us && !/^1\./.test(us.label) && /\(us\)/.test(us.label), "our row: " + JSON.stringify(us));
+  const two = fleetTile({ own_rank: { overall: 1, of: 2, division: 1, division_of: 2, unranked: 0 },
+    standings: [{ boat: "C4", source: "own", rank: 1, corrected_delta_s: 0 }, { boat: "Fjord", rank: 2, corrected_delta_s: 60 }] });
+  ok(/^1\. /.test(two.rows[1].label) && /^2\. /.test(two.rows[2].label), "a real ranking keeps its numbers");
+});
+test("#559 the FLEET and PLAN details wrap long names too", () => {
+  const T = load();
+  T.D.App.src = "live";
+  const fl = T.D.BUILD.ais({ fleet: { available: true, own_rank: { overall: 1, of: 2, division: 1, division_of: 2 },
+    standings: [{ boat: "C4", source: "own", rank: 1, corrected_delta_s: 0 }, { boat: "Hooligan Racing", rank: 2, corrected_delta_s: 60 }] } });
+  T.D.App.data = { tiles: { ais: fl }, focus: "", notes: [] };
+  T.D.populateDetail("ais", false);
+  const h = T.ctx.document.getElementById("detGauge").innerHTML;
+  ok(/class="t-rows wrap"/.test(h) && /Hooligan Racing/.test(h), h);
+});
+test("demo scenarios show the wind degrees and the mark distance/bearing (#555 #556)", () => {
+  const T = load();
+  for (const k of Object.keys(T.D.SCENARIOS)) {
+    const tl = T.D.SCENARIOS[k].tiles;
+    if (!tl) continue;
+    ok(/°T<\/span>/.test(tl.wind.value), k + " wind: " + tl.wind.value);
+    ok(/ nm · \d+°T/.test(tl.eta.sub), k + " eta: " + tl.eta.sub);
+  }
+});
 test("#561 the drawer's sensor name wraps and keeps the backup ⚑", () => {
   const T = load();
   T.D.App.health = { available: true, provenance: { channels: {
