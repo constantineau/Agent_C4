@@ -82,11 +82,14 @@ test("a fill reply is dropped after a later fill or typing", async () => {
   assert.equal(d.own.boat, "B"); assert.equal(d.own.division, "dh");
 });
 
-test("Fleet line: names the active boat with a Use it here button; nothing when they match", () => {
+test("Fleet line: says what the race has vs the Boat page, with a copy button; nothing when they match", () => {
   const ctx = { esc, Opt: { boats: BOATS, activeBoat: "hooligan" } };
   const f = run(["sameOwnBoat", "ownMismatch", "fleetBoatLine"], ctx);
   const h = f.fleetBoatLine({ boat: "Old", sail: "USA 1" });
-  assert.ok(h.includes("The Boat page has <b>Hooligan</b>.") && h.includes("Use it here"));
+  assert.ok(h.includes("This race lists our boat as <b>Old</b> (USA 1).") && h.includes("The Boat page has <b>Hooligan</b> (USA 52521)."));
+  assert.ok(h.includes("Copy from Boat page") && !h.includes("Use it here"));
+  // #570: a race with only a name says the sail # is missing
+  assert.ok(f.fleetBoatLine({ boat: "C4" }).includes("<b>C4</b>, no sail #"));
   assert.equal(f.fleetBoatLine({ boat: "Hooligan", sail: "USA 52521" }), "");
   ctx.Opt.boats = [{ ...BOATS[0], name: "<i>x</i>" }];
   assert.ok(f.fleetBoatLine({}).includes("&lt;i&gt;x"));

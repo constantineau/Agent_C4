@@ -174,7 +174,10 @@ def races():
 @app.get("/api/races/{rid}")
 def race(rid: str):
     d = store.get_race(rid)
-    return d if d else JSONResponse({"detail": "not found"}, status_code=404)
+    if not d:
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    # when it was last saved, for the Fleet "saved" pill (#570); read-only, never stored
+    return {**d, "saved_at": store.race_saved_at(rid)}
 
 
 @app.get("/api/races/{rid}/start")
@@ -2636,6 +2639,7 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 def _write_race_locked(rid, definition, draft, overrides, report, stations, limits, sail_chart,
                        waypoints):
     prior = store.get_race(rid)
+    definition.pop("saved_at", None)          # the GET's file time, not race data (#570)
     for key, mine in (("stations", stations), ("route_limits", limits),
                       ("sail_chart", sail_chart), ("waypoints", waypoints)):
         if not mine:

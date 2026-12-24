@@ -83,6 +83,8 @@ main { padding: 18px 18px 72px; max-width: 1200px; margin: 0 auto; }
 .card h3 { margin: 0 0 12px; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em;
   font-weight: 700; color: var(--ink); }
 .card h4 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+/* units and times inside a capitalised heading keep their case: "kn", not "KN" (#574) */
+.card h3 .no-caps, .card h4 .no-caps { text-transform: none; letter-spacing: 0; }
 
 /* primary action — the one place the signature magenta is spent. Bare <button>s in the content area
    become the magenta CTA; .mini/.ghost stay secondary; #optRun + .gatebox button already use --accent. */
@@ -440,6 +442,11 @@ table.fleet-tbl { border-collapse: collapse; width: 100%; font-size: var(--fs-sm
 table.fleet-tbl th { text-align: left; color: var(--muted); font-weight: 600; font-size: var(--fs-sm);
   padding: 2px 6px; border-bottom: 1px solid var(--line); }
 table.fleet-tbl td { padding: 3px 6px; vertical-align: middle; }
+/* Fleet review's 1-2-3-4 steps: one row, or a 2 × 2 block when narrow, never 3 + 1 alone (#574) */
+.retro-steps { display: inline-flex; flex-wrap: nowrap; gap: 8px; }
+@media (max-width: 600px) { .retro-steps { display: inline-grid; grid-template-columns: repeat(2, auto); } }
+/* handicaps line up on the decimal point (#570) */
+table.fleet-tbl th.num, table.fleet-tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.fleet-tbl input.ein { padding: 5px 7px; }
 tr.winrow { background: var(--ok-fill); font-weight: 600; }
 /* inline trend bar (Lab-4 performance trend) */
