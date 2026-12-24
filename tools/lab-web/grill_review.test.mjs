@@ -159,6 +159,8 @@ test("#570 an offsetless ISO gun is the race's wall time, not the browser's (Cod
   // the input box and the summary both read 11:40 in the race zone, whatever the browser zone
   assert.equal(f.epochToWall("2026-07-18T11:40", "America/Detroit"), "2026-07-18T11:40");
   assert.equal(f.fleetGunText("2026-07-18T11:40:00", "America/Detroit"), "2026-07-18 11:40 EDT");
+  assert.equal(f.fleetGunText("2026-07-18 11:40:00", "America/Detroit"), "2026-07-18 11:40 EDT", "space separator (Codex #612)");
+  assert.equal(f.epochToWall("2026-07-18 11:40", "America/Detroit"), "2026-07-18T11:40", "input value keeps the T");
   assert.equal(f.gunEpoch("2026-07-18T11:40", "America/Detroit"), Date.UTC(2026, 6, 18, 15, 40) / 1000);
   // a real instant still converts
   assert.equal(f.epochToWall("2026-07-18T15:40:00Z", "America/Detroit"), "2026-07-18T11:40");

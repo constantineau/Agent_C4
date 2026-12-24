@@ -3556,7 +3556,7 @@ async function fleetUploadEntry() {
    onboard corrected standings a FULL-race estimate. Rides fleet_blob → POST /fleet/load. */
 // An SI extraction stores ISO times with no offset: that is the race's own wall time,
 // not this browser's (Codex #612). Strings with Z or ±hh:mm are real instants.
-const _WALL_ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
+const _WALL_ISO = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;   // the backend takes "T" or a space
 function gunEpoch(e, tz) {
   if (typeof e !== "string") return e;
   const m = e.match(_WALL_ISO);
@@ -3567,7 +3567,7 @@ function gunEpoch(e, tz) {
 }
 function epochToWall(e, tz) {
   if (e == null) return "";
-  if (typeof e === "string" && _WALL_ISO.test(e)) return e.slice(0, 16);
+  if (typeof e === "string" && _WALL_ISO.test(e)) return e.slice(0, 10) + "T" + e.slice(11, 16);
   try {
     // an SI extraction stores ISO local strings; the card writes epochs — render both
     const d = typeof e === "string" ? new Date(e) : new Date(e * 1000);
