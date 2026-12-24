@@ -1326,7 +1326,7 @@ function latLonIn(name, val, onchange) {
 // nm is null for a leg with a missing end; total is null until every leg has both ends (#579).
 function courseLegs(c, distNm) {
   const at = (lat, lon) => (lat == null || lon == null || isNaN(lat) || isNaN(lon) ? null : { lat: Number(lat), lon: Number(lon) });
-  const mid = (a, b) => (a && b ? { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 } : a);
+  const mid = (a, b) => (a && b ? { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 } : null);   // both ends or no point
   const fin = ((c.finish && Array.isArray(c.finish.points)) ? c.finish.points : []).filter(Boolean);
   const pts = [at((c.start || {}).lat, (c.start || {}).lon)];
   (c.marks || []).forEach((m) => pts.push(m.type === "gate" && m.lat2 != null
@@ -1752,7 +1752,10 @@ async function renderGameplan() {
       Opt.chosen = Opt.chosen || md.default.slice();
       await reloadBoats();
     } catch (e) { view.innerHTML = '<div class="placeholder">Couldn\'t load Find route.</div>'; return; }
+  } else {
+    await optRefreshModels();          // a new forecast run may have come out since the last visit
   }
+  optRunTicker();
   { const want = pickRace(Opt.races, Opt.raceId);          // the race picked on any tab
     if (want && want !== Opt.raceId) await optPickRace(want, false); }
   await optLoadStartDefault();
@@ -1851,6 +1854,23 @@ function optModelChecks() {
     const run = optModelRun(m[k], Date.now() / 1000);
     return `<label class="optchk"><input type="checkbox" value="${k}" ${on ? "checked" : ""} onchange="optToggle('${k}',this.checked)"> <span class="mdl" title="${attr(modelPlain(k))}"><span>${esc(k.toUpperCase())}${ens}</span>${modelPlain(k) ? `<small>${esc(modelPlain(k))}</small>` : ""}${run ? `<small>${esc(run)}</small>` : ""}</span></label>`;
   }).join("");
+}
+// Re-read /api/models (cycles move on) and repaint the model list if Find route is on screen.
+async function optRefreshModels() {
+  try {
+    const md = await (await apiGet("/api/models")).json();
+    if (md && md.models) Opt.models = md.models;
+  } catch (e) { /* keep what we had */ }
+  const el = document.querySelector(".opt-models");
+  if (el) el.innerHTML = optModelChecks();
+}
+// While Find route is open, refresh run ages every 5 min (#581); stops once the page is left.
+function optRunTicker() {
+  if (Opt.runTick) return;
+  Opt.runTick = setInterval(() => {
+    if (!document.querySelector(".opt-models")) { clearInterval(Opt.runTick); Opt.runTick = null; return; }
+    optRefreshModels();
+  }, 5 * 60 * 1000);
 }
 // The newest run a route would use now, e.g. "12Z run, 4 h old" (/api/models gives its cycle), so
 // the run's age shows before any route exists (#581). A route can still fall back to the run before.

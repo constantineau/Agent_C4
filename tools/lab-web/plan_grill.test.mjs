@@ -320,3 +320,22 @@ test("Rules header names the race and says what saves by itself (#565)", () => {
   assert.match(p, /NOR = Notice of Race/);
   assert.match(grab("paintLearnings"), /Notes for this race <span class="fw-400 muted">— \$\{esc\(d\.name/);
 });
+
+test("legs: a gate or two-point finish with one end missing leaves the total open (Codex #613)", () => {
+  const ctx = load(["courseLegs"]);
+  const c = JSON.parse(JSON.stringify(COURSE));
+  const fin = c.finish && c.finish.points;
+  if (fin && fin.length > 1) { fin[1].lat = null; assert.equal(ctx.courseLegs(c, ChartRead.distNm).total, null, "finish half missing"); }
+  const g = JSON.parse(JSON.stringify(COURSE));
+  const gate = g.marks.find((m) => m.type === "gate");
+  if (gate) { gate.lon2 = null; assert.equal(ctx.courseLegs(g, ChartRead.distNm).total, null, "gate half missing"); }
+  assert.ok((fin && fin.length > 1) || gate, "fixture has a gate or a two-point finish");
+});
+
+test("Find route re-reads model runs on each visit and every 5 min while open (Codex #613)", () => {
+  const src = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "app.js"), "utf8");
+  const rg = src.slice(src.indexOf("async function renderGameplan"), src.indexOf("async function renderGameplan") + 1500);
+  assert.match(rg, /else \{\s*await optRefreshModels\(\);/);
+  assert.match(rg, /optRunTicker\(\);/);
+  assert.match(src, /function optRunTicker\(\)[\s\S]{0,400}5 \* 60 \* 1000/);
+});

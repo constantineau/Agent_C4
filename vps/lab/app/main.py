@@ -439,6 +439,11 @@ def _with_cycles(models):
     out = {}
     for name, info in models.items():
         info = dict(info)
+        if getattr(MODELS.get(name), "OM_MODEL", None):
+            # Open-Meteo sources (ICON, GEM, RRFS) take whatever run Open-Meteo has; the clock
+            # rule would guess a run we can't confirm, so show no age (Codex #613).
+            out[name] = info
+            continue
         try:
             info["cycle"] = MODELS[name].pick_cycle().strftime("%Y-%m-%dT%H:%MZ")
         except Exception:   # noqa: BLE001 — a model without a clock rule just shows no age

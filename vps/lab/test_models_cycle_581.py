@@ -19,6 +19,10 @@ def test_every_model_gets_its_newest_run():
     assert set(got) == set(M.available_models())
     now = dt.datetime(2026, 12, 24, 16, 30, tzinfo=dt.timezone.utc)
     for name, info in got.items():
+        if getattr(M.MODELS[name], "OM_MODEL", None):
+            # Open-Meteo picks the run itself; we can't confirm which, so no age (Codex #613)
+            assert "cycle" not in info, name
+            continue
         assert info["cycle"] == M.MODELS[name].pick_cycle(now).strftime("%Y-%m-%dT%H:%MZ"), name
         run = dt.datetime.strptime(info["cycle"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=dt.timezone.utc)
         assert run <= now and now - run < dt.timedelta(hours=36), (name, info["cycle"])
@@ -39,6 +43,13 @@ def test_a_model_without_a_clock_rule_just_has_no_cycle(monkeypatch):
     monkeypatch.setitem(M.MODELS, "gfs", NoClock())
     out = main._with_cycles({"gfs": {"kind": "deterministic"}})
     assert out == {"gfs": {"kind": "deterministic"}}
+
+
+def test_open_meteo_sources_show_no_run():
+    out = main._with_cycles({"icon": {"kind": "deterministic"}, "gem": {"kind": "deterministic"},
+                             "rrfs": {"kind": "deterministic"}, "gfs": {"kind": "deterministic"}})
+    assert all("cycle" not in out[k] for k in ("icon", "gem", "rrfs"))
+    assert "cycle" in out["gfs"]
 
 
 if __name__ == "__main__":
