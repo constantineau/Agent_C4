@@ -359,8 +359,10 @@ function scPaintChart() {
     return `<text x="${scX(cx)}" y="${scY(cy)}" class="sc-name" text-anchor="middle">${esc(s.name)}</text>`;
   }).join("");
   const tg = (SCs.data || {}).targets;
-  const tgt = SCs.ov.targets && tg ? ["up", "down"].map((k) => (tg[k] || []).length > 1
-    ? `<polyline points="${scPts((tg[k] || []).filter(([a, t]) => t <= SCD.T1))}" fill="none" class="sc-tgt"/>` : "").join("") : "";
+  const tgt = SCs.ov.targets && tg ? ["up", "down"].map((k) => {
+    const pts = (tg[k] || []).filter(([a, t]) => t <= SCD.T1);       // only what fits the chart
+    return pts.length > 1 ? `<polyline points="${scPts(pts)}" fill="none" class="sc-tgt"/>` : "";
+  }).join("") : "";
   const colors = Object.fromEntries(SCs.work.sails.map((s) => [s.name, s.color]));
   // one dot per steady stretch once "From our sailing" has looked (sailchart_learn.js), else the log
   const logPts = (typeof sclDots === "function" && sclDots()) || SCs.log;
