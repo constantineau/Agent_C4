@@ -38,11 +38,11 @@ test("#570 our blank Sail # / MMSI are flagged, amber; nothing when both are set
 
 test("#570 the folded start times show our division's gun, zone named", () => {
   const ctx = { esc };
-  const f = run(["epochToWall", "tzAbbr", "fleetGunText"], ctx);
+  const f = run(["_WALL_ISO", "tzOffsetMs", "zonedWallToEpoch", "gunEpoch", "epochToWall", "tzAbbr", "fleetGunText"], ctx);
   const e = Date.UTC(2026, 6, 18, 15, 40) / 1000;     // 11:40 EDT
   assert.equal(f.fleetGunText(e, "America/Detroit"), "2026-07-18 11:40 EDT");
   // An ISO start with no race zone still names this browser's zone (Codex #612).
-  const g2 = run(["epochToWall", "tzAbbr", "localZone", "fleetGunText"], ctx);
+  const g2 = run(["_WALL_ISO", "tzOffsetMs", "zonedWallToEpoch", "gunEpoch", "epochToWall", "tzAbbr", "localZone", "fleetGunText"], { esc });
   assert.match(g2.fleetGunText("2026-07-18T15:40:00Z", ""), / [A-Z][A-Za-z0-9+:-]+$/);
   const g = body("fleetGunsCard");
   assert.ok(g.includes("ours (${esc(ourDiv)})") && g.includes("ourGun"));
@@ -151,4 +151,19 @@ test("#574 #581 Recordings rows: plain words for the LOG time and measured spots
   const r = body("debRecRows");
   assert.ok(r.includes("LOG was on for") && r.includes("The debrief uses all"));
   assert.ok(!r.includes("measured points") && !r.includes("measured cells"));
+});
+
+test("#570 an offsetless ISO gun is the race's wall time, not the browser's (Codex #612)", () => {
+  const f = run(["_WALL_ISO", "tzOffsetMs", "zonedWallToEpoch", "gunEpoch", "epochToWall", "tzAbbr", "localZone", "fleetGunText"], { esc });
+  // the input box and the summary both read 11:40 in the race zone, whatever the browser zone
+  assert.equal(f.epochToWall("2026-07-18T11:40", "America/Detroit"), "2026-07-18T11:40");
+  assert.equal(f.fleetGunText("2026-07-18T11:40:00", "America/Detroit"), "2026-07-18 11:40 EDT");
+  assert.equal(f.gunEpoch("2026-07-18T11:40", "America/Detroit"), Date.UTC(2026, 6, 18, 15, 40) / 1000);
+  // a real instant still converts
+  assert.equal(f.epochToWall("2026-07-18T15:40:00Z", "America/Detroit"), "2026-07-18T11:40");
+});
+
+test("#570 the blank Sail #/MMSI warning updates as you type (Codex #612)", () => {
+  assert.ok(body("paintFleet").includes('id="fleet-own-missing"') || src.includes('<div id="fleet-own-missing">${fleetOwnMissing(own)}</div>'));
+  assert.ok(body("fleetOwnSet").includes('getElementById("fleet-own-missing")'));
 });

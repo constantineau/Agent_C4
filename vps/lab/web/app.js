@@ -3444,6 +3444,10 @@ function fleetOwnSet(f, v) {
   own[f] = v;
   if (f === "rating") own.rating_col = _fleetOwnCols().rating;
   if (f === "tod_allowance") own.tod_col = _fleetOwnCols().tod;
+  if (f === "sail" || f === "mmsi") {
+    const w = typeof document !== "undefined" && document.getElementById("fleet-own-missing");
+    if (w) w.innerHTML = fleetOwnMissing(own);
+  }
 }
 function fleetAddRow() { Lab.editDef.fleet.push({ boat: "", division: "", cls: "", owner: "", sail: "", orc_gph: null, rating: null, mmsi: "", source: "manual" }); Lab.fleetEdit = true; paintFleet(); }
 function fleetRemove(i) { Lab.editDef.fleet.splice(i, 1); paintFleet(); }
@@ -3550,8 +3554,19 @@ async function fleetUploadEntry() {
 
 /* Division GUN TIMES (from the SIs, race morning) — the elapsed-time term that makes the
    onboard corrected standings a FULL-race estimate. Rides fleet_blob → POST /fleet/load. */
+// An SI extraction stores ISO times with no offset: that is the race's own wall time,
+// not this browser's (Codex #612). Strings with Z or ±hh:mm are real instants.
+const _WALL_ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
+function gunEpoch(e, tz) {
+  if (typeof e !== "string") return e;
+  const m = e.match(_WALL_ISO);
+  if (!m) return Date.parse(e) / 1000;
+  const [, y, mo, d, h, mi] = m.map(Number);
+  return tz ? zonedWallToEpoch(y, mo, d, h, mi, tz) : new Date(y, mo - 1, d, h, mi).getTime() / 1000;
+}
 function epochToWall(e, tz) {
   if (e == null) return "";
+  if (typeof e === "string" && _WALL_ISO.test(e)) return e.slice(0, 16);
   try {
     // an SI extraction stores ISO local strings; the card writes epochs — render both
     const d = typeof e === "string" ? new Date(e) : new Date(e * 1000);
@@ -3579,7 +3594,7 @@ function fleetGunSet(div, val) {
 function fleetGunText(e, tz) {
   const w = epochToWall(e, tz);
   if (!w) return "";
-  const sec = typeof e === "string" ? Date.parse(e) / 1000 : e;
+  const sec = gunEpoch(e, tz);
   return w.replace("T", " ") + " " + (tz ? tzAbbr(tz, sec) : localZone(sec));
 }
 function fleetGunsCard(roster, own) {
@@ -3842,7 +3857,7 @@ function paintFleet() {
         ${_fleetOwnCols().tod ? `<label>ToD allowance (s/nm) ${inp(own.tod_allowance, "s/nm", "fleetOwnSet('tod_allowance',this.value)", 70)}</label>` : ""}
         <label title="The boat's radio ID, used to find it on AIS">MMSI ${inp(own.mmsi, "MMSI", "fleetOwnSet('mmsi',this.value)", 100)}</label>
       </div>
-      ${fleetOwnMissing(own)}
+      <div id="fleet-own-missing">${fleetOwnMissing(own)}</div>
       <div class="t-sm mt-6 muted">Race scoring: <b>${esc(sc.method || "not set")}</b>. Set it in <a href="#rules">Rules</a>.</div>
     </div>
 
