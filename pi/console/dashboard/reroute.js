@@ -234,10 +234,10 @@
     else if (fallback) button = { label: "Use simple route", disabled: nowMs < (press.armAt || 0),
       engine: "pi" };
     else button = { label: "Re-route now", disabled: false, engine: "orin" };
-    // #560: with no link (no read yet, or a press that got no answer and no read since) the
-    // button looks it: dimmed, says so, and a tap still retries
-    const linkDown = !rr || (press.phase === "nolink" && nowMs - press.at < 60000 &&
-      (o.rrAt || 0) <= press.at);
+    // #560: with no link (no read yet, or a press that got no answer and no read since: a
+    // cached read from before the press doesn't count, however long ago) the button looks it:
+    // dimmed, says so, and a tap still retries
+    const linkDown = !rr || (press.phase === "nolink" && (o.rrAt || 0) <= press.at);
     button.dim = !!(linkDown && !running && !posting && !starting && !fallback);
     if (button.dim) button.label = NO_LINK_BTN;
 

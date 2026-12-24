@@ -322,17 +322,28 @@ def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, b
         _PINNED.reset(tok)
 
 
-def settle_peel(out, flying, advise):
-    """#557 mid-peel: two sails flying, the advice judged one of them (the stored driver), and
-    the sail its change calls for is already the other one up. The change isn't owed any more:
-    return the advice for that sail (`advise(sail)`), with `peel_from` naming the sail still to
-    come down. Anything else returns `out` as is. Sail names only by membership in the set."""
+def settle_peel(out, flying, advise, src=None, out_of_service=None):
+    """#557 mid-peel: two sails up, the advice judged one of them (the stored driver), and the sail
+    its change calls for is already the other one up. When the two are a real PEEL (they fill the
+    same slot, by the boat's own sail families: J1 -> J3, A2 -> A3; never C0 + J2, which fly
+    together), the change isn't owed any more: return the advice for that sail (`advise(sail)`),
+    with `peel_from` naming the sail still to come down. Never when either sail is marked broken
+    (`out_of_service`): advice about a broken sail stands. Anything else returns `out` as is.
+    `src` is the boat's sail words (default: this boat's, as the advice names them)."""
     if not out or not out.get("available") or not flying:
         return out
     to = out.get("change_to")
     crew = out.get("crew_sail")
     up = {str(s).strip().upper(): s for s in flying if s}
     if not to or not crew or str(to).upper() == str(crew).upper() or str(to).upper() not in up:
+        return out
+    broken = {str(x).strip().upper() for x in (out_of_service or ()) if x}
+    if str(crew).upper() in broken or str(to).upper() in broken:
+        return out
+    if src is None:
+        src = _names_src(None)
+    one = SV.slot(crew, src)
+    if one is None or one != SV.slot(up[str(to).upper()], src):
         return out
     settled = advise(up[str(to).upper()])
     if not settled or not settled.get("available"):

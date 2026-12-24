@@ -377,7 +377,8 @@ def sail(tws: float | None = None, twa: float | None = None, hoisted: str | None
     bm = (deviation._load_playbook() or {}).get("boat_model")
     out = sails.get_sail_advice(tws, twa, hoisted, boat_model=bm)
     # #557: mid-peel the new sail is already up: judge it, not the one coming down
-    out = sails.settle_peel(out, flying, lambda s: sails.get_sail_advice(tws, twa, s, boat_model=bm))
+    out = sails.settle_peel(out, flying, lambda s: sails.get_sail_advice(tws, twa, s, boat_model=bm),
+                            out_of_service=sails._out_of_service())
     if old_wind and not out.get("available"):
         out = dict(out, note="Wind too old for a sail call.", wind_old=True)
     if window_s is not None and out.get("available"):

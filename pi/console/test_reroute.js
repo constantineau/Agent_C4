@@ -127,7 +127,11 @@ test("error: a failed run says why, the button stays usable, the old route stays
   // a read that lands after the failed press: the link is back, the button is lit again
   const back = v({ rr: IDLE, rrAt: NOW + 1000, press: RT.afterPress("orin", null, null, NOW), nowMs: NOW + 2000 });
   assert.equal(back.button.dim, false);
-  assert.equal(back.button.label, "Re-route now");
+  assert.equal(back.button.label, "Re-route now");  // Codex on #607: with only a cached read from before the press, no link stays past 60 s,
+  // until a newer read lands
+  const later = v({ rr: IDLE, rrAt: NOW - 1000, press: RT.afterPress("orin", null, null, NOW), nowMs: NOW + 5 * 60000 });
+  assert.equal(later.button.dim, true);
+  assert.equal(later.button.label, "No link · Try again");
 });
 
 test("#560 NO LINK: the button is dimmed and says No link, still tappable to retry", () => {

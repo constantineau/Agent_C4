@@ -150,7 +150,8 @@ def _advice(chart, tws, twa, flying):
         bm = (deviation._load_playbook() or {}).get("boat_model")
         v = sails.get_sail_advice(tws, twa, hoisted, boat_model=bm)
         # #557: mid-peel, the sail the change calls for is already up (as GET /sail)
-        v = sails.settle_peel(v, flying, lambda s: sails.get_sail_advice(tws, twa, s, boat_model=bm))
+        v = sails.settle_peel(v, flying, lambda s: sails.get_sail_advice(tws, twa, s, boat_model=bm),
+                              out_of_service=gone)
     except Exception:  # noqa: BLE001 — no /sail answer: the chart's own words
         return adv
     if not v.get("available") or v.get("source") != "chart":

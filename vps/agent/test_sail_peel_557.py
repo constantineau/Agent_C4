@@ -62,16 +62,40 @@ def test_unavailable_or_no_flying_set_is_a_no_op():
     assert sails.settle_peel(out, [], advise) is out
 
 
-def test_names_only_by_membership_with_a_fake_advisor():
-    """No boat-specific names: any sail the change calls for that is flying settles the peel."""
+def test_names_only_by_family_with_a_fake_advisor():
+    """No boat-specific names: the boat's own families say which sails share a slot."""
     calls = []
 
     def fake(sail):
         calls.append(sail)
         return {"available": True, "crew_sail": sail, "fit": "in_range", "change_to": None}
+    src = {"sail_inventory": ["GENOA", "BLADE"], "sail_families": {"GENOA": "genoa", "BLADE": "jib"}}
     out = {"available": True, "crew_sail": "GENOA", "fit": "overpowered", "change_to": "BLADE"}
-    got = sails.settle_peel(out, ["GENOA", "BLADE"], fake)
+    got = sails.settle_peel(out, ["GENOA", "BLADE"], fake, src=src)
     assert calls == ["BLADE"] and got["crew_sail"] == "BLADE" and got["peel_from"] == "GENOA"
+
+
+def test_two_sails_flown_together_are_not_a_peel():
+    """Codex on #607: C0 + J2 fly together (different slots). Advice calling for the J2 that is
+    already up keeps the C0's advice; the C0 is not 'coming down'."""
+    def fake(sail):
+        raise AssertionError("re-judged a combination as a peel: " + sail)
+    out = {"available": True, "crew_sail": "C0", "fit": "wrong_angle", "change_to": "J2"}
+    assert sails.settle_peel(out, ["C0", "J2"], fake, src={}) is out
+
+
+def test_a_broken_sail_keeps_its_change_advice():
+    """Never settle away advice about a broken sail: the J1 is marked out of service."""
+    out = advise("J1")
+    assert sails.settle_peel(out, ["J1", "J3"], advise, out_of_service={"J1"}) is out
+    assert sails.settle_peel(out, ["J1", "J3"], advise, out_of_service={"j3"}) is out
+
+
+def test_a_sail_of_no_known_family_is_never_a_peel():
+    def fake(sail):
+        raise AssertionError("guessed a slot for " + sail)
+    out = {"available": True, "crew_sail": "BIG", "fit": "overpowered", "change_to": "SMALL"}
+    assert sails.settle_peel(out, ["BIG", "SMALL"], fake, src={}) is out
 
 
 def test_engine_sail_endpoint_reads_the_flying_set(monkeypatch):
@@ -91,8 +115,13 @@ def test_engine_sail_endpoint_reads_the_flying_set(monkeypatch):
             return {"available": True, "crew_sail": "J1", "fit": "overpowered", "change_to": "J3"}
         return {"available": True, "crew_sail": sail, "fit": "in_range", "change_to": None}
     monkeypatch.setattr(engine_app.sails, "get_sail_advice", fake)
+    monkeypatch.setattr(engine_app.sails, "_out_of_service", lambda: set())
     out = engine_app.sail(tws=22, twa=40)
     assert out["crew_sail"] == "J3" and out["peel_from"] == "J1" and not out.get("change_to")
     # an explicit `hoisted` asks about that sail alone: no peel settling
     one = engine_app.sail(tws=22, twa=40, hoisted="J1")
     assert one["change_to"] == "J3" and "peel_from" not in one
+    # the J1 marked broken: its change advice stands
+    monkeypatch.setattr(engine_app.sails, "_out_of_service", lambda: {"J1"})
+    broke = engine_app.sail(tws=22, twa=40)
+    assert broke["change_to"] == "J3" and "peel_from" not in broke
