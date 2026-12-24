@@ -32,6 +32,7 @@
   const FALLBACK_WHY = "Simple route: one forecast, doesn't check the shore.";
   const OLD_COURSE = "Route is for an old course.";
   const INCOMPLETE = "Route incomplete.";
+  const NO_LINK_BTN = "No link · Try again";       // #560: the button while the link is down
   const NO_ZONES = "No zones or rounding sides aboard. Send the course again from the Lab.";
   // the same warning from a sensor computer or GPU still running the older words
   const NO_ZONES_OLD = "No zones or rounding sides aboard. Redeploy the course.";
@@ -215,7 +216,9 @@
     else if (press.phase === "busy" && nowMs - press.at < 20000) note = "Already running. One at a time.";
     else if (press.phase === "refused" && nowMs - press.at < 60000) note = press.detail;
     else if (press.phase === "error" && nowMs - press.at < 60000) note = press.detail;
-    else if (press.phase === "nolink" && nowMs - press.at < 60000) note = "No link to the boat. Try again.";
+    // a read newer than the failed press: the link is back, so is the note (Codex on #607)
+    else if (press.phase === "nolink" && nowMs - press.at < 60000 && (o.rrAt || 0) <= press.at)
+      note = "No link to the boat. Try again.";
     if (!note && !running && rr) {
       const lastEngine = press.engine || (pi.state === "error" && rr.state !== "error" ? "pi" : "orin");
       if (lastEngine === "pi" && pi.state === "error" && pi.detail) note = "Last try failed. " + pi.detail;
@@ -233,6 +236,12 @@
     else if (fallback) button = { label: "Use simple route", disabled: nowMs < (press.armAt || 0),
       engine: "pi" };
     else button = { label: "Re-route now", disabled: false, engine: "orin" };
+    // #560: with no link (no read yet, or a press that got no answer and no read since: a
+    // cached read from before the press doesn't count, however long ago) the button looks it:
+    // dimmed, says so, and a tap still retries
+    const linkDown = !rr || (press.phase === "nolink" && (o.rrAt || 0) <= press.at);
+    button.dim = !!(linkDown && !running && !posting && !starting && !fallback);
+    if (button.dim) button.label = NO_LINK_BTN;
 
     // the face's one line: what's happening, else what went wrong, else the suggestion, else the
     // last route

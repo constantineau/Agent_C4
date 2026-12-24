@@ -686,6 +686,7 @@ test("#295 overlapping health polls: an older one finishing late doesn't hide th
 });
 test("#295 no Orin / no copilot (any boat): no line, no error", async () => {
   const T = load();
+  T.D.App.rr = { orin: { reachable: false }, pi: {} }; T.D.App.rrAt = T.now();   // the Pi answers (#560)
   for (const impl of [() => Promise.reject(new Error("no route to host")),
     () => Promise.resolve({ ok: false, status: 502, json: () => Promise.resolve({}) })]) {
     T.ctx.fetchImpl = impl;
@@ -810,6 +811,19 @@ test("#335 another boat sailed: the PLAYS block says the playbook is whose, play
   ok(T.D.playsHtml() === "", "no playbook: the block stays hidden, as before");
   T.D.App.plays = { available: true, n_plays: 2, plays: [], watchlist: [], sail_state: {} };
   ok(T.D.playsHtml().includes("No what-ifs close. Watching 2."), "same boat: what-ifs as before");
+});
+
+test("#575 what-if panel words: a watchlist with nothing ready reads right; a broken sail can trigger", () => {
+  const T = load();
+  const W = { name: "Gear loss", closeness: 0.7, nearest_gap: {} };
+  T.D.App.plays = { available: true, n_plays: 3, plays: [], watchlist: [W], sail_state: {} };
+  const h = T.D.playsHtml();
+  ok(h.includes("None ready.") && h.includes("CLOSE TO KICKING IN"), "watchlist words: " + h);
+  ok(!h.includes("No what-ifs close"), "says none close right above the close ones: " + h);
+  T.D.App.plays = { available: true, n_plays: 3, plays: [], watchlist: [], sail_state: { out_of_service: ["J1"] } };
+  const g = T.D.playsHtml();
+  ok(!/what-ifs are ready/i.test(g), "a broken sail does not make what-ifs ready: " + g);
+  ok(g.includes("Broken sail can trigger gear-loss what-ifs."), "broken-sail words: " + g);
 });
 
 /* #314: the console's storage keys moved from "sr33.dash.*" to "c4.dash.*". */
@@ -1287,6 +1301,35 @@ test("#544 no chart aboard: the look-ahead is as before (cert sail vs the guide'
     zones: [{ sail: "J1", twa_min: 0, twa_max: 100 }, { sail: "A3", twa_min: 100, twa_max: 180 }] };
   ok(sailTile(base, 60).value === "J2", "J2 up, J1 zone: the cert equivalent matches, no change");
   ok(sailTile(base, 130).value === "J2 → A3", "A3 zone after the mark");
+});
+
+test("#557 mid-peel: the new sail is up, so the tile reads it and says the old one is still up, no change owed", () => {
+  // the engine judges the sail the peel is going TO once it is flying, and names the one coming down
+  const t = sailTile({ crew_sail: "J3", hoisted_sail: "J3", fit: "in_range", optimal_sail: "J3", peel_from: "J1",
+    zones: [{ sail: "J3", twa_min: 0, twa_max: 180 }] }, null);
+  ok(t.value === "J3", "the tile still calls a change: " + t.value);
+  ok(t.status === "ok", "a peel under way is not an act: " + t.status);
+  ok(/J1 still up/.test(t.sub) && !/change now/.test(t.sub), "sub: " + t.sub);
+  ok(!/Change to/.test(t.consider), "consider: " + t.consider);
+});
+
+test("Codex on #607: a route read asked before a failed press can't clear No link", async () => {
+  const T = load();
+  T.D.App.src = "live";
+  const IDLE = { orin: { reachable: true }, pi: {} };
+  let answer;
+  T.ctx.fetchImpl = () => new Promise((res) => { answer = res; });
+  const poll = T.D.fetchReroute();                  // asked now...
+  T.tick(2000);
+  T.D.App.rtPress = { phase: "nolink", engine: "orin", at: T.now() };   // ...a press then got no answer
+  T.tick(1000);
+  answer({ ok: true, status: 200, json: () => Promise.resolve(IDLE) });  // the old ask lands after it
+  await poll;
+  ok(T.D.rerouteView().button.dim === true, "an older read cleared No link");
+  T.ctx.fetchImpl = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(IDLE) });
+  T.tick(1000);
+  await T.D.fetchReroute();                         // a read asked after the press: link back
+  ok(T.D.rerouteView().button.dim === false, "a newer read did not clear No link");
 });
 
 /* ---------------- 2026-12-22 iPad polish (#583, #585, #593, #594) ---------------- */
