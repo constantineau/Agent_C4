@@ -1247,9 +1247,14 @@ async function detailApprove(approved) {
   const setMsg = (t) => { const m = document.getElementById("detailMsg"); if (m) m.textContent = t; };
   // unsaved edits: save them first, so the warning count asked about is this definition's,
   // not the last check's (Codex #613); approve then persists exactly what was checked
-  if (approved && editDirty() && !(await detailSave(true))) return;
+  if (approved && editDirty()) {
+    if (!(await detailSave(true))) return;
+    paintDetail();                                   // the warnings list on screen is the one asked about
+  }
+  const snap = JSON.stringify(Lab.editDef);          // approve exactly what was just checked
   if (approved && !(await approveOk())) return;
-  const sent = JSON.parse(JSON.stringify(Lab.editDef)), ed = Lab.editDef;
+  if (JSON.stringify(Lab.editDef) !== snap) { setMsg("The race changed while you were asked. Save it, then approve again."); return; }
+  const sent = JSON.parse(snap), ed = Lab.editDef;
   try {
     const r = await postDef(`/api/races/${encodeURIComponent(sent.race_id)}/approve`,
       { definition: sent, approved });

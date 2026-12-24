@@ -356,6 +356,15 @@ test("Add item on a filtered checklist switches back to All so the blank item sh
 test("Approve with unsaved edits saves first, so the warning count is current (Codex #613)", () => {
   const src = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "app.js"), "utf8");
   const da = src.slice(src.indexOf("async function detailApprove("), src.indexOf("async function approveOk("));
-  const iSave = da.indexOf("editDirty() && !(await detailSave(true))"), iAsk = da.indexOf("await approveOk()");
+  const iSave = da.indexOf("await detailSave(true)"), iAsk = da.indexOf("await approveOk()");
+  assert.ok(da.includes("if (approved && editDirty()) {"), "only when there are unsaved edits");
   assert.ok(iSave > 0 && iAsk > iSave, "save (fresh warnings) before the confirm");
+});
+
+test("Approve sends the snapshot it checked, repaints the warnings first, and stops if it changed (Codex #613)", () => {
+  const src = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "app.js"), "utf8");
+  const da = src.slice(src.indexOf("async function detailApprove("), src.indexOf("async function approveOk("));
+  assert.ok(da.indexOf("paintDetail();") < da.indexOf("await approveOk()"), "repaint before asking");
+  assert.match(da, /const snap = JSON\.stringify\(Lab\.editDef\);[\s\S]*await approveOk\(\)[\s\S]*JSON\.stringify\(Lab\.editDef\) !== snap/);
+  assert.match(da, /const sent = JSON\.parse\(snap\)/);
 });
