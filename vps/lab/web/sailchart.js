@@ -391,11 +391,13 @@ function scLegendHtml(targets, dots, sails) {
   if (targets) rows.push(`<span class="sc-leg"><svg width="28" height="10" aria-hidden="true"><line x1="1" y1="5" x2="27" y2="5" class="sc-tgt"/></svg>
     Target angles: the polar's best angle upwind and downwind at each wind speed</span>`);
   if (dots) {
-    const swatch = `<svg width="${12 * Math.max(1, Math.min(4, (sails || []).length)) + 2}" height="12" aria-hidden="true">${(sails || []).slice(0, 4)
-      .map((x, i) => `<circle cx="${7 + i * 12}" cy="6" r="4.5" fill="${esc(x.color)}" class="sc-dot"/>`).join("") || '<circle cx="7" cy="6" r="4.5" fill="#8899a6" class="sc-dot"/>'}</svg>`;
+    // a few sail colours, then the grey "unknown sail" dot; the Sails list is the colour key
+    const cols = [...(sails || []).slice(0, 3).map((x) => x.color), "#8899a6"];
+    const swatch = `<svg width="${12 * cols.length + 2}" height="12" aria-hidden="true">${cols
+      .map((c, i) => `<circle cx="${7 + i * 12}" cy="6" r="4.5" fill="${esc(c)}" class="sc-dot"/>`).join("")}</svg>`;
     rows.push(`<span class="sc-leg">${swatch} Our sailing: ${dots === "stretch"
       ? "one dot per steady stretch, bigger = longer"
-      : "one dot per logged reading"}, in the colour of the sail that was up. Grey = no sail logged, or one not on this chart.</span>`);
+      : "one dot per logged reading"}, in the colour of the sail that was up (colours as in Sails). Grey = no sail logged, or one not on this chart.</span>`);
   }
   return rows.length ? `<div class="t-sm muted sc-legend">${rows.join("")}</div>` : "";
 }
