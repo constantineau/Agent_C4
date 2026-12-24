@@ -698,8 +698,10 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
 .sc-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .sc-leg { display: flex; align-items: center; gap: 8px; }
 .sc-leg svg { flex: none; }
-.sc-edge { stroke: transparent; stroke-width: 10; cursor: copy; }
-.sc-h { fill: #fff; stroke: #111; stroke-width: 2; cursor: move; }
+.sc-edge { stroke: transparent; stroke-width: 22; cursor: copy; touch-action: manipulation; }
+.sc-h { fill: #fff; stroke: #111; stroke-width: 2; pointer-events: none; }
+/* a finger-sized grab ring round each point; no scroll or zoom starts on it */
+.sc-hit { fill: transparent; cursor: move; touch-action: none; }
 .sc-h.sel { fill: var(--cyan); }
 .sc-selhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .sc-selname { font-size: 20px; }

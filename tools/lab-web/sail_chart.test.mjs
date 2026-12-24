@@ -16,7 +16,7 @@ function lab() {
   vm.createContext(ctx);
   vm.runInContext(src + `\nthis.__f = { SCD, scX, scY, scFromXY, scInside, scSailsAt, scRanges,
     scOverlaps, scNearestEdge, scInsertPoint, scRemovePoint, scPush, scUndo, scLockState, scLogDots,
-    scFold, scRouteLines, scRouteNote, scVsPolarHtml, scLegendHtml };`, ctx);
+    scFold, scRouteLines, scRouteNote, scVsPolarHtml, scLegendHtml, scAddMidpoint };`, ctx);
   return ctx.__f;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -177,4 +177,34 @@ test("legend explains the dashed target lines and the dots, only when shown", ()
   assert.match(log, /Grey = no sail logged/);
   assert.match(f.scLegendHtml(true, "stretch", sails), /one dot per steady stretch, bigger = longer/);
   assert.match(f.scLegendHtml(false, "log", []), /fill="#8899a6"/, "no sails: a grey dot");
+});
+
+test("Add point: the middle of the edge after the picked point, else of the longest edge", () => {
+  const f = lab();
+  const poly = [[30, 0], [30, 10], [90, 10], [90, 0]];
+  const r = f.scAddMidpoint(poly, 1);
+  assert.deepEqual(plain(r.poly), [[30, 0], [30, 10], [60, 10], [90, 10], [90, 0]]);
+  assert.equal(r.index, 2);
+  // wraps from the last point back to the first
+  assert.deepEqual(plain(f.scAddMidpoint(poly, 3).poly)[4], [60, 0]);
+  // nothing picked: the longest edge (the 60 deg top or bottom, not the 10 kn sides)
+  const n = f.scAddMidpoint(poly, null);
+  assert.ok([[60, 10], [60, 0]].some((p) => JSON.stringify(p) === JSON.stringify(plain(n.poly)[n.index])));
+  assert.equal(f.scAddMidpoint(poly, 0, 4), null, "at the point cap");
+  // the true middle, so it stays on a short slanted edge (Codex #620)
+  assert.deepEqual(plain(f.scAddMidpoint([[30, 10], [31, 10.5], [40, 0]], 0).poly)[1], [30.5, 10.25]);
+  assert.deepEqual(plain(poly), [[30, 0], [30, 10], [90, 10], [90, 0]], "input untouched");
+});
+
+test("editing works by touch: pointer events, a finger-sized grab ring, no dblclick or mouse-only drag", () => {
+  assert.doesNotMatch(src, /onmousedown="scDragStart|ondblclick=|addEventListener\("mousemove"|addEventListener\("mouseup"/);
+  assert.match(src, /class="sc-hit" onpointerdown="scDragStart\(event,\$\{i\}\)"/);
+  assert.match(src, /r="22" class="sc-hit"/);
+  assert.match(src, /addEventListener\("pointercancel", up\)/);
+  assert.match(src, /da: p0\[0\] - at\[0\], dt: p0\[1\] - at\[1\]/, "the grab keeps its offset from the point");
+  assert.match(src, /onpointerup="scEdgeTap\(event\)"/);
+  assert.match(src, /onclick="scAddPt\(\)"/);
+  assert.match(src, /confirm\(`Remove \$\{SCs\.sel\} from the chart\?/);
+  const css = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "styles.css"), "utf8");
+  assert.match(css, /\.sc-hit \{[^}]*touch-action: none/);
 });
