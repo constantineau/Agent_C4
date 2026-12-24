@@ -502,7 +502,7 @@ test("#95 G53 the trend chart's 'now' label is anchored at its end", () => {
   const hist = []; for (let i = 0; i <= 210; i += 5) hist.push({ t: s - i * 60, tws: 10 + (i % 3), twd: 200 });
   hist.reverse();
   const html = T.D.twsTrendTile(hist);
-  ok(/text-anchor="end">now</.test(html), "now label: " + (html.match(/<text[^>]*>now</) || ["missing"])[0]);
+  ok(/class="tt-lab tt-end"[^>]*>now</.test(html), "now label: " + (html.match(/<span[^>]*>now</) || ["missing"])[0]);
 });
 test("#95 G55 a hidden coach line is hidden", () => {
   const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
@@ -1429,6 +1429,109 @@ test("#583 the table marks true and magnetic, and the AGE column is words", () =
   ok(/15 s<span class="prov-n">2 sensors<\/span>/.test(h) && !/ \/2/.test(h), "age column: " + h);
   ok(T.D.provValue("lat", -33.5, "°") === "33° 30.000′ S" && T.D.provValue("lon", 151.25, "°") === "151° 15.000′ E", "S and E");
   ok(T.D.provValue("lat", 43.99999999, "°") === "44° 0.000′ N", "minutes round up to a whole degree");
+});
+
+/* ---------------- #555 #556 #559 #561 on-deck tiles ---------------- */
+test("#555 Time to Mark: distance and bearing on the sub line", () => {
+  const T = load();
+  const t = T.D.BUILD.eta({ navigator: { available: true,
+    next_mark: { name: "Windward", distance_nm: 2.43, bearing_deg: 214.6, eta_min: 18 } } });
+  ok(/2\.4 nm/.test(t.sub) && /215°T/.test(t.sub) && /Windward/.test(t.sub), "sub: " + t.sub);
+  const far = T.D.BUILD.eta({ navigator: { available: true,
+    next_mark: { name: "Gate", distance_nm: 233.46, bearing_deg: 5, eta_min: 900 } } });
+  ok(/233 nm/.test(far.sub) && /5°T/.test(far.sub), "far: " + far.sub);
+  const none = T.D.BUILD.eta({ navigator: { available: true, next_mark: { name: "Gate", eta_min: 9 } } });
+  ok(none.sub === "Gate", "no distance sent: " + none.sub);
+  const away = T.D.BUILD.eta({ navigator: { available: true,
+    next_mark: { name: "Gate", distance_nm: 3.04, bearing_deg: 100, eta_min: null } } });
+  ok(away.status === "na" && /Gate · 3 nm · 100°T/.test(away.sub) && /not closing/.test(away.sub), "no ETA: " + JSON.stringify(away));
+});
+test("#556 Wind face carries TWD in degrees true", () => {
+  const T = load();
+  const t = T.D.BUILD.wind({ conditions: { available: true, tws: 14.2, twd: 247.4 } });
+  ok(/14 kts/.test(t.value) && /247°T/.test(t.value), "face: " + t.value);
+});
+test("#556 the drawer prints TWA / AWA as port / stbd, never negative", () => {
+  const T = load();
+  ok(T.D.provValue("twa", -36.2, "°") === "36° port", T.D.provValue("twa", -36.2, "°"));
+  ok(T.D.provValue("awa", 32, "°") === "32° stbd", T.D.provValue("awa", 32, "°"));
+  ok(T.D.provValue("twa", 324, "°") === "36° port", "0-360: " + T.D.provValue("twa", 324, "°"));
+  ok(T.D.provValue("twa", 180, "°") === "180°" && T.D.provValue("awa", 0.2, "°") === "0°", "dead ahead / astern");
+  ok(T.D.provValue("twd", 213.4, "°") === "213°T", "TWD unchanged");
+});
+test("#559 FLEET with no other boat ranked is grey, not OK", () => {
+  const alone = fleetTile({ own_rank: { overall: 1, of: 1, division: 1, division_of: 1, unranked: 3 },
+    standings: [{ boat: "US", source: "own", rank: 1, corrected_delta_s: 0 }, { boat: "Rival", dtf_nm: 4 }] });
+  ok(alone.status === "na", "alone: " + alone.status);
+  const unranked = fleetTile({ gaps: ["own rating missing, no corrected gaps"],
+    own_rank: { overall: null, of: 0, division: null, division_of: 1, unranked: 2 },
+    standings: [{ boat: "Rival", dtf_nm: 4 }, { boat: "US", source: "own", dtf_nm: 5 }] });
+  ok(unranked.status === "na", "us unranked: " + unranked.status);
+  const lead = fleetTile({ own_rank: { overall: 1, of: 2, division: 1, division_of: 2, unranked: 0 },
+    standings: [{ boat: "US", source: "own", rank: 1, corrected_delta_s: 0 },
+                { boat: "Rival", rank: 2, corrected_delta_s: 600 }] });
+  ok(lead.status === "ok", "a real ranking: " + lead.status);
+});
+test("#559 FLEET rows: unranked boats carry no rank dash and wrap instead of cutting the name", () => {
+  const t = fleetTile({ own_rank: { overall: 1, of: 1, division: 1, division_of: 1, unranked: 1 },
+    standings: [{ boat: "US", source: "own", rank: 1, corrected_delta_s: 0 }, { boat: "Heartbreaker", dtf_nm: 4 },
+                { boat: "Hooligan Racing", dtf_nm: 5 }] });
+  const r = t.rows.find((x) => /Heartbreaker/.test(x.label || ""));
+  ok(r && !/^—/.test(r.label), "row: " + JSON.stringify(r));
+  ok(t.rows.some((x) => /Hooligan Racing/.test(x.label || "")), "long name cut in the row: " + JSON.stringify(t.rows));
+  const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
+  ok(/\.t-rows\.wrap \.t-row \.rl\s*\{[^}]*white-space:\s*normal/.test(css), "no wrapping row style");
+  ok(!/(^|\n)\.t-rows\.wrap \.t-row \.rl\s*\{[^}]*line-clamp/.test(css) &&
+     /\.tile \.t-rows\.wrap \.t-row \.rl\s*\{[^}]*line-clamp:\s*2/.test(css), "the 2-line clamp must be on tile faces only");
+});
+test("#561 trend chart axis labels are HTML at 14 px, not viewBox-scaled SVG text", () => {
+  const T = load();
+  const s = T.now() / 1000;
+  const hist = []; for (let i = 0; i <= 210; i += 5) hist.push({ t: s - i * 60, tws: 10 + (i % 3), twd: 200 });
+  hist.reverse();
+  const html = T.D.twsTrendTile(hist);
+  ok(!/<text/.test(html), "SVG text still in the tile chart");
+  ok(/class="tt-lab[^"]*"[^>]*>now</.test(html) && /class="tt-lab[^"]*"[^>]*>−3h</.test(html), html);
+  const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
+  const m = css.match(/\.tt-lab\s*\{[^}]*font-size:\s*(\d+)px/);
+  ok(m && Number(m[1]) >= 14, "tt-lab font size: " + (m && m[1]));
+});
+test("#559 FLEET alone: our row stays but carries no place number", () => {
+  const t = fleetTile({ own_rank: { overall: 1, of: 1, division: 1, division_of: 1, unranked: 2 },
+    standings: [{ boat: "C4", source: "own", rank: 1, our_division: true, corrected_delta_s: 0 }, { boat: "Fjord", dtf_nm: 4 }] });
+  const us = t.rows.find((x) => /C4/.test(x.label || ""));
+  ok(us && !/^1\./.test(us.label) && /\(us\)/.test(us.label), "our row: " + JSON.stringify(us));
+  const two = fleetTile({ own_rank: { overall: 1, of: 2, division: 1, division_of: 2, unranked: 0 },
+    standings: [{ boat: "C4", source: "own", rank: 1, corrected_delta_s: 0 }, { boat: "Fjord", rank: 2, corrected_delta_s: 60 }] });
+  ok(/^1\. /.test(two.rows[1].label) && /^2\. /.test(two.rows[2].label), "a real ranking keeps its numbers");
+});
+test("#559 the FLEET and PLAN details wrap long names too", () => {
+  const T = load();
+  T.D.App.src = "live";
+  const fl = T.D.BUILD.ais({ fleet: { available: true, own_rank: { overall: 1, of: 2, division: 1, division_of: 2 },
+    standings: [{ boat: "C4", source: "own", rank: 1, corrected_delta_s: 0 }, { boat: "Hooligan Racing", rank: 2, corrected_delta_s: 60 }] } });
+  T.D.App.data = { tiles: { ais: fl }, focus: "", notes: [] };
+  T.D.populateDetail("ais", false);
+  const h = T.ctx.document.getElementById("detGauge").innerHTML;
+  ok(/class="t-rows wrap"/.test(h) && /Hooligan Racing/.test(h), h);
+});
+test("demo scenarios show the wind degrees and the mark distance/bearing (#555 #556)", () => {
+  const T = load();
+  for (const k of Object.keys(T.D.SCENARIOS)) {
+    const tl = T.D.SCENARIOS[k].tiles;
+    if (!tl) continue;
+    ok(/°T<\/span>/.test(tl.wind.value), k + " wind: " + tl.wind.value);
+    ok(/ nm · \d+°T/.test(tl.eta.sub), k + " eta: " + tl.eta.sub);
+  }
+});
+test("#561 the drawer's sensor name wraps and keeps the backup ⚑", () => {
+  const T = load();
+  T.D.App.health = { available: true, provenance: { channels: {
+    heel: { value: 2, unit: "°", device: "GPS24xd-NMEA2000", rank: 2, fell_back: true, age_s: 1 } } } };
+  const h = T.D.provenanceTableHtml();
+  ok(/class="rc prov-sen">GPS24xd-NMEA2000 #2<span class="prov-mk"> ⚑<\/span>/.test(h), h);
+  const css = fs.readFileSync(path.join(DIR, "dashboard.css"), "utf8");
+  ok(/\.rc\.prov-sen\s*\{[^}]*white-space:\s*normal/.test(css), "sensor cell does not wrap");
 });
 
 (async () => {
