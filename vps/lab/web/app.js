@@ -3579,7 +3579,8 @@ function fleetGunSet(div, val) {
 function fleetGunText(e, tz) {
   const w = epochToWall(e, tz);
   if (!w) return "";
-  return w.replace("T", " ") + " " + (tz ? tzAbbr(tz, typeof e === "string" ? Date.parse(e) / 1000 : e) : localZone(e));
+  const sec = typeof e === "string" ? Date.parse(e) / 1000 : e;
+  return w.replace("T", " ") + " " + (tz ? tzAbbr(tz, sec) : localZone(sec));
 }
 function fleetGunsCard(roster, own) {
   const divs = [...new Set([(own.division || ""), ...roster.map((e) => e.division || "")]

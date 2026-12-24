@@ -41,6 +41,9 @@ test("#570 the folded start times show our division's gun, zone named", () => {
   const f = run(["epochToWall", "tzAbbr", "fleetGunText"], ctx);
   const e = Date.UTC(2026, 6, 18, 15, 40) / 1000;     // 11:40 EDT
   assert.equal(f.fleetGunText(e, "America/Detroit"), "2026-07-18 11:40 EDT");
+  // An ISO start with no race zone still names this browser's zone (Codex #612).
+  const g2 = run(["epochToWall", "tzAbbr", "localZone", "fleetGunText"], ctx);
+  assert.match(g2.fleetGunText("2026-07-18T15:40:00Z", ""), / [A-Z][A-Za-z0-9+:-]+$/);
   const g = body("fleetGunsCard");
   assert.ok(g.includes("ours (${esc(ourDiv)})") && g.includes("ourGun"));
 });
