@@ -687,10 +687,9 @@ button.qh-btn[aria-expanded="true"] > span { color: var(--ink); border-color: va
   .sc-cols { grid-template-columns: 180px minmax(0, 1fr); }
   .sc-side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; align-items: start; }
 }
-/* narrow pane: one column, the chart first */
+/* narrow pane: one column; the Sails list (the dots' colour key) stays above the chart */
 @container (max-width: 800px) {
   .sc-cols { grid-template-columns: 1fr; }
-  .sc-chartcard { order: -1; }
 }
 .sc-sail { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .sc-sail .muted { margin-left: auto; font-size: var(--fs-sm); }
