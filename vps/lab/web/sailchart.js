@@ -284,7 +284,7 @@ function scPaint() {
     </div>
     ${SCs.msg ? `<div class="sc-msg">${esc(SCs.msg)}</div>` : ""}
     ${scImportPanel()}
-    <div class="sc-cols">
+    <div class="sc-wrap"><div class="sc-cols">
       <div class="card sc-sails">${scSailList()}</div>
       <div class="card sc-chartcard">
         <div class="sc-chips">
@@ -296,7 +296,7 @@ function scPaint() {
         <div id="scChart"></div>
       </div>
       <div class="sc-side">${scSidePanel()}</div>
-    </div>
+    </div></div>
     <div id="scLearn" class="card sc-learn"></div>
   </div>`;
   scPaintChart();
