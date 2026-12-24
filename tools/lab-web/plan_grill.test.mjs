@@ -329,6 +329,9 @@ test("legs: a gate or two-point finish with one end missing leaves the total ope
   const g = JSON.parse(JSON.stringify(COURSE));
   const gate = g.marks.find((m) => m.type === "gate");
   if (gate) { gate.lon2 = null; assert.equal(ctx.courseLegs(g, ChartRead.distNm).total, null, "gate half missing"); }
+  const g2 = JSON.parse(JSON.stringify(COURSE));
+  const gate2 = g2.marks.find((m) => m.type === "gate");
+  if (gate2) { gate2.lat2 = null; gate2.lon2 = null; assert.equal(ctx.courseLegs(g2, ChartRead.distNm).total, null, "gate with no second end"); }
   assert.ok((fin && fin.length > 1) || gate, "fixture has a gate or a two-point finish");
 });
 
@@ -338,4 +341,10 @@ test("Find route re-reads model runs on each visit and every 5 min while open (C
   assert.match(rg, /else \{\s*await optRefreshModels\(\);/);
   assert.match(rg, /optRunTicker\(\);/);
   assert.match(src, /function optRunTicker\(\)[\s\S]{0,400}5 \* 60 \* 1000/);
+});
+
+test("Add item on a filtered checklist switches back to All so the blank item shows (Codex #613)", () => {
+  const src = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "app.js"), "utf8");
+  const ra = src.slice(src.indexOf("function reqAdd()"), src.indexOf("function reqRemove("));
+  assert.match(ra, /Lab\.rulesFilter = "all"/);
 });

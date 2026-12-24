@@ -1329,7 +1329,7 @@ function courseLegs(c, distNm) {
   const mid = (a, b) => (a && b ? { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 } : null);   // both ends or no point
   const fin = ((c.finish && Array.isArray(c.finish.points)) ? c.finish.points : []).filter(Boolean);
   const pts = [at((c.start || {}).lat, (c.start || {}).lon)];
-  (c.marks || []).forEach((m) => pts.push(m.type === "gate" && m.lat2 != null
+  (c.marks || []).forEach((m) => pts.push(m.type === "gate"         // a gate needs both ends
     ? mid(at(m.lat, m.lon), at(m.lat2, m.lon2)) : at(m.lat, m.lon)));
   if (fin.length) pts.push(fin.length > 1 ? (at(fin[0].lat, fin[0].lon) && mid(at(fin[0].lat, fin[0].lon), at(fin[1].lat, fin[1].lon))) : at(fin[0].lat, fin[0].lon));
   const legs = [];
@@ -4050,6 +4050,7 @@ function reqAdd() {
   while (ids.has(id)) { n++; id = "req-" + n; }
   Lab.editDef.requirements.push({ id, category: "safety", phase: "pre_start", text: "",
     trigger_type: "none", trigger_detail: "", deliver_to_ipad: false, critical: false, source: "" });
+  if (Lab.rulesFilter && Lab.rulesFilter !== "open") Lab.rulesFilter = "all";   // keep the new blank item in view
   paintRules();
 }
 function reqRemove(i) { rulesRemove(Lab.editDef.requirements, i, "checklist item"); }
