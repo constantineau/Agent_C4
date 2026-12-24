@@ -93,6 +93,21 @@ test("#583 grey (muted) text is 3:1 or better on every panel, in every theme; ni
   assert.ok(reddish(THEMES.night["--muted"]), "night --muted is red");
 });
 
+test("#573 text colours are 4.5:1 or better (WCAG AA) on every panel, in every theme", () => {
+  for (const [t, b] of Object.entries(THEMES)) {
+    for (const fg of ["--text", "--muted", "--link", "--watch"])
+      for (const bg of ["--bg", "--panel", "--panel2"])
+        assert.ok(contrast(b[fg], b[bg]) >= 4.5, t + " " + fg + " " + b[fg] + " on " + bg + " " + b[bg] + ": " + contrast(b[fg], b[bg]).toFixed(2));
+    assert.ok(contrast(b["--on-accent"], b["--accent"]) >= 4.5, t + " button text on the accent");
+  }
+});
+
+test("#573 placeholders and the chart's empty-state link use the theme's readable colours", () => {
+  const css = noComments(read("vps/lab/web/styles.css"));
+  assert.match(css, /(^|\})\s*::placeholder\s*\{[^}]*color:\s*var\(--muted\)[^}]*opacity:\s*1/, "global ::placeholder rule");
+  assert.match(css, /\.chart-empty a\s*\{[^}]*color:\s*var\(--link\)/, "chart empty-state link colour");
+});
+
 test("#560 the dimmed No link button stays readable in every theme: muted text + border, no fade", () => {
   const css = noComments(read("pi/console/dashboard/dashboard.css"));
   const rule = (css.match(/\.rt-btn\.rt-dim\s*\{[^}]*\}/) || [""])[0];

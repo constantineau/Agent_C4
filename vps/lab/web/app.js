@@ -93,6 +93,22 @@ function agreeWord(c) {
 const MODEL_PLAIN = { gfs: "US global", hrrr: "US detail, 48 h", rrfs: "US detail, 84 h", ecmwf: "European",
   icon: "German", gem: "Canadian", gefs: "US many-run", "ecmwf-ens": "European many-run", ecmwf_ens: "European many-run" };
 const modelPlain = (k) => MODEL_PLAIN[String(k || "").toLowerCase()] || "";
+// Plain meanings for the short names the Lab shows, for explain.js qterms (#569, tap to explain).
+const TERM_NOTES = {
+  GPH: "General Purpose Handicap: the boat's rating, in seconds per mile. A handicap, not its speed today. Lower is faster.",
+  ToT: "Time on Time: sailed time × this number = corrected time.",
+  MMSI: "The boat's radio ID. Used to find it on AIS.",
+  ORC: "Handicap read from ORC.",
+  entry: "No ORC handicap. Enter it by hand.",
+  SOG: "Speed over the ground, from GPS.",
+  "COG °T": "Course over the ground, from GPS, in degrees true.",
+  DTF: "Distance to the finish.",
+  TWS: "True wind speed: the wind as it blows, not as felt on the moving boat.",
+  TWA: "True wind angle: the true wind off the bow, 0° to 180°.",
+  SER: "Safety Equipment Requirements: the race's safety gear rules.",
+  "Sail codes": "J jib, G genoa, C0 Code 0 (light-air reacher), A asymmetric spinnaker, S symmetric spinnaker.",
+};
+const termsHelp = (...names) => (typeof qterms === "function" ? qterms(names.map((n) => [n, TERM_NOTES[n]])) : "");
 function qhToggle(ev, b) {
   ev.preventDefault(); ev.stopPropagation();
   const t = b.nextElementSibling, open = t.hidden;
@@ -2294,7 +2310,7 @@ function boatModelCard(m) {
   return `<div class="card boatmodel">
     <h3>Boat model — sails and reefs</h3>
     <div class="t-sm mb-10 muted">Which sail to fly is in the <a href="#sailchart">Sail chart</a>. Source: ${esc(m.source || "—")}.</div>
-    <div class="bm-inv">Sails: ${inv}</div>
+    <div class="bm-inv">Sails: ${inv} ${termsHelp("Sail codes")}</div>
     ${typeof ChartSails !== "undefined" ? ChartSails.cardHtml(m, esc) : ""}
     ${renderSailConfig(m)}
     <div class="jib-edit bm-save">
@@ -4019,7 +4035,7 @@ function paintFleet() {
     </div>
 
     <div class="card">
-      <h3>Our boat</h3>
+      <h3>Our boat ${termsHelp("GPH", "ToT", "MMSI")}</h3>
       <div class="opt-controls">${boatPickerHtml("fleetBoat")}</div>
       ${fleetBoatLine(own)}
       <div class="mt-6 opt-controls">
@@ -4073,7 +4089,7 @@ function paintFleet() {
     ${roster.length ? "</details>" : "</div>"}
 
     <div class="card">
-      <h3>Boat list
+      <h3>Boat list ${termsHelp("ORC", "entry", "GPH", "ToT", "MMSI")}
         ${roster.length ? `<span class="ml-8 pill warn if-dirty">not saved</span><span class="ml-8 pill ok if-clean">saved</span>${fleetSavedAt(d) ? `<span class="ml-6 t-sm fw-400 muted no-caps if-clean">${esc(stampAgo(fleetSavedAt(d)))}</span>` : ""}` : ""}</h3>
       ${roster.length ? fleetGlance(roster) : `<div class="banner warn">No boats yet. Import above or add boats by hand. Then <b>Save</b>.</div>`}
       <details ${Lab.fleetEdit ? "open" : ""} class="mt-10" ontoggle="Lab.fleetEdit=this.open">
@@ -4425,7 +4441,7 @@ function paintMonitor() {
         <div class="dep-row"><b style="min-width:78px;display:inline-block">Fleet</b> ${flLine} <span class="muted">· ${esc(permNote)}</span></div>
       </div>
     </div>
-    ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="fw-400 muted">— from the ${esc(monSourceLabel(fl))}</span></h3>
+    ${fixes.length ? `<div class="card"><h3>Fleet positions <span class="fw-400 muted">— from the ${esc(monSourceLabel(fl))}</span> ${termsHelp("SOG", "COG °T", "DTF")}</h3>
       <div class="t-sm mb-4 muted">Tap a row to find that boat on the map. ★ us · ● nearest rivals · ${fixes.every((f) => fixAge(f.time) != null && fixAge(f.time) > staleAfter) ? `<b>every position is over ${fmtAge(staleAfter)} old</b>` : `grey = position over ${fmtAge(staleAfter)} old`}.</div>
       <table class="fleet-tbl mon-tbl"><thead><tr><th>Boat</th><th class="num" title="Speed over the ground (GPS)">SOG</th><th class="num" title="Course over the ground (GPS)">COG °T</th><th class="num" title="Distance to the finish">DTF</th><th>Age</th></tr></thead><tbody>
       ${fixes.map((f, i) => ({ f, i })).sort((a, b) => (b.f.own ? 1 : 0) - (a.f.own ? 1 : 0) || (a.f.dtf_nm ?? 1e9) - (b.f.dtf_nm ?? 1e9)).map(({ f, i }) => `<tr class="mon-row${f.own ? " own" : rivals.idx.has(i) ? " rival" : ""}${fixAge(f.time) != null && fixAge(f.time) > staleAfter ? " old" : ""}" onclick="monFocus(${i})" title="Show on the map">
@@ -5912,7 +5928,7 @@ function polSvg() {
     // no label on the curve: they piled on each other and on the ring numbers; the legend names
     // every line (G40)
   }
-  return `<svg viewBox="30 16 350 600" style="width:100%;max-width:440px;max-height:80vh;display:block" role="img"
+  return `<svg class="pol-svg" viewBox="30 16 350 600" role="img"
     aria-label="Observed polar, TWS ${Pol.tws} kn, by ${Pol.split === "race" ? "race instance" : "sail configuration"}">${out.join("")}</svg>`;
 }
 
@@ -6059,23 +6075,30 @@ function paintPolar() {
     ${polDangerBanner(d.races || [])}
     <div class="card">
       <h3>Observed polar <span class="fw-400 muted">— what the boat really sailed, from the instruments</span>
-        ${qhelp("Measured wind and boat speed only. The dashed line is the ORC rating, shown for reference.")}</h3>
+        ${typeof qterms === "function" ? qterms([["Polar", "Measured wind and boat speed only. The dashed line is the ORC rating, shown for reference."], ["TWS", TERM_NOTES.TWS], ["TWA", TERM_NOTES.TWA]]) : ""}</h3>
+      <div class="pol-fig">
+        <div class="pol-ctl">
+          <div class="mb-6 opt-controls">TWS: ${chips}</div>
+          <div class="mb-6 opt-controls">race: ${raceSel} &nbsp; sails: ${cfgSel} &nbsp;
+            <span class="nowrap"><span class="muted">lines by:</span> ${splitRadio}</span></div>
+          ${typeof polScControls === "function" ? `<div class="mb-6 opt-controls">${polScControls()}</div>` : ""}
+          ${byRace ? `<div class="t-sm mb-4 muted">One line per race, all sails together. The sail filter is off.</div>` : ""}
+        </div>
+        <div class="pol-plot">${polSvg()}</div>
+        <div class="pol-key">
+          <div class="t-sm mt-4 muted">${legend}${legendTail}</div>
+          ${typeof polScLegend === "function" ? polScLegend() : ""}
+          <div class="t-sm mt-4 muted">Rings every 2 kn, up to ${polMaxV()} kn. The scale never changes, so a longer line is a faster boat.</div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Races in the polar</h3>
       ${(d.races || []).map((r) => r.skipped
         ? `<div class="t-sm muted">⊘ ${esc(r.name)} — ${esc(r.skipped)}</div>`
         : `<div class="t-sm muted"><b style="color:var(--ink)">${esc(r.name)}</b> · ${r.hours} h · ${r.fixes} readings (${r.refused_by_trust} failed the instrument check) · ${r.measured_samples} measured${r.refused_below_min_twa ? ", " + r.refused_below_min_twa + " below " + ((d.grid || {}).min_twa_deg || 30) + "° TWA (not sailing)" : ""}${r.cells != null ? " → " + r.cells + " measured points" : ""}${r.thin_cells ? " (+" + r.thin_cells + " under " + minS + " s, left out)" : ""} · instruments: ${trustDanger(r.trust_danger_s, r.trust_line) ? '<span class="pill bad">⚠ fault, see above</span>' : esc(r.trust_line || "—")}</div>`).join("")}
       <div class="mt-6"><button class="mini" onclick="polRefresh()" ${Pol.busy ? "disabled" : ""}>${Pol.busy ? "Rebuilding…" : "Rebuild"}</button>
       <span class="t-sm muted"> built ${d.generated_at ? esc(stampAgo(d.generated_at)) : "—"}${d.refresh_error ? " · last refresh failed: " + esc(d.refresh_error) : ""}</span></div>
-    </div>
-    <div class="card">
-      <div class="mb-6 opt-controls">TWS: ${chips}</div>
-      <div class="mb-6 opt-controls">race: ${raceSel} &nbsp; sails: ${cfgSel} &nbsp;
-        <span class="nowrap"><span class="muted">lines by:</span> ${splitRadio}</span></div>
-      ${typeof polScControls === "function" ? `<div class="mb-6 opt-controls">${polScControls()}</div>` : ""}
-      ${byRace ? `<div class="t-sm mb-4 muted">One line per race, all sails together. The sail filter is off.</div>` : ""}
-      ${polSvg()}
-      <div class="t-sm mt-4 muted">${legend}${legendTail}</div>
-      ${typeof polScLegend === "function" ? polScLegend() : ""}
-      <div class="t-sm mt-4 muted">Rings every 2 kn, up to ${polMaxV()} kn. The scale never changes, so a longer line is a faster boat.</div>
     </div>
     <div class="card"><h3>Measured points at ${Pol.tws} kn${Pol.race === "all" ? "" : " · " + esc(polRaceName(Pol.race))} <span class="fw-400 muted">— best speed held, at least ${minS} s of data each</span></h3>${tbl}
       ${thin.length ? `<div class="t-sm mt-6 muted">Not shown: <b>${thin.length}</b> point(s) with under ${minS} s of data (${thin.slice().sort((x, y) => y.seconds - x.seconds).slice(0, 6).map((c) => `${c.twa}°${c.config ? " " + esc(c.config) : ""} ${c.seconds}s`).join(", ")}${thin.length > 6 ? `, +${thin.length - 6} more` : ""}). Too short to trust.</div>` : ""}</div>
