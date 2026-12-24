@@ -84,3 +84,15 @@ def get_race(rid):
         if d and (d.get("race_id") or os.path.splitext(os.path.basename(f))[0]) == rid:
             return d
     return None
+
+
+def race_saved_at(rid):
+    """When the race's file was last written (epoch s), or None. The copy get_race reads."""
+    for f in _files():
+        d = _load(f)
+        if d and (d.get("race_id") or os.path.splitext(os.path.basename(f))[0]) == rid:
+            try:
+                return os.path.getmtime(f)
+            except OSError:
+                return None
+    return None

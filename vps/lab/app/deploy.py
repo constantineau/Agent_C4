@@ -430,6 +430,8 @@ def readiness(race_id, course_id=None):
     return {
         "race_id": race_id,
         "race_name": d.get("name"),
+        # when the race file was last saved: the age of every row below that comes from it (#572)
+        "saved_at": store.race_saved_at(race_id),
         "reviewed": bool(d.get("reviewed")),
         "course": {"course_id": cid, "marks": len(marks), "skipped": skipped,
                    "ready": len(marks) >= 2 and not skipped},

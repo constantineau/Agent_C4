@@ -168,7 +168,7 @@ function manBody(d) {
       <td>${manF(m.recover_s)}</td><td>${esc(m.config || "")}</td>
       <td class="t-sm">${esc((m.flags || []).join("; "))}</td></tr>`).join("");
   return manShell(`${warn}
-    ${avg.length ? `<table class="fleet-tbl"><thead><tr><th></th><th>Count</th><th>Lost (s)</th><th>Lost (m)</th><th>Back to speed (s)</th><th>Speed in / low / out (kts)</th></tr></thead><tbody>${avg.join("")}</tbody></table>`
+    ${avg.length ? `<table class="fleet-tbl"><thead><tr><th></th><th>Count</th><th>Lost (s)</th><th>Lost (m)</th><th>Back to speed (s)</th><th>Speed in / low / out (kn)</th></tr></thead><tbody>${avg.join("")}</tbody></table>`
       : `<div class="placeholder">${esc(manNoneWhy(ms))}</div>`}
     ${left > 0 ? `<div class="t-sm mt-4 muted">${left} of ${s.found} not in the averages. See the notes below.</div>` : ""}
     <details class="mt-8"><summary>All ${ms.length} turns</summary>

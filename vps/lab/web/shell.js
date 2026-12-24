@@ -52,6 +52,9 @@ const Shell = (function () {
   // Tabs whose content is mostly the map's companion start with a narrow pane, so the chart has
   // room. The rest are long forms and tables: they start wide. The pane button flips it per tab.
   const NARROW_FIRST = new Set(["gameplan", "deploy", "monitor"]);
+  // Tabs with nothing to put on the chart (#563): the chart folds away and the pane takes the
+  // whole width. Every other tab keeps the chart (Course, Find route, Monitor, Debrief, Venue...).
+  const NO_CHART = new Set(["rules", "fleet", "router", "boat", "polar", "sailchart", "learnings"]);
   const MODE_KEY = "c4lab.modeTab", WIDE_KEY = "c4lab.paneWide";
 
   // The area a tab is in (a mode, "boat" or "races").
@@ -73,6 +76,13 @@ const Shell = (function () {
   function raceList(own, ...fromTabs) {
     if (own && own.length) return own;
     return fromTabs.find((l) => Array.isArray(l) && l.length) || own || null;
+  }
+  // Does this tab fold the chart away?
+  function chartOff(sec) { return NO_CHART.has(sec); }
+  // The race picker's first line when it shows no race of the list: never a blank box (#566).
+  function pickerHead(n, has) {
+    if (!n) return '<option value="" disabled>No race yet</option>';
+    return has ? "" : '<option value="" disabled>Pick a race</option>';
   }
   // Is the pane wide for this tab? prefs = {tab: true|false} from the pane button.
   function paneWide(sec, prefs) {
@@ -105,6 +115,9 @@ const Shell = (function () {
     const last = load(MODE_KEY); last[mode] = sec; save(MODE_KEY, last);
     document.body.dataset.mode = mode;
     document.body.dataset.sec = sec;
+    const off = chartOff(sec), wasOff = document.body.dataset.chart === "off";
+    document.body.dataset.chart = off ? "off" : "on";
+    if (off !== wasOff) resized();                          // the maps' box came back (or went)
     document.querySelectorAll("#modes a").forEach((a) => {
       const m = a.dataset.mode, on = m === mode;
       a.classList.toggle("active", on);
@@ -141,7 +154,7 @@ const Shell = (function () {
   function syncChart() {
     const mode = document.body.dataset.mode;
     if (!mode) return;
-    let show = chartFor(mode);
+    let show = chartOff(S.sec) ? null : chartFor(mode);   // a folded chart draws nothing (#563)
     // Course & marks shows the course being edited (marks are moved there, #388), route or not
     if (show === "optMap" && (!routeShown() || S.sec === "course")) show = "baseMap";
     if (show === "monMap" && !monShown(typeof Mon !== "undefined" ? Mon : null, typeof Lab !== "undefined" ? Lab.sel : null)) show = null;
@@ -371,7 +384,8 @@ const Shell = (function () {
       else if (mode === "race") html = "No live picture yet.";
       else html = 'No route yet. <a href="#gameplan">Find one in Route</a>.';
     }
-    empty.innerHTML = html;
+    // one inline run: a bare text node next to the link in the flex box lost its space ("yet.Find", #573)
+    empty.innerHTML = "<span>" + html + "</span>";
   }
 
   function setWide(wide) {
@@ -414,12 +428,18 @@ const Shell = (function () {
     if (!list) return;                                       // not loaded yet: stays hidden
     sel.hidden = false;                                      // also with no race: New race is in it
     document.body.classList.toggle("shell-picker", list.length > 0);   // tab pickers hide only now
+    // A tab that never picks a race (the Boat pages) left the picker blank (#566): take the race
+    // every other tab would show (app.js pickRace: the remembered one, else the first).
+    if (typeof Lab !== "undefined" && !Lab.sel && list.length && typeof window !== "undefined"
+      && typeof window.pickRace === "function") { window.pickRace(list); return; }   // repaints via raceChanged
     const cur = (typeof Lab !== "undefined" && Lab.sel) || null;
     const has = !!cur && list.some((r) => r.race_id === cur);
-    sel.innerHTML = (list.length ? "" : '<option value="" disabled>No race yet</option>')
+    sel.innerHTML = pickerHead(list.length, has)
       + list.map((r) => `<option value="${esc(r.race_id)}"${r.race_id === cur ? " selected" : ""}>${esc(r.name || r.race_id)}</option>`).join("")
       + `<option disabled>──────────</option><option value="${ALL}">All races</option><option value="${NEW}">+ New race</option>`;
-    if (!has) sel.selectedIndex = list.length ? -1 : 0;
+    if (!has) sel.selectedIndex = 0;
+    const r = has ? list.find((x) => x.race_id === cur) : null;
+    sel.title = r ? r.name || r.race_id : "";                 // the whole name, if the box cuts it
   }
   // "New race": the race list, with the Add a race box in view and its first field focused.
   function newRace() {
@@ -537,7 +557,7 @@ const Shell = (function () {
     document.addEventListener("change", (e) => { if (e.target && e.target.id === "optCourse") syncChart(); });
   }
 
-  return { barePoints, inView, syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
+  return { chartOff, pickerHead, barePoints, inView, syncTabLists, MODES, AREAS, LABELS, OLD_NAMES, modeOf, tabsOf, tabFor, chartFor, paneWide, monShown, raceList,
     onSection, syncChart, toggleWide, activeMap, pickRace, raceChanged, loadRaces, setFrame, start, raceDef, forgetDefs,
     boatsChanged, pickBoatTop, newRace, leaveCancelled, boatSwitched };
 })();

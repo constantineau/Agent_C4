@@ -174,7 +174,10 @@ def races():
 @app.get("/api/races/{rid}")
 def race(rid: str):
     d = store.get_race(rid)
-    return d if d else JSONResponse({"detail": "not found"}, status_code=404)
+    if not d:
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    # when it was last saved, for the Fleet "saved" pill (#570); read-only, never stored
+    return {**d, "saved_at": store.race_saved_at(rid)}
 
 
 @app.get("/api/races/{rid}/start")
@@ -428,7 +431,28 @@ def models():
     """Available weather models for the optimizer (Lab-1)."""
     from .wind import available_models
     from .wind.models import DEFAULT_MODELS
-    return {"models": available_models(), "default": list(DEFAULT_MODELS)}
+    return {"models": _with_cycles(available_models()), "default": list(DEFAULT_MODELS)}
+
+
+def _with_cycles(models):
+    """Each model's newest run a route would ask for now ("cycle", UTC), so Find route can show the
+    run's age before any route exists (#581). A clock sum (cycle hours + posting lag), no download;
+    a route still falls back to the run before when the newest isn't posted yet."""
+    from .wind.models import MODELS
+    out = {}
+    for name, info in models.items():
+        info = dict(info)
+        if getattr(MODELS.get(name), "OM_MODEL", None):
+            # Open-Meteo sources (ICON, GEM, RRFS) take whatever run Open-Meteo has; the clock
+            # rule would guess a run we can't confirm, so show no age (Codex #613).
+            out[name] = info
+            continue
+        try:
+            info["cycle"] = MODELS[name].pick_cycle().strftime("%Y-%m-%dT%H:%MZ")
+        except Exception:   # noqa: BLE001 — a model without a clock rule just shows no age
+            pass
+        out[name] = info
+    return out
 
 
 def chart_source():
@@ -2636,6 +2660,7 @@ def _write_race(definition, draft=False, overrides=False, report=None, stations=
 def _write_race_locked(rid, definition, draft, overrides, report, stations, limits, sail_chart,
                        waypoints):
     prior = store.get_race(rid)
+    definition.pop("saved_at", None)          # the GET's file time, not race data (#570)
     for key, mine in (("stations", stations), ("route_limits", limits),
                       ("sail_chart", sail_chart), ("waypoints", waypoints)):
         if not mine:
