@@ -818,7 +818,7 @@ test("#575 what-if panel words: a watchlist with nothing ready reads right; a br
   const W = { name: "Gear loss", closeness: 0.7, nearest_gap: {} };
   T.D.App.plays = { available: true, n_plays: 3, plays: [], watchlist: [W], sail_state: {} };
   const h = T.D.playsHtml();
-  ok(h.includes("None ready or getting close.") && h.includes("CLOSE TO KICKING IN"), "watchlist words: " + h);
+  ok(h.includes("None ready.") && h.includes("CLOSE TO KICKING IN"), "watchlist words: " + h);
   ok(!h.includes("No what-ifs close"), "says none close right above the close ones: " + h);
   T.D.App.plays = { available: true, n_plays: 3, plays: [], watchlist: [], sail_state: { out_of_service: ["J1"] } };
   const g = T.D.playsHtml();

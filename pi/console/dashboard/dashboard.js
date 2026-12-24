@@ -2553,7 +2553,7 @@
       (gear ? `<span class="st-gearbox" title="Broken sail can trigger gear-loss what-ifs.">` +
         `broken: ${gear}</span>` : "") + `</div>` +
       // #575: with a watchlist below, "none close" would sit right above the close ones
-      (items || `<div class="st-play-none">${wl ? "None ready or getting close." : "No what-ifs close."} ` +
+      (items || `<div class="st-play-none">${wl ? "None ready." : "No what-ifs close."} ` +
        `Watching ${pl.n_plays ?? 0}.</div>`) +
       (wl ? `<div class="st-watch-head" title="How close each what-if is">CLOSE TO KICKING IN</div>` + wl : "") + `</div>`;
   }
