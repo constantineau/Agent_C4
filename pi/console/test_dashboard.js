@@ -1313,6 +1313,25 @@ test("#557 mid-peel: the new sail is up, so the tile reads it and says the old o
   ok(!/Change to/.test(t.consider), "consider: " + t.consider);
 });
 
+test("Codex on #607: a route read asked before a failed press can't clear No link", async () => {
+  const T = load();
+  T.D.App.src = "live";
+  const IDLE = { orin: { reachable: true }, pi: {} };
+  let answer;
+  T.ctx.fetchImpl = () => new Promise((res) => { answer = res; });
+  const poll = T.D.fetchReroute();                  // asked now...
+  T.tick(2000);
+  T.D.App.rtPress = { phase: "nolink", engine: "orin", at: T.now() };   // ...a press then got no answer
+  T.tick(1000);
+  answer({ ok: true, status: 200, json: () => Promise.resolve(IDLE) });  // the old ask lands after it
+  await poll;
+  ok(T.D.rerouteView().button.dim === true, "an older read cleared No link");
+  T.ctx.fetchImpl = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(IDLE) });
+  T.tick(1000);
+  await T.D.fetchReroute();                         // a read asked after the press: link back
+  ok(T.D.rerouteView().button.dim === false, "a newer read did not clear No link");
+});
+
 /* ---------------- 2026-12-22 iPad polish (#583, #585, #593, #594) ---------------- */
 test("#593 PLAYBOOK tile: a selector asked for but never answered is 'no data', not a current age", async () => {
   const T = load();

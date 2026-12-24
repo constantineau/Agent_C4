@@ -307,6 +307,13 @@ def _sail_list(src, rated=()):
     return inv
 
 
+def vocab(boat_model=None):
+    """The sail words the advice names sails in, for the boat being sailed: the frozen boat model's
+    when it is this boat's, merged with the profile (as get_sail_advice resolves them)."""
+    from . import boatinfo
+    return _names_src(boatinfo.frozen_for_current(boat_model))
+
+
 def get_sail_advice(tws: float = None, twa: float = None, hoisted: str = None, boat_model: dict = None):
     """Sail-range advice for the dial + agent (see `_advice`), on one snapshot of the guide, its
     sails named in the boat's own words (resolved once for this answer). A frozen boat model from
@@ -329,7 +336,8 @@ def settle_peel(out, flying, advise, src=None, out_of_service=None):
     together), the change isn't owed any more: return the advice for that sail (`advise(sail)`),
     with `peel_from` naming the sail still to come down. Never when either sail is marked broken
     (`out_of_service`): advice about a broken sail stands. Anything else returns `out` as is.
-    `src` is the boat's sail words (default: this boat's, as the advice names them)."""
+    `src` is the boat's sail words: pass `vocab(boat_model)`, the same the advice used (default:
+    the profile's alone)."""
     if not out or not out.get("available") or not flying:
         return out
     to = out.get("change_to")
@@ -341,7 +349,7 @@ def settle_peel(out, flying, advise, src=None, out_of_service=None):
     if str(crew).upper() in broken or str(to).upper() in broken:
         return out
     if src is None:
-        src = _names_src(None)
+        src = vocab(None)
     one = SV.slot(crew, src)
     if one is None or one != SV.slot(up[str(to).upper()], src):
         return out

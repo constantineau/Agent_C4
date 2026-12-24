@@ -151,13 +151,15 @@ def _advice(chart, tws, twa, flying):
         v = sails.get_sail_advice(tws, twa, hoisted, boat_model=bm)
         # #557: mid-peel, the sail the change calls for is already up (as GET /sail)
         v = sails.settle_peel(v, flying, lambda s: sails.get_sail_advice(tws, twa, s, boat_model=bm),
-                              out_of_service=gone)
+                              src=sails.vocab(bm), out_of_service=gone)
     except Exception:  # noqa: BLE001 — no /sail answer: the chart's own words
         return adv
     if not v.get("available") or v.get("source") != "chart":
         return adv
     crew = (v.get("crew_sail") or "").upper()
-    others_out = [n for n in adv.get("out") or [] if n.upper() != crew]
+    # mid-peel (#557) the sail coming down is not "another sail out of range"
+    down = (v.get("peel_from") or "").upper()
+    others_out = [n for n in adv.get("out") or [] if n.upper() not in (crew, down)]
     if others_out and not v.get("change_to"):
         return adv
     to = v.get("change_to")

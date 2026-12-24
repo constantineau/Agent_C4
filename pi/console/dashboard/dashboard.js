@@ -2218,8 +2218,11 @@
   async function fetchReroute() {
     clearTimeout(App.rrTimer);
     if (App.src === "live") {
+      // stamped when ASKED (Codex on #607): a read asked before a failed press must not clear
+      // "No link" by landing after it
+      const askedAt = Date.now();
       const r = await fetchJSON("/reroute?compact=1", 12000);
-      if (r) { App.rr = r; App.rrAt = Date.now(); }
+      if (r && askedAt >= (App.rrAt || 0)) { App.rr = r; App.rrAt = askedAt; }
       render();
       syncRouteLine();
     }

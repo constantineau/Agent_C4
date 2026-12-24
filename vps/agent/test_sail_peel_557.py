@@ -98,6 +98,25 @@ def test_a_sail_of_no_known_family_is_never_a_peel():
     assert sails.settle_peel(out, ["BIG", "SMALL"], fake, src={}) is out
 
 
+def test_the_frozen_boat_models_own_families_make_a_peel():
+    """Codex on #607: custom sails classed as jibs only in the frozen boat model are a peel, with
+    the same vocabulary the advice uses (sails.vocab)."""
+    bm = {"sail_inventory": ["HEAVY", "BLADE", "BIGKITE"],
+          "sail_families": {"HEAVY": "jib", "BLADE": "jib", "BIGKITE": "asym"}}
+
+    def fake(sail):
+        return {"available": True, "crew_sail": sail, "fit": "in_range", "change_to": None}
+    out = {"available": True, "crew_sail": "HEAVY", "fit": "underpowered", "change_to": "BLADE"}
+    got = sails.settle_peel(out, ["HEAVY", "BLADE"], fake, src=sails.vocab(bm))
+    assert got["crew_sail"] == "BLADE" and got["peel_from"] == "HEAVY"
+    kite = {"available": True, "crew_sail": "HEAVY", "fit": "wrong_angle", "change_to": "BIGKITE"}
+    assert sails.settle_peel(kite, ["HEAVY", "BIGKITE"], fake, src=sails.vocab(bm)) is kite
+
+
+CUSTOM = {"sail_inventory": ["J1", "J3", "HEAVY", "BLADE"],
+          "sail_families": {"HEAVY": "jib", "BLADE": "jib"}}
+
+
 def test_engine_sail_endpoint_reads_the_flying_set(monkeypatch):
     """The Pi engine's GET /sail settles the peel from the crew's flying set."""
     import sys
@@ -108,7 +127,7 @@ def test_engine_sail_endpoint_reads_the_flying_set(monkeypatch):
     import engine_app
     monkeypatch.setattr(engine_app.matcher, "get_sail_state",
                         lambda: {"flying": ["J1", "J3"], "hoisted": "J1"})
-    monkeypatch.setattr(engine_app.deviation, "_load_playbook", lambda: {})
+    monkeypatch.setattr(engine_app.deviation, "_load_playbook", lambda: {"boat_model": CUSTOM})
 
     def fake(tws, twa, sail, boat_model=None):     # the boat's polar isn't aboard in CI
         if sail == "J1":
@@ -125,3 +144,15 @@ def test_engine_sail_endpoint_reads_the_flying_set(monkeypatch):
     monkeypatch.setattr(engine_app.sails, "_out_of_service", lambda: {"J1"})
     broke = engine_app.sail(tws=22, twa=40)
     assert broke["change_to"] == "J3" and "peel_from" not in broke
+    # custom names the frozen boat model classes as jibs: a peel too
+    monkeypatch.setattr(engine_app.sails, "_out_of_service", lambda: set())
+    monkeypatch.setattr(engine_app.matcher, "get_sail_state",
+                        lambda: {"flying": ["HEAVY", "BLADE"], "hoisted": "HEAVY"})
+
+    def fake2(tws, twa, sail, boat_model=None):
+        if sail == "HEAVY":
+            return {"available": True, "crew_sail": "HEAVY", "fit": "underpowered", "change_to": "BLADE"}
+        return {"available": True, "crew_sail": sail, "fit": "in_range", "change_to": None}
+    monkeypatch.setattr(engine_app.sails, "get_sail_advice", fake2)
+    custom = engine_app.sail(tws=22, twa=40)
+    assert custom["crew_sail"] == "BLADE" and custom["peel_from"] == "HEAVY"

@@ -337,3 +337,27 @@ def test_every_charted_sail_out_of_service_still_answers(clean, monkeypatch):
     v = E.sail_chart_ep()
     assert v["available"] is True and v["advice"]["level"] in ("none", "ok")
     assert v["advice"]["line"] == E.sail()["recommendation"]
+
+
+def test_mid_peel_the_chart_view_agrees_with_the_tile(clean, monkeypatch):
+    """Codex round 2 on #607 (#557): J1 -> J3 peel at 20 kn with the J1 outside the chart. /sail
+    judges the J3 (peel_from J1); the chart view must not call the J1 coming down 'another sail
+    out of range' and put the change warning back."""
+    from app import sails
+    clean["flying"], clean["tws"], clean["twa"] = ["J1", "J3"], 20.0, 45.0
+
+    def fake(tws, twa, sail, boat_model=None):
+        if sail == "J1":
+            return {"available": True, "source": "chart", "crew_sail": "J1", "fit": "overpowered",
+                    "change_to": "J3", "optimal_sail": "J3", "recommendation": "Change to J3."}
+        return {"available": True, "source": "chart", "crew_sail": sail, "fit": "in_range",
+                "change_to": None, "optimal_sail": "J3", "recommendation": "J3 is right here."}
+    monkeypatch.setattr(sails, "get_sail_advice", fake)
+    monkeypatch.setattr(sails, "_out_of_service", lambda: set())
+    adv = SA._advice(CHART, 20.0, 45.0, ["J1", "J3"])
+    assert "J1" in [n.upper() for n in SC.advice(CHART, 20.0, 45.0, ["J1", "J3"])["out"]]
+    assert adv["line"] == "J3 is right here." and adv["level"] == "ok", adv
+    assert not adv.get("change_to")
+    # a third sail out of range that is not the one coming down still keeps the chart's line
+    adv2 = SA._advice(CHART, 20.0, 45.0, ["J1", "J2", "J3"])
+    assert adv2["line"] != "J3 is right here.", adv2
