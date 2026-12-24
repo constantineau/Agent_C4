@@ -318,8 +318,8 @@ ws = p["checks"]["lead_source"]["went_silent"]
 check("the flag says which channel, which backup is in use, and how stale the lead is",
       len(ws) == 1 and ws[0]["channel"] == "aws" and ws[0]["expected"] == "gnd"
       and ws[0]["lead_age_s"] == 90.0)
-check("...and the chip has a one-line reason it can show verbatim",
-      "aws" in p["reason"] and "went silent" in p["reason"])
+check("...and the chip has a one-line reason it can show verbatim, in plain words (#561)",
+      "AWS" in p["reason"] and "went silent" in p["reason"] and "aws" not in p["reason"])
 
 print("provenance — a ranked lead that has NEVER published (Jul 18, all race):")
 # The policy ranks the Orca first for heel/pitch/rate-of-turn. The Orca published none of them
@@ -333,6 +333,15 @@ check("the status stays ok — this is configuration, not an event",
       p["status"] == "ok" and not p["flags"])
 check("but it is NOT silent: the note names the channel and the device that owes it data",
       any("heel" in n and "orca" in n for n in p["notes"]))
+UNMET2 = channels(dict(HEALTHY_SPEC,
+                       heel=("°", [(G24XD, 14.8, 1.0), (REACTOR, 15.1, 1.0)]),
+                       heading_mag=("°", [(REACTOR, 290.0, 1.0)]),
+                       rate_of_turn=("°/s", [(REACTOR, -1.9, 1.0)])))
+p2 = sh.assess_provenance(UNMET2, ais_excluded={AIS})
+_n = " ".join(p2["notes"])
+check(f"the note uses plain names, never raw channel keys (#561): {_n}",
+      "magnetic heading" in _n and "rate of turn" in _n
+      and not any(k in _n for k in ("heading_mag", "rate_of_turn", "→", "channel(s)")))
 check("the table still records that heel is not on its rank-1 source",
       p["channels"]["heel"]["fell_back"] is True
       and p["channels"]["heel"]["lead_publishes"] is False)

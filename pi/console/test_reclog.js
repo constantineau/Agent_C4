@@ -149,7 +149,7 @@ test("index.html: boat button in the pick row, the boat name on LOG; dashboard s
 });
 test("console cache-bust tags bumped for this change", () => {
   assert.match(html, /reclog\.js\?v=(bp1110a|jg1217a|cc1224a)/);
-  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a|jg1217a|u4c1218|u4d1221|u4e1221|u4f1221|u4g1221|u4h1222|ip1222a|ip1222b|pc1222a|cc1224a)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501, jg1217a: jargon pass, u4c1218, u4d1221, u4e1221, u4f1221, u4g1221, u4h1222: #391, ip1222a, ip1222b: iPad polish #583, pc1222a: plan course id #595, cc1224a: console controls #554 #557 #560 #575
+  assert.match(html, /dashboard\.js\?v=(bp1110a|ce1124a|la1204a|ll1209a|sc1211a|jg1217a|u4c1218|u4d1221|u4e1221|u4f1221|u4g1221|u4h1222|ip1222a|ip1222b|pc1222a|cc1224a|ct1224a)/);   // ce1124a: #406, la1204a: #444, ll1209a: #390, sc1211a: #501, jg1217a: jargon pass, u4c1218, u4d1221, u4e1221, u4f1221, u4g1221, u4h1222: #391, ip1222a, ip1222b: iPad polish #583, pc1222a: plan course id #595, cc1224a: console controls #554 #557 #560 #575, ct1224a: on-deck tiles #555 #556 #558 #559 #561
 });
 
 console.log(failed ? "FAILED" : "ALL OK");
