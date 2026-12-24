@@ -82,8 +82,10 @@ check("no 'race local' in the Start label", "race local" not in game)
 abbr = fn("tzAbbr")
 check("tzAbbr uses the short zone name", 'timeZoneName: "short"' in abbr)
 note = fn("optStartNote")
-check("a picked time echoes its UTC", "optStartEpoch()" in note and 'UTC. ' in note)
-check("the gun-time note names the zone too", "tzAbbr(tz, e)" in note and "race local" not in note)
+when = fn("optWhen")   # one date style for both (#571 G158): "18 Jul 2026 17:00 UTC"
+check("a picked time echoes its UTC", "optStartEpoch()" in note and 'optWhen(e, "")' in note and '"UTC"' in when)
+check("the gun-time note names the zone too", "optWhen(e, tz)" in note and "tzAbbr(tz, e)" in when
+      and "race local" not in note)
 check("typing updates the zone label", "optStartTz" in fn("optStartInput"))
 
 card = fn("boatModelCard")
