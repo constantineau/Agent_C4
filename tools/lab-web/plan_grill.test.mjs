@@ -365,6 +365,9 @@ test("Approve sends the snapshot it checked, repaints the warnings first, and st
   const src = fs.readFileSync(path.join(here, "..", "..", "vps", "lab", "web", "app.js"), "utf8");
   const da = src.slice(src.indexOf("async function detailApprove("), src.indexOf("async function approveOk("));
   assert.ok(da.indexOf("paintDetail();") < da.indexOf("await approveOk()"), "repaint before asking");
-  assert.match(da, /const snap = JSON\.stringify\(Lab\.editDef\);[\s\S]*await approveOk\(\)[\s\S]*JSON\.stringify\(Lab\.editDef\) !== snap/);
+  // snapshot before the save; checked after the save and after the question
+  assert.ok(da.indexOf("const snap = JSON.stringify(Lab.editDef);") < da.indexOf("await detailSave(true)"), "snapshot before saving");
+  const afterSave = da.slice(da.indexOf("await detailSave(true)"));
+  assert.match(afterSave, /if \(changed\(\)\) return stop\(\);[\s\S]*await approveOk\(\)[\s\S]*if \(changed\(\)\) return stop\(\);/);
   assert.match(da, /const sent = JSON\.parse\(snap\)/);
 });
