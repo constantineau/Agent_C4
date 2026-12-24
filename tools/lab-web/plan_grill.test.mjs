@@ -371,3 +371,12 @@ test("Approve sends the snapshot it checked, repaints the warnings first, and st
   assert.match(afterSave, /if \(changed\(\)\) return stop\(\);[\s\S]*await approveOk\(\)[\s\S]*if \(changed\(\)\) return stop\(\);/);
   assert.match(da, /const sent = JSON\.parse\(snap\)/);
 });
+
+test("a gate across 180° has its middle at 180°, not 0° (Codex #613)", () => {
+  const ctx = load(["courseLegs"]);
+  const c = { start: { lat: 0, lon: 178 }, marks: [{ type: "gate", lat: 0, lon: 179, lat2: 0, lon2: -179 }],
+    finish: { points: [{ lat: 0, lon: 178 }] } };
+  const { legs, total } = ctx.courseLegs(c, ChartRead.distNm);
+  assert.ok(legs[0].nm < 200, `start to the gate's middle is ~2° (${legs[0].nm} nm), not half the world`);
+  assert.ok(total < 400);
+});

@@ -1339,7 +1339,15 @@ function latLonIn(name, val, onchange) {
 // nm is null for a leg with a missing end; total is null until every leg has both ends (#579).
 function courseLegs(c, distNm) {
   const at = (lat, lon) => (lat == null || lon == null || isNaN(lat) || isNaN(lon) ? null : { lat: Number(lat), lon: Number(lon) });
-  const mid = (a, b) => (a && b ? { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 } : null);   // both ends or no point
+  // both ends or no point; the shorter way round, so a gate across 180° stays at 180°, not 0° (Codex #613)
+  const mid = (a, b) => {
+    if (!a || !b) return null;
+    let d = b.lon - a.lon;
+    if (d > 180) d -= 360; else if (d < -180) d += 360;
+    let lon = a.lon + d / 2;
+    if (lon > 180) lon -= 360; else if (lon < -180) lon += 360;
+    return { lat: (a.lat + b.lat) / 2, lon };
+  };
   const fin = ((c.finish && Array.isArray(c.finish.points)) ? c.finish.points : []).filter(Boolean);
   const pts = [at((c.start || {}).lat, (c.start || {}).lon)];
   (c.marks || []).forEach((m) => pts.push(m.type === "gate"         // a gate needs both ends
