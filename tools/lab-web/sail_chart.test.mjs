@@ -16,7 +16,7 @@ function lab() {
   vm.createContext(ctx);
   vm.runInContext(src + `\nthis.__f = { SCD, scX, scY, scFromXY, scInside, scSailsAt, scRanges,
     scOverlaps, scNearestEdge, scInsertPoint, scRemovePoint, scPush, scUndo, scLockState, scLogDots,
-    scFold, scRouteLines, scRouteNote, scVsPolarHtml };`, ctx);
+    scFold, scRouteLines, scRouteNote, scVsPolarHtml, scLegendHtml };`, ctx);
   return ctx.__f;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -162,4 +162,19 @@ test("the Chart vs polar card: last route, worst cells, counts", () => {
     unsailable: [{ text: "Chart's A3 has no polar speed at 8 kn / 40°. Flew J1." }] }, null);
   assert.match(bad, /Chart's A3 has no polar speed at 8 kn \/ 40°\. Flew J1\./);
   assert.doesNotMatch(bad, /everywhere/);
+});
+
+test("legend explains the dashed target lines and the dots, only when shown", () => {
+  const f = lab();
+  const sails = [{ name: "J1", color: "#1f77b4" }, { name: "A2", color: "#d62728" }];
+  assert.equal(f.scLegendHtml(false, "", sails), "", "nothing on screen, no legend");
+  const t = f.scLegendHtml(true, "", sails);
+  assert.match(t, /Target angles: the polar's best angle upwind and downwind/);
+  assert.doesNotMatch(t, /Our sailing/);
+  const log = f.scLegendHtml(false, "log", sails);
+  assert.match(log, /one dot per sampled reading, in the colour of the sail that was up \(colours as in Sails\)/);
+  assert.match(log, /fill="#1f77b4"/);
+  assert.match(log, /Grey = no sail logged/);
+  assert.match(f.scLegendHtml(true, "stretch", sails), /one dot per steady stretch, bigger = longer/);
+  assert.match(f.scLegendHtml(false, "log", []), /fill="#8899a6"/, "no sails: a grey dot");
 });
