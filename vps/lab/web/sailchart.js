@@ -397,7 +397,7 @@ function scLegendHtml(targets, dots, sails) {
       .map((c, i) => `<circle cx="${7 + i * 12}" cy="6" r="4.5" fill="${esc(c)}" class="sc-dot"/>`).join("")}</svg>`;
     rows.push(`<span class="sc-leg">${swatch} Our sailing: ${dots === "stretch"
       ? "one dot per steady stretch, bigger = longer"
-      : "one dot per logged reading"}, in the colour of the sail that was up (colours as in Sails). Grey = no sail logged, or one not on this chart.</span>`);
+      : "one dot per sampled reading"}, in the colour of the sail that was up (colours as in Sails). Grey = no sail logged, or one not on this chart.</span>`);
   }
   return rows.length ? `<div class="t-sm muted sc-legend">${rows.join("")}</div>` : "";
 }

@@ -172,7 +172,7 @@ test("legend explains the dashed target lines and the dots, only when shown", ()
   assert.match(t, /Target angles: the polar's best angle upwind and downwind/);
   assert.doesNotMatch(t, /Our sailing/);
   const log = f.scLegendHtml(false, "log", sails);
-  assert.match(log, /one dot per logged reading, in the colour of the sail that was up \(colours as in Sails\)/);
+  assert.match(log, /one dot per sampled reading, in the colour of the sail that was up \(colours as in Sails\)/);
   assert.match(log, /fill="#1f77b4"/);
   assert.match(log, /Grey = no sail logged/);
   assert.match(f.scLegendHtml(true, "stretch", sails), /one dot per steady stretch, bigger = longer/);
