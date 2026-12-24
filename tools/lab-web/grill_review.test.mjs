@@ -167,3 +167,11 @@ test("#570 the blank Sail #/MMSI warning updates as you type (Codex #612)", () =
   assert.ok(body("paintFleet").includes('id="fleet-own-missing"') || src.includes('<div id="fleet-own-missing">${fleetOwnMissing(own)}</div>'));
   assert.ok(body("fleetOwnSet").includes('getElementById("fleet-own-missing")'));
 });
+
+test("#570 a race wall-time gun with no or a bad race zone doesn't guess or crash (Codex #612)", () => {
+  const f = run(["_WALL_ISO", "tzOffsetMs", "zonedWallToEpoch", "gunEpoch", "epochToWall", "tzAbbr", "localZone", "fleetGunText"], { esc });
+  assert.equal(f.fleetGunText("2026-07-18T11:40", ""), "2026-07-18 11:40 (set the race's time zone)");
+  assert.equal(f.gunEpoch("2026-07-18T11:40", ""), null);
+  assert.doesNotThrow(() => f.fleetGunText("2026-07-18T11:40", "Not/AZone"));
+  assert.equal(f.fleetGunText("2026-07-18T11:40", "Not/AZone"), "2026-07-18 11:40 (set the race's time zone)");
+});

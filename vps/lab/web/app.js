@@ -3561,8 +3561,9 @@ function gunEpoch(e, tz) {
   if (typeof e !== "string") return e;
   const m = e.match(_WALL_ISO);
   if (!m) return Date.parse(e) / 1000;
+  if (!tz) return null;            // race wall time with no race zone: no real moment yet
   const [, y, mo, d, h, mi] = m.map(Number);
-  return tz ? zonedWallToEpoch(y, mo, d, h, mi, tz) : new Date(y, mo - 1, d, h, mi).getTime() / 1000;
+  try { return zonedWallToEpoch(y, mo, d, h, mi, tz); } catch (err) { return null; }   // bad zone name
 }
 function epochToWall(e, tz) {
   if (e == null) return "";
@@ -3590,12 +3591,16 @@ function fleetGunSet(div, val) {
  
   paintFleet();
 }
-// A gun time in the race's zone, zone named: "2026-07-18 11:40 EDT" (else this browser's zone).
+// A gun time in the race's zone, zone named: "2026-07-18 11:40 EDT". A race wall time (from the
+// SIs) with no usable race zone isn't a real moment yet, so it says so instead of guessing a zone.
 function fleetGunText(e, tz) {
   const w = epochToWall(e, tz);
   if (!w) return "";
+  const t = w.replace("T", " ");
   const sec = gunEpoch(e, tz);
-  return w.replace("T", " ") + " " + (tz ? tzAbbr(tz, sec) : localZone(sec));
+  if (typeof e === "string" && _WALL_ISO.test(e) && sec == null) return t + " (set the race's time zone)";
+  const z = tz ? tzAbbr(tz, sec) : localZone(sec);
+  return z ? t + " " + z : t;
 }
 function fleetGunsCard(roster, own) {
   const divs = [...new Set([(own.division || ""), ...roster.map((e) => e.division || "")]
